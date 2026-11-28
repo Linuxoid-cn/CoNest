@@ -1,5 +1,7 @@
 # CHANGELOG — 分期变更与验收
 
+> 层级：历史 · 更新：2026-11-28 · 何时改：每期完成时追加一段
+
 > 每期一段：做了什么 / 怎么验证的 / 对应提交。细节看代码与 `docs/`，这里只留摘要。
 
 ## P0 — 工程改造与接口层（commit `b7fc589`）
@@ -58,4 +60,4 @@
 
 ## 文档体系（commit 待补）
 
-- 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`，`HANDOFF.md` 收敛为迁移指针。
+- 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

@@ -1,7 +1,7 @@
 # PROJECT — CoNest 项目状态
 
+> 层级：入口 / 状态 · 更新：2026-11-28 · 何时改：每完成一期、或阶段/关键事实变化时
 > **新会话请先读本文件。** 只在本文件写「当前状态与入口」，细节按需去读其他记忆文件（见文末索引）。
-> 最后更新：2026-11-28
 
 ## 一句话
 
@@ -53,12 +53,24 @@ CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 →
 
 ## 记忆文件索引
 
-| 文件 | 什么时候读 |
-| --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 动接口层、状态管理、实时通道、名单、构建环境 |
-| [STRUCTURE.md](STRUCTURE.md) | 找文件位置、确认目录职责 |
-| [DECISIONS.md](DECISIONS.md) | 想知道「为什么这么设计」、避免推翻已定方案 |
-| [TODO.md](TODO.md) | 接活、排下一期、看已知缺陷与技术债 |
-| [CHANGELOG.md](CHANGELOG.md) | 查某期做了什么、验收结论、对应的 commit |
-| [README.md](README.md) | 对外介绍（GitHub 首页），与记忆文件不重复 |
-| [HANDOFF.md](HANDOFF.md) | 旧交接文档，仅保留迁移说明 |
+| 文件 | 层级 | 什么时候读 | 什么时候改 |
+| --- | --- | --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 实现 | 动接口层、状态管理、实时通道、名单、构建环境 | 分层/数据流/关键实现变化时 |
+| [STRUCTURE.md](STRUCTURE.md) | 实现 | 找文件位置、确认目录职责 | 增删或移动文件时（逐文件对齐） |
+| [DECISIONS.md](DECISIONS.md) | 决策 | 想知道「为什么这么设计」、避免推翻已定方案 | 出现新的已定技术/业务决策时 |
+| [TODO.md](TODO.md) | 计划 | 接活、排下一期、看已知缺陷与技术债 | 每期开始与结束时 |
+| [CHANGELOG.md](CHANGELOG.md) | 历史 | 查某期做了什么、验收结论、对应 commit | 每期完成时追加一段 |
+| [docs/api.md](docs/api.md) | 契约 | 改接口前必读 | 接口增删改时 |
+| [docs/expense-versions.md](docs/expense-versions.md) | 契约 | 做账单编辑/校验时 | 链规则变化时 |
+| [README.md](README.md) | 对外 | — | 能力/技术栈/构建方式变化时 |
+
+## 记忆维护清单（完成一期后逐条过）
+
+1. `PROJECT.md`：阶段表状态 + 关键事实（版本/设备/仓库）是否有变。
+2. `TODO.md`：删掉已完成项，补下一期拆解与新发现的缺陷。
+3. `CHANGELOG.md`：追加本期的「做了什么 / 怎么验证 / commit」。
+4. `STRUCTURE.md`：新增或移动了文件就同步（可用 `git ls-files` 反向核对）。
+5. `ARCHITECTURE.md` / `DECISIONS.md`：只在结构或决策真的变了才改，不重复已有内容。
+6. `docs/api.md`：接口有增删改必须同步；否则代码与契约会漂移。
+
+> 原则：只写结论、契约与验证方式；**不把聊天记录搬进记忆文件**。

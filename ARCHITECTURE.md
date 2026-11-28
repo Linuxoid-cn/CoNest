@@ -1,5 +1,7 @@
 # ARCHITECTURE — 架构与实现要点
 
+> 层级：实现 · 更新：2026-11-28 · 何时改：分层、数据流、关键实现（接口/令牌/实时/名单）变化时
+
 > 只写「改代码前必须知道的结构」。文件位置见 [STRUCTURE.md](STRUCTURE.md)，决策理由见 [DECISIONS.md](DECISIONS.md)。
 
 ## 1. 分层

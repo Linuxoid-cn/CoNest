@@ -1,5 +1,7 @@
 # STRUCTURE — 文件结构与职责
 
+> 层级：实现 · 更新：2026-11-28 · 何时改：新增/移动/删除文件时（与 git ls-files 对齐）
+
 > 与 `git ls-files` 对齐。**新增/移动/删除文件时同步更新本文件**（每个源文件单独一行，便于检索）。
 
 ## 根目录
@@ -12,7 +14,6 @@ CoNest/
 ├── DECISIONS.md          技术决策记录
 ├── TODO.md               待办、缺陷、技术债
 ├── CHANGELOG.md          分期变更与验收记录
-├── HANDOFF.md            旧交接文档（仅保留迁移说明）
 ├── README.md             对外介绍（GitHub 首页）
 ├── build.gradle.kts      根脚本：只声明插件
 ├── settings.gradle.kts   仓库镜像 + rootProject.name = CoNest
