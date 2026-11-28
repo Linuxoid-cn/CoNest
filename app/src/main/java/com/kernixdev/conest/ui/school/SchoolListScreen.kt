@@ -1,10 +1,12 @@
 package com.kernixdev.conest.ui.school
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +48,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -71,6 +77,7 @@ fun SchoolListScreen(
     onBack: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var province by rememberSaveable { mutableStateOf<String?>(null) }
     var schools by remember { mutableStateOf<List<School>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableStateOf(0) }
@@ -80,17 +87,26 @@ fun SchoolListScreen(
         // 先尝试与服务端比对版本（离线/失败则静默，继续用本地名单）
         loadError = null
         schools = null
+        province = null
         AppGraph.schoolRepository.syncIfNeeded()
         AppGraph.schoolRepository.load(type)
             .onSuccess { schools = it }
             .onFailure { loadError = it.message ?: "名单加载失败" }
     }
 
-    val filtered = remember(schools, query) { filterSchools(schools.orEmpty(), query) }
+    val provinces = remember(schools) { provinceOptions(schools.orEmpty()) }
+    val filtered = remember(schools, query, province) {
+        filterSchools(schools.orEmpty(), query, province)
+    }
     val rows = remember(filtered) { buildRows(filtered) }
     val letters = remember(rows) { rows.filterIsInstance<SchoolRow.Header>().map { it.letter } }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    // 换省份/改搜索词后回到顶部，否则用户会停在旧位置看不到筛选结果
+    LaunchedEffect(province, query) {
+        if (listState.firstVisibleItemIndex > 0) scope.launch { listState.scrollToItem(0) }
+    }
 
     Scaffold(
         topBar = {
@@ -134,6 +150,32 @@ fun SchoolListScreen(
                         )
                     },
                 )
+
+                // 省份快筛（12306 式）：搜索栏下方一排小圆角胶囊，横向滑动，点「全部」取消筛选
+                if (provinces.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item {
+                            ProvinceChip(
+                                label = stringResource(R.string.school_province_all),
+                                selected = province == null,
+                                onClick = { province = null },
+                            )
+                        }
+                        items(provinces) { name ->
+                            ProvinceChip(
+                                label = name,
+                                selected = province == name,
+                                onClick = { province = if (province == name) null else name },
+                            )
+                        }
+                    }
+                }
 
                 val count = if (type == SchoolType.Middle) meta.middleCount else meta.universityCount
                 if (count > 0) {
@@ -258,14 +300,49 @@ private fun SchoolItem(school: School, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 名称 / 省 / 市 都参与匹配，忽略大小写。 */
-private fun filterSchools(schools: List<School>, query: String): List<School> {
+/** 名称 / 省 / 市 都参与匹配，忽略大小写；[province] 非空时再按省份收窄。 */
+private fun filterSchools(schools: List<School>, query: String, province: String?): List<School> {
     val q = query.trim()
-    if (q.isEmpty()) return schools
     return schools.filter { school ->
-        school.name.contains(q, ignoreCase = true) ||
+        val provinceMatches = province == null || school.provinceOrOther() == province
+        if (!provinceMatches) return@filter false
+        q.isEmpty() ||
+            school.name.contains(q, ignoreCase = true) ||
             school.province.contains(q) ||
             school.city.contains(q)
+    }
+}
+
+/** 省名为空的数据归到「其他」（少数名单缺省份）。 */
+private fun School.provinceOrOther(): String = province.ifBlank { "其他" }
+
+/**
+ * 省份选项：按学校数量倒序（人多的省排前面），同数量按名称排序。
+ *
+ * 25 862 条名单里省份只有 30 来个，这里一次性算好放进 `remember(schools)`。
+ */
+private fun provinceOptions(schools: List<School>): List<String> =
+    schools.groupingBy { it.provinceOrOther() }
+        .eachCount()
+        .entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .map { it.key }
+
+/** 省份胶囊：小圆角、选中主题色，和账单页的周期胶囊同一套视觉语言。 */
+@Composable
+private fun ProvinceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+        border = if (selected) null else BorderStroke(1.dp, MiuixTheme.colorScheme.outline),
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 

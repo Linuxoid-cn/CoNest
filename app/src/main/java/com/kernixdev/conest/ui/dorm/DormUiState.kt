@@ -20,6 +20,17 @@ data class DormUiState(
     val termError: String? = null,
     val termSaving: Boolean = false,
     val termFormError: String? = null,
+    /** 转让宿舍长进行中（按钮禁点）。 */
+    val leaderTransferring: Boolean = false,
+    /** 改宿舍名进行中。 */
+    val renaming: Boolean = false,
+    /** 移除成员进行中。 */
+    val removingMember: Boolean = false,
+    /** 宿舍管理（改名 / 转让 / 移除）失败的中文原因。 */
+    val manageError: String? = null,
 ) {
     val hasDorm: Boolean get() = dorm != null
+
+    /** 当前用户是不是宿舍长：账单的修改/作废只对宿舍长开放。 */
+    val isLeader: Boolean get() = dorm?.isLeader == true
 }

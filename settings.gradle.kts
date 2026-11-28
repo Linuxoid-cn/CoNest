@@ -29,3 +29,5 @@ dependencyResolutionManagement {
 rootProject.name = "CoNest"
 
 include(":app")
+include(":shared")
+include(":server")

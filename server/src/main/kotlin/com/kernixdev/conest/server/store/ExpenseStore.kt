@@ -1,0 +1,143 @@
+package com.kernixdev.conest.server.store
+
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.time.Instant
+import java.time.OffsetDateTime
+
+/**
+ * 一版 commit（版本链的一条，只追加不修改）。
+ *
+ * `payerId` 是用户 id（不是邮箱），与链哈希的 canonical 字段对齐；
+ * `authorEmail` 落盘用邮箱，出参时再映射成 id（见 `UserIds`）。
+ */
+@Serializable
+data class StoredCommit(
+    val version: Int,
+    val hash: String,
+    val prevHash: String,
+    val authorEmail: String,
+    val createdAt: String,
+    /** `create` / `edit` / `revoke` / `restore`。 */
+    val op: String,
+    /** 本次实际变化的字段名，按字段名升序；`revoke` / `restore` 为空数组。 */
+    val fields: List<String> = emptyList(),
+    val amountMinor: Long,
+    val currency: String,
+    val note: String = "",
+    val occurredAt: String,
+    val payerId: String,
+)
+
+/**
+ * 一条账单：**当前快照 + 链头 + 全部 commit**。
+ *
+ * 类别（`category`）、分摊（`splitEmails`）、作废状态（`status` / `lastOp`）属于展示元数据，
+ * 不参与链哈希（链只覆盖金额/币种/说明/时间/付款人五项），但每次变更都写进 `change.fields`。
+ */
+@Serializable
+data class StoredExpense(
+    val id: String,
+    val dormId: String,
+    val amountMinor: Long,
+    val currency: String,
+    val note: String = "",
+    val payerEmail: String,
+    val occurredAt: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val version: Int = 1,
+    val headHash: String = "",
+    val authorEmail: String = "",
+    val commits: List<StoredCommit> = emptyList(),
+    val category: String = "",
+    val splitEmails: List<String> = emptyList(),
+    val status: String = "active",
+    val lastOp: String = "create",
+)
+
+/** `expenses.json` 的顶层结构（字段名与需求文档一致）。 */
+@Serializable
+data class ExpenseDb(
+    val expenses: List<StoredExpense> = emptyList(),
+)
+
+/**
+ * 账单表（`<dataDir>/expenses.json`）：进程重启后账单与版本链都还在。
+ *
+ * 排序固定 `occurredAt` 倒序 → `createdAt` 倒序 → `id` 倒序（时间按 Instant 比较，
+ * 不同时区偏移也能排对），与 `docs/api.md` §6.1 一致。
+ */
+class ExpenseStore(dataDir: File) {
+
+    private val file = File(dataDir, "expenses.json")
+
+    private var db: ExpenseDb = load()
+
+    @Synchronized
+    fun add(record: StoredExpense) {
+        db = db.copy(expenses = db.expenses + record)
+        persist()
+    }
+
+    /** 整体替换一条（编辑/作废/恢复后，快照 + 链头 + 新 commit 一起写）。 */
+    @Synchronized
+    fun replace(record: StoredExpense): Boolean {
+        if (db.expenses.none { it.id == record.id }) return false
+        db = db.copy(expenses = db.expenses.map { if (it.id == record.id) record else it })
+        persist()
+        return true
+    }
+
+    @Synchronized
+    fun findById(id: String): StoredExpense? = db.expenses.firstOrNull { it.id == id }
+
+    /** 某宿舍的账单，按契约排序（最新在前）。 */
+    @Synchronized
+    fun listOf(dormId: String): List<StoredExpense> =
+        db.expenses.filter { it.dormId == dormId }.sortedWith(NEWEST_FIRST)
+
+    /** 生成账单 id：`exp_` + 纳秒时间戳 + 短随机串，避免同一毫秒内连点重复。 */
+    @Synchronized
+    fun nextId(): String {
+        val stamp = System.currentTimeMillis()
+        val suffix = java.util.UUID.randomUUID().toString().replace("-", "").take(6)
+        var candidate = "exp_${stamp}$suffix"
+        var index = 1
+        while (db.expenses.any { it.id == candidate }) {
+            candidate = "exp_${stamp}${suffix}_$index"
+            index += 1
+        }
+        return candidate
+    }
+
+    // ------------------------------------------------------------------ 内部
+
+    private fun load(): ExpenseDb {
+        val text = StoreFiles.read(file) ?: return ExpenseDb()
+        val decoded = runCatching {
+            com.kernixdev.conest.server.http.ApiJson.json.decodeFromString(ExpenseDb.serializer(), text)
+        }.getOrNull()
+        if (decoded == null) {
+            System.err.println("expenses.json 解析失败，按空账单库启动（旧文件保留未覆盖）：${file.absolutePath}")
+            return ExpenseDb()
+        }
+        return decoded
+    }
+
+    private fun persist() {
+        val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(ExpenseDb.serializer(), db)
+        StoreFiles.writeAtomically(file, text)
+    }
+
+    private companion object {
+
+        val NEWEST_FIRST: Comparator<StoredExpense> =
+            compareByDescending<StoredExpense> { instantOf(it.occurredAt) }
+                .thenByDescending { instantOf(it.createdAt) }
+                .thenByDescending { it.id }
+
+        fun instantOf(iso: String): Instant =
+            runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrDefault(Instant.EPOCH)
+    }
+}

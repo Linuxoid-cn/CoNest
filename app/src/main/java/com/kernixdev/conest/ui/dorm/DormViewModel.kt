@@ -128,6 +128,88 @@ class DormViewModel(private val repository: DormRepository) : ViewModel() {
         }
     }
 
+    // ------------------------------------------------------------------ 宿舍长
+
+    /**
+     * 转让宿舍长（只有现任宿舍长能调）。
+     *
+     * 成功后 `GET /dorms/current` 会返回 `role = member`，界面上的「编辑/作废」入口会自动收起；
+     * 这里顺便刷新成员列表，让「宿舍长」徽标立刻换人。
+     */
+    fun transferLeader(memberId: String, onDone: () -> Unit = {}) {
+        if (_state.value.leaderTransferring) return
+        viewModelScope.launch {
+            _state.update { it.copy(leaderTransferring = true, manageError = null) }
+            when (val result = repository.transferLeader(memberId)) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(leaderTransferring = false, dorm = result.data, manageError = null)
+                    }
+                    refreshMembers()
+                    onDone()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(leaderTransferring = false, manageError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /** 改宿舍名（只有宿舍长可改；成功后界面上的房名立刻更新）。 */
+    fun renameDorm(name: String, onDone: () -> Unit = {}) {
+        if (_state.value.renaming) return
+        val trimmed = name.trim()
+        val error = when {
+            trimmed.isEmpty() -> "请输入宿舍名"
+            trimmed.length > DORM_NAME_MAX -> "宿舍名最多 20 个字符"
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(manageError = error) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(renaming = true, manageError = null) }
+            when (val result = repository.rename(trimmed)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(renaming = false, dorm = result.data, manageError = null) }
+                    onDone()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(renaming = false, manageError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /**
+     * 移除成员（只有宿舍长可调，且不能移除自己）。
+     *
+     * 被移除者的历史账单与版本链保留（金额/付款人仍是当时的记录），只是他不再属于本宿舍。
+     */
+    fun removeMember(memberId: String, onDone: () -> Unit = {}) {
+        if (_state.value.removingMember) return
+        viewModelScope.launch {
+            _state.update { it.copy(removingMember = true, manageError = null) }
+            when (val result = repository.removeMember(memberId)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(removingMember = false, dorm = result.data, manageError = null) }
+                    refreshMembers()
+                    // 账单里的付款人/分摊人清单可能变了，让详情与列表都按新成员表刷新
+                    onDone()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(removingMember = false, manageError = result.error.message)
+                }
+            }
+        }
+    }
+
+    fun clearManageError() = _state.update { it.copy(manageError = null) }
+
     // ------------------------------------------------------------------ 学期
 
     /** 进宿舍详情时拉学期配置（与成员列表一起）。 */

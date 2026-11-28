@@ -10,6 +10,8 @@ import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
 import com.kernixdev.conest.core.net.dto.ExpenseListDto
 import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
 import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
+import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
+import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
 import com.kernixdev.conest.data.model.SummaryPeriod
 import java.time.ZoneId
@@ -49,6 +51,8 @@ class ExpenseRepository(private val api: ConestApi) {
         payerId: String,
         occurredAt: String,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        category: String = "",
+        splitMemberIds: List<String> = emptyList(),
     ): ApiResult<ExpenseDto> = apiCall {
         api.createExpense(
             idempotencyKey = idempotencyKey,
@@ -58,11 +62,15 @@ class ExpenseRepository(private val api: ConestApi) {
                 note = note,
                 payerId = payerId,
                 occurredAt = occurredAt,
+                category = category,
+                splitMemberIds = splitMemberIds,
             ),
         )
     }
 
-    /** 只传要改的字段：`null` = 不改；清空说明传空串（见 `docs/api.md` §6.4）。 */
+    /**
+     * 只传要改的字段：`null` = 不改；清空说明传空串、清空分摊传空列表（见 `docs/api.md` §6.4）。
+     */
     suspend fun update(
         id: String,
         expectedVersion: Int,
@@ -71,6 +79,8 @@ class ExpenseRepository(private val api: ConestApi) {
         note: String? = null,
         payerId: String? = null,
         occurredAt: String? = null,
+        category: String? = null,
+        splitMemberIds: List<String>? = null,
     ): ApiResult<ExpenseDto> = apiCall {
         api.updateExpense(
             id = id,
@@ -81,8 +91,20 @@ class ExpenseRepository(private val api: ConestApi) {
                 note = note,
                 payerId = payerId,
                 occurredAt = occurredAt,
+                category = category,
+                splitMemberIds = splitMemberIds,
             ),
         )
+    }
+
+    /** 作废（不删除）：写一版 `revoke` commit，历史和版本链保留。 */
+    suspend fun revoke(id: String, expectedVersion: Int): ApiResult<ExpenseDto> = apiCall {
+        api.revokeExpense(id = id, body = RevokeExpenseRequest(expectedVersion = expectedVersion))
+    }
+
+    /** 撤销作废：写一版 `restore` commit，账回到 `active`，历史里作废/恢复两条都在。 */
+    suspend fun restore(id: String, expectedVersion: Int): ApiResult<ExpenseDto> = apiCall {
+        api.restoreExpense(id = id, body = RestoreExpenseRequest(expectedVersion = expectedVersion))
     }
 
     /** 版本历史；`order = "asc"` 时升序（本地链校验要用升序）。 */

@@ -33,6 +33,9 @@ data class MockCommitRecord(
  *
  * 快照字段（金额/币种/说明/时间/付款人）与链头 `version`/`headHash` 冗余保存，
  * 列表/详情不用回放历史；`commits` 是只追加的版本日志。
+ *
+ * 类别（`category`）、分摊（`splitEmails`）、作废状态（`status`/`lastOp`）是**展示元数据**，
+ * 不参与链哈希（链只覆盖五个快照字段），但每次变更都会写进 `change.fields`。
  */
 @Serializable
 data class MockExpenseRecord(
@@ -50,6 +53,14 @@ data class MockExpenseRecord(
     /** 创建者（版本链 v1 的 author）。 */
     val authorEmail: String = "",
     val commits: List<MockCommitRecord> = emptyList(),
+    /** 类别 apiValue；空串 = 未分类。 */
+    val category: String = "",
+    /** 参与分摊的成员邮箱；空列表 = 不分摊。 */
+    val splitEmails: List<String> = emptyList(),
+    /** `active` / `revoked`（作废不删除，历史与链一律保留）。 */
+    val status: String = "active",
+    /** 最后一版的动作：`create` / `edit` / `revoke`。 */
+    val lastOp: String = "create",
 )
 
 /** Mock 的账单库快照。 */
@@ -117,8 +128,14 @@ class MockExpenseStore(context: Context) {
         }.getOrDefault(MockExpenseDb())
 
         // P5 的数据只有快照、没有 commit 日志：按当前快照补一条 v1 的创世 commit 并重算链头。
-        if (decoded.expenses.all { it.commits.isNotEmpty() }) return decoded
-        val migrated = MockExpenseDb(decoded.expenses.map { it.withGenesisCommit() })
+        // 同时把 `lastOp` 对齐到最后一版（老数据没有这个字段，默认 create 会让「改」徽标丢失）。
+        val normalized = decoded.expenses.map { record ->
+            val withGenesis = record.withGenesisCommit()
+            val lastOp = withGenesis.commits.lastOrNull()?.op ?: withGenesis.lastOp
+            if (record.commits.isNotEmpty() && lastOp == record.lastOp) record else withGenesis.copy(lastOp = lastOp)
+        }
+        if (normalized == decoded.expenses) return decoded
+        val migrated = MockExpenseDb(normalized)
         write(migrated)
         return migrated
     }

@@ -57,7 +57,9 @@
 | 3001 | 404 | 账单不存在 | 返回列表并提示 |
 | 3002 | 409 | 账单已被他人修改（版本冲突） | 拉取最新 detail + history，提示「已被 X 修改」 |
 | 3003 | 400 | 金额不合法 | 金额输入框报错 |
-| 3004 | 400 | 付款人不是本宿舍成员 | 付款人选择器报错 |
+| 3004 | 400 | 付款人/分摊成员不是本宿舍成员 | 对应选择器报错 |
+| 3005 | 403 | 不是宿舍长，无权修改或作废账单 | 提示 `message`，收起编辑/作废入口 |
+| 3006 | 409 | 账单已作废 | 刷新详情，只保留查看 |
 | 4001 | 400 | 上传票据失效 | 重新申请票据 |
 | 5000 | 500 | 服务端内部错误 | 通用错误 + 重试 |
 
@@ -220,7 +222,10 @@ POST /auth/logout
 | POST | `/dorms` | 创建宿舍，返回 6 位邀请码 |
 | POST | `/dorms/join` | 用邀请码加入 |
 | GET | `/dorms/current` | 当前宿舍信息 |
+| PATCH | `/dorms/current` | 改宿舍名（仅宿舍长） |
 | GET | `/dorms/current/members` | 成员列表 |
+| DELETE | `/dorms/current/members/{memberId}` | 移除成员（仅宿舍长） |
+| POST | `/dorms/current/leader` | 转让宿舍长（仅现任宿舍长） |
 
 创建：
 
@@ -238,13 +243,16 @@ Idempotency-Key: 5b1f...
   "inviteCode": "K7M2QP",
   "memberCount": 1,
   "createdAt": "2026-11-28T12:00:00+08:00",
-  "role": null
+  "role": "leader",
+  "leaderId": "u_01H...",
+  "leaderName": "Kernix"
 }
 ```
 
 - 邀请码：**6 位大写字母 + 数字，永久有效**。
 - 一个用户只能属于一个宿舍；已有宿舍时创建/加入返回 `2001`。
-- 暂不做角色/权限（`role` 字段预留，恒为 `null`）。
+- **宿舍长**：创建者默认是宿舍长；账单的修改与作废**只允许宿舍长**（服务端另有管理权限）。
+- `role` 是**当前登录者**的角色：`leader` / `member`（早期版本恒为 `null`，客户端已改为读 `role`）。
 - 成员数不设上限。
 
 加入：
@@ -271,6 +279,39 @@ POST /dorms/join
 ```
 
 排序：`joinedAt` 升序（先来的在前），UI 顺序必须稳定。
+
+转让宿舍长：
+
+```http
+POST /dorms/current/leader
+
+{ "memberId": "u_02H..." }
+```
+
+- 只有**现任宿舍长**能调用（否则 `3005`）；目标必须是本宿舍成员（否则 `3004`）；转给自己 → `1001`。
+- 成功返回更新后的宿舍结构：调用者的 `role` 会变成 `member`，`leaderId` / `leaderName` 换成新宿舍长。
+- 转让不影响已有账单与版本链里的作者；之后只有新宿舍长能继续改账。
+
+改宿舍名：
+
+```http
+PATCH /dorms/current
+
+{ "name": "3 号楼 512（新）" }
+```
+
+- 只有宿舍长可改（否则 `3005`）；名字 1–20 字（空/超长 → `1001`）。
+- 成功返回更新后的宿舍结构，客户端据此刷新首页/宿舍页的房名。
+
+移除成员：
+
+```http
+DELETE /dorms/current/members/u_02H...
+```
+
+- 只有宿舍长可调（否则 `3005`）；不能移除自己（宿舍长要先转让）→ `1001`；不是本宿舍成员 → `3004`。
+- 被移除者不再属于该宿舍（其 `GET /dorms/current` 返回 `2003`）；历史账单、付款人与全部 commit 保留。
+- 成功返回更新后的宿舍结构（`memberCount` 已减一）。
 
 ---
 
@@ -332,7 +373,15 @@ GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai
       "createdAt": "2026-11-28T12:31:00+08:00",
       "updatedAt": "2026-11-28T12:31:00+08:00",
       "version": 2,
-      "headHash": "sha256:9f2c..."
+      "headHash": "sha256:9f2c...",
+      "historyCount": 2,
+      "status": "active",
+      "lastOp": "edit",
+      "category": "water_electricity",
+      "splits": [
+        { "memberId": "u_01H...", "memberName": "Kernix", "amountMinor": 1600 },
+        { "memberId": "u_02H...", "memberName": "室友", "amountMinor": 1600 }
+      ]
     }
   ],
   "nextCursor": null
@@ -341,6 +390,11 @@ GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai
 
 - 固定按 `occurredAt` **倒序**（同时间按 `createdAt` 倒序、再按 `id` 兜底，保证稳定）。
 - `version` / `headHash` 是该账单当前版本链的头，详情页用它做校验与并发控制。
+- `historyCount` 是版本数（列表也要填）：客户端据此在列表右侧决定显示「改」徽标。
+- `status`：`active` / `revoked`。**作废不删除**，作废的账仍在列表里（置灰 + 「作废」徽标），只是不计入统计。
+- `lastOp`：最后一版动作 `create` / `edit` / `revoke`。
+- `category`：`water_electricity` / `rent` / `daily` / `meal` / `other`，空串 = 未分类。
+- `splits`：分摊明细（谁、应付多少分）；空数组 = 不分摊。服务端按人数均分，余数从 `splitMemberIds` 的第一位起各 +1 分。
 
 ### 6.2 新增
 
@@ -351,14 +405,18 @@ Idempotency-Key: 3c9a...
 {
   "amountMinor": 3200,
   "currency": "CNY",
-  "note": "外卖",
+  "note": "水电费",
   "payerId": "u_01H...",
-  "occurredAt": "2026-11-28T12:30:00+08:00"
+  "occurredAt": "2026-11-28T12:30:00+08:00",
+  "category": "water_electricity",
+  "splitMemberIds": ["u_01H...", "u_02H..."]
 }
 ```
 
 - `amountMinor > 0`；`currency ∈ {CNY, USD, HKD}`；`note` ≤ 200 字符（可为空）。
-- `payerId` 必须是本宿舍成员，否则 `3004`。
+- `category` 缺省/空串 = 未分类；其他值必须是 §6.1 列出的五个之一。
+- `payerId` 必须是本宿舍成员，否则 `3004`；`splitMemberIds` 里任何一个不是成员同样 `3004`。
+- `splitMemberIds` 缺省/空数组 = 不分摊（整笔由付款人承担）；重复项由服务端去重，顺序保留。
 - `occurredAt` 缺省为服务端当前时间。
 - 成功后服务端写入 `version = 1` 的创世 commit（见 `docs/expense-versions.md`）。
 
@@ -379,11 +437,15 @@ Content-Type: application/json
 {
   "expectedVersion": 2,
   "amountMinor": 3500,
-  "note": "外卖（加饮料）"
+  "note": "外卖（加饮料）",
+  "category": "meal",
+  "splitMemberIds": ["u_01H...", "u_02H...", "u_03H..."]
 }
 ```
 
 - **只传要改的字段**，未出现的字段保持不变；`null` 表示显式清空（目前只有 `note` 允许清空）。
+- **权限**：只有宿舍长能改（否则 `3005`）；已作废的账不能再改（`3006`）。
+- 清空分摊传空数组 `[]`（与「缺省 = 不改」区分）；`category` 传空串 = 取消分类。
 - 客户端约定（P6 起）：`kotlinx.serialization` 无法在同一 DTO 里区分「字段缺省」与「显式 null」，
   所以**清空 `note` 提交空字符串 `""`**（服务端 trim 后等价于空说明）；字段不出现 = 不修改。
 - `expectedVersion` 为客户端看到的当前版本号；不匹配返回 `3002`，响应带最新版本：
@@ -428,6 +490,8 @@ GET /expenses/{id}/history?limit=50&cursor=<opaque>
 
 - 默认按 `version` **倒序**（最新在前）；校验链时需要升序，客户端自行反转或传 `order=asc`。
 - 历史不可编辑、不可删除。
+- `change.op` 取值：`create` / `edit` / `revoke`；`change.fields` 里除五个快照字段外，
+  还可能出现 `category`（类别）与 `splitMemberIds`（分摊）—— 这两项**不参与链哈希**。
 
 ### 6.6 链校验
 
@@ -464,6 +528,55 @@ GET /expenses/summary?period=day|week|month|year|term&tz=Asia/Shanghai
 - **不做跨币种汇率换算**（未经确认，不擅自加）。UI 分币种展示；如果只关心一种币种，取对应项。
 - `term` 使用 §5 的学期区间；没有配置时回落到「本月」并在 `data.fallback: true` 里标记。
 - `week` 以周一为起点（ISO-8601）。
+- **已作废（`status = revoked`）的账不计入任何周期的合计与笔数**，但记录本身保留、历史可查。
+
+### 6.8 作废（不删除）
+
+```http
+POST /expenses/{id}/revoke
+
+{ "expectedVersion": 3 }
+```
+
+```json
+{
+  "id": "exp_01H...",
+  "version": 4,
+  "status": "revoked",
+  "lastOp": "revoke",
+  "historyCount": 4,
+  "amountMinor": 3500,
+  "currency": "CNY"
+}
+```
+
+- 账单**没有物理删除接口**：作废 = 追加一版 `op = "revoke"` 的 commit（`change.fields = []`），
+  金额/说明/付款人等快照原样保留，版本链继续可校验（`docs/expense-versions.md` §2.3）。
+- 只有宿舍长能作废（否则 `3005`）；已作废再作废 → `3006`；`expectedVersion` 不匹配 → `3002`。
+- 作废后：不计入统计；列表与详情正常显示（界面置灰 + 「作废」徽标）；不能再编辑（`3006`）。
+- 作废可以撤销（§6.9）；撤销同样是追加 commit，不删任何历史。
+
+### 6.9 撤销作废（`restore`）
+
+```http
+POST /expenses/{id}/restore
+
+{ "expectedVersion": 4 }
+```
+
+```json
+{
+  "id": "exp_01H...",
+  "version": 5,
+  "status": "active",
+  "lastOp": "restore",
+  "historyCount": 5
+}
+```
+
+- 追加一版 `op = "restore"`、`change.fields = []` 的 commit，`status` 回到 `active`、`lastOp = restore`；**不删任何 commit**。
+- 只有宿舍长能调（否则 `3005`）；当前不是作废状态 → `1001`（「这笔账没有作废，不需要恢复」）；`expectedVersion` 不匹配 → `3002`。
+- 恢复后重新计入统计；列表徽标因为「改过」显示「改」，详情「变更记录」里能看到 `作废 → 恢复` 两条相邻记录（各自带时间与操作人）。
 
 ---
 
@@ -596,6 +709,20 @@ Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回
 | `GET /dorms/current/term` | 未配置返回空串字段（见 §5）；`PUT` 校验 `startDate < endDate`、跨度 ≤ 400 天 |
 | 客户端本地校验 | 详情页用 `order=asc` 拉全量历史（单页 100），按同一套 canonical 规则重算；不一致只在界面提示「第 X 版校验失败」，不阻断查看 |
 
+### 8.8 作废 / 分摊 / 类别的 Mock 行为（P9）
+
+| 场景 | 行为 |
+| --- | --- |
+| 存储 | `mock_expenses.json` 每条记录新增 `category` / `splitEmails` / `status` / `lastOp`；`mock_dorms.json` 新增 `leaderEmail` |
+| 老数据迁移 | 账单缺 `lastOp` → 取 `commits.last().op`；宿舍缺 `leaderEmail` → 取 `memberEmails.first()`（P9 之前没有创建者记录） |
+| 宿舍长 | 创建者默认 `leaderEmail = 自己`；`POST /dorms/current/leader` 只有现任宿舍长能调，目标必须是本宿舍成员 |
+| 权限 | `PATCH` / `revoke` 先校验调用者是宿舍长，否则 `3005`；已作废再改/再作废 → `3006` |
+| `POST /expenses/{id}/revoke` | 追加 `op = revoke` 的 commit（`fields = []`），`status = revoked`、`lastOp = revoke`、`version += 1`，不删任何历史 |
+| `POST /expenses/{id}/restore` | 追加 `op = restore` 的 commit（`fields = []`），`status = active`、`lastOp = restore`、`version += 1`；非作废状态 → `1001` |
+| 分摊 | `splitMemberIds` 去重后映射成邮箱集合；出参 `splits[]` 用 `ExpenseValidation.splitShares` 均分（余数从前往后各 +1 分） |
+| 统计 | 已作废的账一律不进 `GET /expenses/summary` |
+| 幂等 | 同 8.6（仅进程内） |
+
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 
 ---
@@ -607,3 +734,5 @@ Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回
 | 2026-11-28 | P0 冻结：响应包、错误码、认证、资料、宿舍、学期配置、账单（含编辑 + 版本链 + 校验）、WebSocket 事件、Mock 约定 |
 | 2026-11-28 | P5 落地：`GET /expenses`（limit/cursor/tz）、`POST /expenses`（`Idempotency-Key`）已实现；Mock 行为补 §8.6 |
 | 2026-11-28 | P6 落地：`GET /expenses/{id}`、`PATCH /expenses/{id}`（`expectedVersion`）、`history` / `verify`、`GET /expenses/summary`、`GET/PUT /dorms/current/term` 已实现；补 §5 空配置约定、§6.4 清空说明约定、§8.7 Mock 行为 |
+| 2026-11-28 | P9 落地：账单**只作废不删除**（`POST /expenses/{id}/revoke`，`status` / `lastOp` / `historyCount`）、类别 `category`、分摊 `splitMemberIds` / `splits[]`；宿舍长 `leaderId` / `leaderName` / `role` 与 `POST /dorms/current/leader`；新增错误码 `3005` / `3006`；补 §8.8 Mock 行为 |
+| 2026-11-28 | P9.1：作废可撤销（`POST /expenses/{id}/restore`，`op = restore`）；宿舍管理补齐 `PATCH /dorms/current`（改名）与 `DELETE /dorms/current/members/{memberId}`（移除成员） |

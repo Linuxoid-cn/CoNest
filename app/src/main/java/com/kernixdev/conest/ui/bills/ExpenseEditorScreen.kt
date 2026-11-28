@@ -1,6 +1,8 @@
 package com.kernixdev.conest.ui.bills
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,11 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.data.model.ExpenseCategory
 import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.theme.ErrorRed
@@ -45,16 +51,18 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 新增 / 编辑账单页（P5 + P6，P8 视觉重整）：币种 + 大字金额 + 说明 + 付款人。
+ * 新增 / 编辑账单页（P5 → P9）：币种 + 大字金额 + 类别 + 说明 + 付款人 + **分摊**。
  *
  * - 金额输入只允许「最多 9 位整数 + 至多 2 位小数」，提交时才转整数「分」；
- * - 币种三选一，金额前的符号跟着变；
+ * - 类别五选一（水电费/房租/日用品/吃饭/其他），新建时默认「其他」，编辑时保留原值；
+ * - 分摊：勾选参与分账的室友（新建时默认全选），按人数均分，下方实时显示「每人多少」；
  * - 付款人**必须**是本宿舍成员（候选来自 `GET /dorms/current/members`），默认选自己；
  * - 编辑模式用 [initial] 预填，提交时由 ViewModel 只把变化过的字段交给 `PATCH`；
  * - 保存按钮固定在底部，避免长列表里找按钮。
@@ -74,9 +82,26 @@ fun ExpenseEditorScreen(
     }
     var note by rememberSaveable { mutableStateOf(initial?.note.orEmpty()) }
     var payerId by rememberSaveable { mutableStateOf(initial?.payerId.orEmpty()) }
+    var category by rememberSaveable {
+        mutableStateOf(initial?.category?.takeIf { it.isNotBlank() } ?: ExpenseCategory.Other.apiValue)
+    }
+    var selectedSplits by rememberSaveable {
+        mutableStateOf(initial?.splitMemberIds ?: emptyList<String>())
+    }
+    // 新建时等成员拉回来再默认全选；编辑时以账单原有分摊为准，不再覆盖用户的选择。
+    var splitsInitialized by rememberSaveable { mutableStateOf(isEditing) }
+    LaunchedEffect(state.payers, isEditing) {
+        if (!splitsInitialized && state.payers.isNotEmpty()) {
+            selectedSplits = state.payers.map { it.id }
+            splitsInitialized = true
+        }
+    }
 
     // 用户没主动选过付款人时，用 ViewModel 算出的默认值（自己 → 第一位成员）
     val selectedPayerId = payerId.ifBlank { state.defaultPayerId.orEmpty() }
+
+    val amountMinor = ExpenseValidation.parseAmountToMinor(amountText)
+    val splitPreview = splitPreviewText(amountMinor, selectedSplits.size, currency)
 
     Scaffold(
         topBar = {
@@ -108,6 +133,8 @@ fun ExpenseEditorScreen(
                                 currency = currency,
                                 note = note,
                                 payerId = selectedPayerId,
+                                category = category,
+                                splitMemberIds = selectedSplits,
                             ),
                         )
                     },
@@ -133,7 +160,13 @@ fun ExpenseEditorScreen(
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    // 底部按钮是固定栏：内容要留出它的高度，否则最后一行分摊成员会被遮住
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 14.dp,
+                        bottom = paddingValues.calculateBottomPadding() + 16.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // 金额 + 币种
@@ -171,6 +204,22 @@ fun ExpenseEditorScreen(
                                     style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
                                 )
                             },
+                        )
+                    }
+                }
+
+                // 类别（水电费这些）
+                Card {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SectionLabel(stringResource(R.string.expense_category_label))
+                        CategoryChips(
+                            selected = category,
+                            onSelect = { category = it },
                         )
                     }
                 }
@@ -254,6 +303,87 @@ fun ExpenseEditorScreen(
                     }
                 }
 
+                // 分摊
+                Card {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SectionLabel(stringResource(R.string.expense_split_label))
+                            Box(modifier = Modifier.weight(1f))
+                            TextButton(
+                                text = stringResource(R.string.expense_split_all),
+                                onClick = { selectedSplits = state.payers.map { it.id } },
+                            )
+                            TextButton(
+                                text = stringResource(R.string.expense_split_none),
+                                onClick = { selectedSplits = emptyList() },
+                            )
+                        }
+
+                        Text(
+                            text = if (selectedSplits.isEmpty()) {
+                                stringResource(R.string.expense_split_empty)
+                            } else {
+                                splitPreview
+                            },
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = if (selectedSplits.isEmpty()) {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            } else {
+                                MiuixTheme.colorScheme.primary
+                            },
+                        )
+
+                        when {
+                            state.payersLoading && state.payers.isEmpty() -> PayerPlaceholder(
+                                text = stringResource(R.string.expense_payer_loading),
+                            )
+
+                            state.payers.isEmpty() -> PayerPlaceholder(
+                                text = stringResource(R.string.expense_payer_empty),
+                            )
+
+                            else -> {
+                                state.payers.forEachIndexed { index, member ->
+                                    if (index > 0) {
+                                        HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                                    }
+                                    SplitMemberRow(
+                                        nickname = member.nickname,
+                                        avatarUrl = member.avatarUrl,
+                                        selected = member.id in selectedSplits,
+                                        onToggle = {
+                                            selectedSplits = if (member.id in selectedSplits) {
+                                                selectedSplits - member.id
+                                            } else {
+                                                selectedSplits + member.id
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.expense_split_hint),
+                            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 2.dp),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+
                 state.formError?.let { message ->
                     Text(
                         text = message,
@@ -264,6 +394,133 @@ fun ExpenseEditorScreen(
             }
         },
     )
+}
+
+/** 「每人 X」预览：金额没填或没勾人时给引导文案，避免显示 ¥0.00。 */
+@Composable
+private fun splitPreviewText(amountMinor: Long?, count: Int, currency: String): String {
+    if (count <= 0 || amountMinor == null || amountMinor <= 0L) return ""
+    val shares = ExpenseValidation.splitShares(amountMinor, count).distinct().sorted()
+    val low = shares.firstOrNull() ?: return ""
+    val high = shares.lastOrNull() ?: low
+    val symbol = ExpenseValidation.symbolOf(currency)
+    val lowText = ExpenseValidation.formatAmount(low, currency)
+    return if (low == high) {
+        stringResource(R.string.expense_split_summary, count, lowText)
+    } else {
+        // 除不尽：给区间（¥33.33–33.34），比四舍五入更诚实
+        val highText = ExpenseValidation.formatAmount(high, currency).removePrefix(symbol)
+        stringResource(R.string.expense_split_summary, count, "$lowText–$highText")
+    }
+}
+
+/** 分摊成员行：点整行切换勾选，右侧用圆点表示选中态（不引额外勾选组件）。 */
+@Composable
+private fun SplitMemberRow(
+    nickname: String,
+    avatarUrl: String?,
+    selected: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarBadge(nickname = nickname, avatarUrl = avatarUrl, size = 32.dp)
+        Text(
+            text = nickname,
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.body1,
+        )
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .background(
+                    color = if (selected) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.surfaceContainer
+                    },
+                    shape = CircleShape,
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (selected) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.outline
+                    },
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Text(
+                    text = "✓",
+                    style = TextStyle(fontSize = 11.sp),
+                    color = MiuixTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+    }
+}
+
+/** 类别选择：两行胶囊（3 + 2），选中态用类别强调色，一眼区分水电费 / 吃饭等。 */
+@Composable
+private fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
+    val categories = ExpenseCategory.entries
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        categories.chunked(3).forEach { rowCategories ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowCategories.forEach { category ->
+                    CategoryChip(
+                        category = category,
+                        selected = category.apiValue == selected,
+                        onClick = { onSelect(category.apiValue) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // 不满一行时补占位，保证同一列宽度不跳
+                repeat(3 - rowCategories.size) {
+                    Box(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryChip(
+    category: ExpenseCategory,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = category.accentColor()
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) accent.copy(alpha = 0.16f) else MiuixTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) accent else MiuixTheme.colorScheme.onSurface,
+        border = if (selected) BorderStroke(1.dp, accent) else BorderStroke(1.dp, MiuixTheme.colorScheme.outline),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(category.labelRes),
+                style = MiuixTheme.textStyles.body2,
+            )
+        }
+    }
 }
 
 @Composable

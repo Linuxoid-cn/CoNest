@@ -68,6 +68,20 @@
     <string name="dorm_members_empty">还没有成员</string>
     <string name="dorm_members_error">成员加载失败：%1$s</string>
     <string name="dorm_members_realtime">室友加入后会在这里自动出现</string>
+    <string name="dorm_leader_pill">宿舍长</string>
+    <string name="dorm_leader_label">宿舍长</string>
+    <string name="dorm_leader_transfer">转让</string>
+    <string name="dorm_leader_transferring">转让中…</string>
+    <string name="dorm_leader_transfer_title">转让宿舍长</string>
+    <string name="dorm_leader_transfer_body">转让给 %1$s 后，你将不能修改或作废账单；对方将成为新的宿舍长。确定吗？</string>
+    <string name="dorm_leader_hint">宿舍长可以修改姓名、管理成员、修改/作废账单，也可以转让给其他室友。</string>
+    <string name="dorm_rename_action">改名</string>
+    <string name="dorm_rename_title">修改宿舍名</string>
+    <string name="dorm_member_manage">管理</string>
+    <string name="dorm_member_manage_title">管理 %1$s</string>
+    <string name="dorm_member_manage_body">设为宿舍长：你会失去改账权限，对方获得全部管理权。\n移除成员：对方不再属于本宿舍，历史账单与版本链仍然保留。</string>
+    <string name="dorm_member_remove">移除成员</string>
+    <string name="dorm_member_removing">移除中…</string>
 
     <!-- 学期配置（P6） -->
     <string name="dorm_term_title">学期</string>
@@ -95,6 +109,8 @@
     <string name="school_picker_middle">选择中学</string>
     <string name="school_picker_university">选择大学</string>
     <string name="school_search_hint">搜索学校名称 / 省市</string>
+    <string name="school_province_all">全部</string>
+    <string name="school_province_label">按省份筛选</string>
     <string name="school_loading">正在加载名单…</string>
     <string name="school_empty">没有匹配的学校</string>
     <string name="school_selected">已选</string>
@@ -118,14 +134,25 @@
     <string name="bills_open_dorm">去创建 / 加入宿舍</string>
     <string name="bills_note_empty">没写说明</string>
     <string name="bills_row_meta">%1$s · %2$s</string>
+    <string name="bills_row_meta_category">%1$s · %2$s · %3$s</string>
+    <string name="bills_badge_edited">改</string>
+    <string name="bills_badge_revoked">作废</string>
+    <string name="bills_row_split">%1$d 人分摊</string>
+
+    <!-- 账单类别（P9） -->
+    <string name="expense_category_water_electricity">水电费</string>
+    <string name="expense_category_rent">房租</string>
+    <string name="expense_category_daily">日用品</string>
+    <string name="expense_category_meal">吃饭</string>
+    <string name="expense_category_other">其他</string>
 
     <!-- 统计（P6） -->
     <string name="summary_title">统计</string>
     <string name="summary_period_day">日</string>
     <string name="summary_period_week">周</string>
     <string name="summary_period_month">月</string>
-    <string name="summary_period_year">年</string>
     <string name="summary_period_term">学期</string>
+    <string name="summary_period_year">学年</string>
     <string name="summary_loading">正在统计…</string>
     <string name="summary_error">统计失败：%1$s</string>
     <string name="summary_range">%1$s ~ %2$s</string>
@@ -141,13 +168,30 @@
     <string name="expense_detail_error">账单加载失败：%1$s</string>
     <string name="expense_detail_payer_label">付款人</string>
     <string name="expense_detail_time_label">时间</string>
-    <string name="expense_detail_history_label">历史</string>
+    <string name="expense_detail_history_label">变更</string>
+    <string name="expense_detail_category_label">类别</string>
+    <string name="expense_detail_category_empty">未分类</string>
+    <string name="expense_detail_split_label">分摊</string>
+    <string name="expense_detail_split_value">%1$d 人 · 每人 %2$s</string>
+    <string name="expense_detail_split_empty">没有分摊（整笔由付款人承担）</string>
+    <string name="expense_detail_split_title">分摊明细</string>
+    <string name="expense_detail_split_person">%1$s 应付 %2$s</string>
     <string name="expense_detail_history_value">%1$d 版</string>
     <string name="expense_detail_version_pill">v%1$d</string>
     <string name="expense_detail_head_hash">链头 %1$s</string>
     <string name="expense_detail_edit">编辑</string>
+    <string name="expense_detail_revoke">作废这笔账</string>
+    <string name="expense_detail_revoked_pill">已作废</string>
+    <string name="expense_detail_revoked_hint">已作废：不计入统计，历史与版本链仍然保留。</string>
+    <string name="expense_detail_readonly_hint">只有宿舍长可以修改或作废账单。</string>
+    <string name="expense_detail_revoke_title">作废这笔账？</string>
+    <string name="expense_detail_revoke_body">作废后会写一条「作废」记录（含时间与操作人），不计入统计，但仍可查看全部历史；作废后可以再撤销。</string>
+    <string name="expense_detail_restore">撤销作废</string>
+    <string name="expense_detail_restore_title">撤销作废？</string>
+    <string name="expense_detail_restore_body">撤销会再写一条「恢复」记录（含时间与操作人），这笔账重新计入统计；列表上会显示「改」。</string>
+    <string name="expense_op_restore">恢复</string>
     <string name="expense_detail_refresh">刷新</string>
-    <string name="expense_history_title">版本历史</string>
+    <string name="expense_history_title">变更记录</string>
     <string name="expense_history_loading">正在加载历史…</string>
     <string name="expense_history_error">历史加载失败：%1$s</string>
     <string name="expense_history_empty">还没有版本记录</string>
@@ -156,6 +200,7 @@
     <string name="expense_history_fields">本次变更：%1$s</string>
     <string name="expense_op_create">创建</string>
     <string name="expense_op_edit">编辑</string>
+    <string name="expense_op_revoke">作废</string>
     <string name="expense_chain_checking_short">校验中…</string>
     <string name="expense_chain_ok">链校验通过（%1$d 版）</string>
     <string name="expense_chain_broken">第 %1$d 版校验失败</string>
@@ -171,6 +216,14 @@
     <string name="expense_payer_loading">正在加载成员…</string>
     <string name="expense_payer_error">成员加载失败：%1$s</string>
     <string name="expense_payer_empty">宿舍还没有成员，无法选择付款人。</string>
+    <string name="expense_category_label">类别</string>
+    <string name="expense_split_label">分摊</string>
+    <string name="expense_split_hint">勾选参与分账的室友，按人数均分；除不尽的 1 分从前面的人开始补。</string>
+    <string name="expense_split_all">全选</string>
+    <string name="expense_split_none">清空</string>
+    <string name="expense_split_preview">每人 %1$s</string>
+    <string name="expense_split_summary">%1$d 人 · 每人 %2$s</string>
+    <string name="expense_split_empty">未勾选参与人：整笔由付款人承担。</string>
     <string name="expense_save">保存</string>
     <string name="expense_saving">保存中…</string>
 

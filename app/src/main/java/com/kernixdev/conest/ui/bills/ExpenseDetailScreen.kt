@@ -1,25 +1,40 @@
 package com.kernixdev.conest.ui.bills
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.ExpenseCommitDto
+import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.data.model.ExpenseCategory
+import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.KeyValueRow
 import com.kernixdev.conest.ui.common.Pill
 import com.kernixdev.conest.ui.common.SectionLabel
@@ -34,6 +49,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -41,18 +57,28 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 账单详情（P6，P8 视觉重整）：金额主视觉 + 元信息 + 只读版本历史 + 本地链校验结果。
+ * 账单详情（P6 → P9）：金额主视觉 + 类别/分摊 + **变更记录**（时间 + 操作人）+ 链校验 + 作废入口。
  *
- * 校验只是提示：不一致时标出第一个断点版本，但**不阻断**查看
- * （`docs/expense-versions.md` §5.2）。
+ * 规则（用户明确要求）：
+ * - 账单不能删除，只能修改或作废；作废是追加一版 `revoke` commit，历史全部保留；
+ * - 详情页下方就是「变更记录」：每一版显示动作（创建/编辑/作废）、时间、操作人；
+ * - 只有宿舍长能改/作废（[canManage]），其他成员只读；
+ * - 已作废的账不能再改，也不计入统计，但历史仍可查看。
  */
 @Composable
 fun ExpenseDetailScreen(
     state: ExpenseDetailUiState,
+    canManage: Boolean,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onRevoke: () -> Unit,
+    onRestore: () -> Unit = {},
     onRefresh: () -> Unit,
 ) {
+    var confirmRevoke by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
+    val expense = state.expense
+
     Scaffold(
         topBar = {
             SmallTopAppBar(
@@ -76,7 +102,6 @@ fun ExpenseDetailScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val expense = state.expense
                 when {
                     state.loading && expense == null -> {
                         StatusHintCard(text = stringResource(R.string.expense_detail_loading))
@@ -90,12 +115,91 @@ fun ExpenseDetailScreen(
                     }
 
                     expense != null -> {
-                        ExpenseHeroCard(state = state, onEdit = onEdit)
+                        ExpenseHeroCard(
+                            state = state,
+                            expense = expense,
+                            canManage = canManage,
+                            onEdit = onEdit,
+                        )
+
+                        if (expense.splits.isNotEmpty()) {
+                            SectionLabel(
+                                text = stringResource(R.string.expense_detail_split_title),
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                            SplitCard(expense = expense)
+                        }
+
                         SectionLabel(
                             text = stringResource(R.string.expense_history_title),
                             modifier = Modifier.padding(top = 2.dp),
                         )
                         HistoryCard(state = state)
+
+                        state.actionError?.let { message ->
+                            Text(
+                                text = message,
+                                style = MiuixTheme.textStyles.body2,
+                                color = ErrorRed,
+                            )
+                        }
+
+                        when {
+                            expense.isRevoked && canManage -> {
+                                Text(
+                                    text = stringResource(R.string.expense_detail_revoked_hint),
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                                // 撤销作废：再写一版 restore commit（历史里会多一条「恢复」记录）
+                                Button(
+                                    onClick = { confirmRestore = true },
+                                    enabled = !state.restoring,
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                ) {
+                                    Text(
+                                        text = if (state.restoring) {
+                                            stringResource(R.string.expense_saving)
+                                        } else {
+                                            stringResource(R.string.expense_detail_restore)
+                                        },
+                                    )
+                                }
+                            }
+
+                            expense.isRevoked -> Text(
+                                text = stringResource(R.string.expense_detail_revoked_hint),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+
+                            canManage -> Button(
+                                onClick = { confirmRevoke = true },
+                                enabled = !state.revoking,
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                            ) {
+                                Text(
+                                    text = if (state.revoking) {
+                                        stringResource(R.string.expense_saving)
+                                    } else {
+                                        stringResource(R.string.expense_detail_revoke)
+                                    },
+                                )
+                            }
+
+                            else -> Text(
+                                text = stringResource(R.string.expense_detail_readonly_hint),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+
                         TextButton(
                             text = stringResource(R.string.expense_detail_refresh),
                             onClick = onRefresh,
@@ -106,13 +210,44 @@ fun ExpenseDetailScreen(
             }
         },
     )
+
+    if (confirmRevoke && expense != null) {
+        ConfirmActionDialog(
+            title = stringResource(R.string.expense_detail_revoke_title),
+            body = stringResource(R.string.expense_detail_revoke_body),
+            confirmText = stringResource(R.string.expense_detail_revoke),
+            onDismiss = { confirmRevoke = false },
+            onConfirm = {
+                confirmRevoke = false
+                onRevoke()
+            },
+        )
+    }
+
+    if (confirmRestore && expense != null) {
+        ConfirmActionDialog(
+            title = stringResource(R.string.expense_detail_restore_title),
+            body = stringResource(R.string.expense_detail_restore_body),
+            confirmText = stringResource(R.string.expense_detail_restore),
+            onDismiss = { confirmRestore = false },
+            onConfirm = {
+                confirmRestore = false
+                onRestore()
+            },
+        )
+    }
 }
 
-/** 金额卡：币种 + 大字金额 + 说明 + 元信息 + 编辑入口。 */
+/** 金额卡：类别/版本/作废状态 + 大字金额 + 说明 + 元信息 + 编辑入口。 */
 @Composable
-private fun ExpenseHeroCard(state: ExpenseDetailUiState, onEdit: () -> Unit) {
-    val expense = state.expense ?: return
+private fun ExpenseHeroCard(
+    state: ExpenseDetailUiState,
+    expense: ExpenseDto,
+    canManage: Boolean,
+    onEdit: () -> Unit,
+) {
     val emptyNote = stringResource(R.string.bills_note_empty)
+    val revoked = expense.isRevoked
     Card {
         Column(
             modifier = Modifier
@@ -120,8 +255,12 @@ private fun ExpenseHeroCard(state: ExpenseDetailUiState, onEdit: () -> Unit) {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Pill(text = expense.currency)
+                CategoryPill(apiValue = expense.category)
                 if (expense.version > 1) {
                     Pill(
                         text = stringResource(R.string.expense_detail_version_pill, expense.version),
@@ -129,10 +268,23 @@ private fun ExpenseHeroCard(state: ExpenseDetailUiState, onEdit: () -> Unit) {
                         contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
                     )
                 }
+                if (revoked) {
+                    StateBadge(
+                        text = stringResource(R.string.expense_detail_revoked_pill),
+                        containerColor = MiuixTheme.colorScheme.errorContainer,
+                        contentColor = MiuixTheme.colorScheme.onErrorContainer,
+                    )
+                }
             }
             Text(
                 text = ExpenseValidation.formatAmount(expense.amountMinor, expense.currency),
                 style = TextStyle(fontSize = 38.sp, fontWeight = FontWeight.SemiBold),
+                color = if (revoked) {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                } else {
+                    Color.Unspecified
+                },
+                textDecoration = if (revoked) TextDecoration.LineThrough else TextDecoration.None,
             )
             Text(
                 text = expense.note.ifBlank { emptyNote },
@@ -151,6 +303,16 @@ private fun ExpenseHeroCard(state: ExpenseDetailUiState, onEdit: () -> Unit) {
                 value = formatOccurredAt(expense.occurredAt),
             )
             KeyValueRow(
+                label = stringResource(R.string.expense_detail_category_label),
+                value = ExpenseCategory.fromApiValue(expense.category)
+                    ?.let { stringResource(it.labelRes) }
+                    ?: stringResource(R.string.expense_detail_category_empty),
+            )
+            KeyValueRow(
+                label = stringResource(R.string.expense_detail_split_label),
+                value = splitSummary(expense),
+            )
+            KeyValueRow(
                 label = stringResource(R.string.expense_detail_history_label),
                 value = stringResource(R.string.expense_detail_history_value, expense.historyCount),
             )
@@ -162,20 +324,83 @@ private fun ExpenseHeroCard(state: ExpenseDetailUiState, onEdit: () -> Unit) {
                 )
             }
 
-            Button(
-                onClick = onEdit,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-            ) {
-                Text(stringResource(R.string.expense_detail_edit))
+            if (canManage && !revoked) {
+                Button(
+                    onClick = onEdit,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    Text(stringResource(R.string.expense_detail_edit))
+                }
             }
         }
     }
 }
 
-/** 版本历史卡：链校验结论 + 每版一行（最新在前）。 */
+/** 分摊卡：勾了几个人、每人应付多少（均分；余数从前面的人开始补 1 分）。 */
+@Composable
+private fun SplitCard(expense: ExpenseDto) {
+    Card {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.expense_detail_split_value, expense.splits.size, splitPerPersonText(expense)),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            expense.splits.forEachIndexed { index, split ->
+                if (index > 0) HorizontalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AvatarBadge(nickname = split.memberName, avatarUrl = null, size = 30.dp)
+                    Text(
+                        text = split.memberName,
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.body2,
+                    )
+                    Text(
+                        text = ExpenseValidation.formatAmount(split.amountMinor, expense.currency),
+                        style = MiuixTheme.textStyles.body2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 「每人 X」：均分除不尽时给区间（`¥33.33–33.34`），避免四舍五入把总数讲错。 */
+private fun splitPerPersonText(expense: ExpenseDto): String {
+    val amounts = expense.splits.map { it.amountMinor }.distinct().sorted()
+    val low = amounts.firstOrNull() ?: return ""
+    val high = amounts.lastOrNull() ?: low
+    val lowText = ExpenseValidation.formatAmount(low, expense.currency)
+    return if (low == high) {
+        lowText
+    } else {
+        lowText + "–" + ExpenseValidation.formatAmount(high, expense.currency).removePrefix(
+            ExpenseValidation.symbolOf(expense.currency),
+        )
+    }
+}
+
+private fun splitSummary(expense: ExpenseDto): String = if (expense.splits.isEmpty()) {
+    ""
+} else {
+    "${expense.splits.size} 人"
+}
+
+/** 变更记录卡：链校验结论 + 每一版一行（最新在前，含动作、时间、操作人）。 */
 @Composable
 private fun HistoryCard(state: ExpenseDetailUiState) {
     Card {
@@ -251,55 +476,146 @@ private fun ChainBadge(state: ExpenseDetailUiState) {
     }
 }
 
+/**
+ * 一版记录：动作胶囊（创建/编辑/作废）+ 操作人 + 时间，下面一行是该版的金额与变更字段。
+ *
+ * 左侧的小圆点是状态色（编辑灰、作废红、创建主题色），让人一眼看出「这笔账被改过几次、被谁作废」。
+ */
 @Composable
 private fun HistoryRow(commit: ExpenseCommitDto) {
-    val opLabel = if (commit.change.op == "create") {
-        stringResource(R.string.expense_op_create)
-    } else {
-        stringResource(R.string.expense_op_edit)
+    val op = commit.change.op
+    val opLabel = when (op) {
+        "create" -> stringResource(R.string.expense_op_create)
+        "revoke" -> stringResource(R.string.expense_op_revoke)
+        "restore" -> stringResource(R.string.expense_op_restore)
+        else -> stringResource(R.string.expense_op_edit)
     }
-    Column(
-        modifier = Modifier.padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val dotColor = when (op) {
+        "create" -> MiuixTheme.colorScheme.primary
+        "revoke" -> ErrorRed
+        "restore" -> MiuixTheme.colorScheme.primary
+        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    }
+    val badgeContainer = when (op) {
+        "revoke" -> MiuixTheme.colorScheme.errorContainer
+        "create", "restore" -> MiuixTheme.colorScheme.primaryContainer
+        else -> MiuixTheme.colorScheme.surfaceContainer
+    }
+    val badgeContent = when (op) {
+        "revoke" -> MiuixTheme.colorScheme.onErrorContainer
+        "create", "restore" -> MiuixTheme.colorScheme.onPrimaryContainer
+        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .size(8.dp)
+                .background(dotColor, CircleShape),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Pill(text = stringResource(R.string.expense_version_badge, commit.version))
-            Text(
-                text = stringResource(R.string.expense_history_who, opLabel, commit.authorName),
-                style = MiuixTheme.textStyles.body2,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = formatOccurredAt(commit.createdAt),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StateBadge(
+                    text = opLabel,
+                    containerColor = badgeContainer,
+                    contentColor = badgeContent,
+                )
+                Text(
+                    text = stringResource(R.string.expense_history_who, "v${commit.version}", commit.authorName),
+                    style = MiuixTheme.textStyles.body2,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = formatOccurredAt(commit.createdAt),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
             Text(
                 text = ExpenseValidation.formatAmount(
                     commit.snapshot.amountMinor,
                     commit.snapshot.currency,
                 ),
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                color = if (op == "revoke") {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                } else {
+                    Color.Unspecified
+                },
             )
+            // 创建那一版不需要列「变更字段」（五个字段本来就是它的全部内容）
+            if (op != "create" && commit.change.fields.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.expense_history_fields,
+                        commit.change.fields.joinToString("、") { ExpenseValidation.fieldLabel(it) },
+                    ),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
-        if (commit.change.fields.isNotEmpty()) {
-            Text(
-                text = stringResource(
-                    R.string.expense_history_fields,
-                    commit.change.fields.joinToString(", "),
-                ),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+    }
+}
+
+/** 通用二次确认弹窗：用系统 Dialog 包一层 Miuix 表面，避免额外依赖 Material 的弹窗组件。 */
+@Composable
+private fun ConfirmActionDialog(
+    title: String,
+    body: String,
+    confirmText: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MiuixTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.body1,
+                )
+                Text(
+                    text = body,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = onConfirm,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(confirmText)
+                    }
+                }
+            }
         }
     }
 }

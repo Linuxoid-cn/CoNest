@@ -52,8 +52,8 @@
 | `version` | int | 从 1 开始连号，不允许跳号/复用 |
 | `authorId` | string | 服务端从 token 取，**不接受客户端传入** |
 | `createdAt` | string | 服务端时间，ISO-8601 带时区 |
-| `change.op` | string | `create` / `edit`（以后若加撤回，用 `revoke`，通过新 commit 表达，不删历史） |
-| `change.fields` | string[] | 本次实际变化的字段名，按字段名升序 |
+| `change.op` | string | `create` / `edit` / `revoke` / `restore`（P9 起作废与撤销作废都走新 commit，不删历史） |
+| `change.fields` | string[] | 本次实际变化的字段名，按字段名升序；`revoke` 为空数组 |
 | `snapshot` | object | **本次提交后的完整快照**（不是 diff），字段固定为 §2.1 五项 |
 | `prevHash` | string | 上一版 `hash`；`version == 1` 时为创世值 `sha256:` + 64 个 0 |
 | `hash` | string | 本条 commit 的哈希，算法见 §3 |
@@ -64,6 +64,39 @@
 
 - 用快照而不是 diff：读历史不需要重放，校验与展示都简单；单条体积可控（≤ 1 KB）。
 - 字段集合变了要发版本迁移（§5.3），不能悄悄加减字段，否则旧 commit 的 canonical 变了、整链校验全断。
+
+### 2.2 账单的展示元数据（**不进哈希**）
+
+P9 加了两个字段，只用于展示与筛选，**不写进 snapshot**，因此不影响 canonical 与已有 hash：
+
+| 字段 | 位置 | 说明 |
+| --- | --- | --- |
+| `category` | 账单记录 + `change.fields` | `water_electricity` / `rent` / `daily` / `meal` / `other`，空串 = 未分类 |
+| `splitMemberIds` / `splits[]` | 账单记录 + `change.fields` | 参与分摊的成员；每人应付由 `splitShares` 均分 |
+
+- 变更是**可追溯的**：改类别/分摊会写一版 `edit` commit，`change.fields` 里出现 `category` / `splitMemberIds`，
+  所以「谁在什么时候改了分摊」仍然能看到操作人与时间。
+- 代价：这两个字段的**取值本身不被哈希覆盖**（理论上可以绕过链改分摊数字而不破坏校验）。
+  真要防这一点，需要把它们并入 snapshot 并做一次链版本迁移（§5.3 的做法），当前先记在这里，不擅自扩大契约。
+- 因此「金额相关的四要素 + 付款人」有强完整性，类别/分摊只有弱完整性（审计日志级）。
+
+### 2.3 作废（`revoke`）
+
+- 作废 = 追加 `version = 上一版 + 1`、`op = "revoke"`、`change.fields = []` 的 commit，
+  `snapshot` 取作废时的现有快照（原样，不改金额/说明/付款人）。
+- 账单记录上同时置 `status = revoked`、`lastOp = revoke`；**不删除任何 commit**。
+- 链仍然连续可校验：`prevHash` 指向上一条 hash，canonical 里 `fields` 为空数组是合法写法
+  （`app/src/test/.../ExpenseChainTest.kt` 有 `revoke commit keeps the chain valid` 用例）。
+- 已作废的账不能再编辑（服务端 `3006`）、不计入统计；可以撤销作废（§2.4），但**不会删除任何 commit**。
+
+### 2.4 撤销作废（`restore`）
+
+- 撤销作废 = 追加 `version = 上一版 + 1`、`op = "restore"`、`change.fields = []` 的 commit，
+  `snapshot` 与作废时一致（金额/说明/付款人不动），账单记录上置 `status = active`、`lastOp = restore`。
+- 链仍然连续：`prevHash` 指向作废那一版的 hash；`canonical` 里 `fields` 是空数组，写法合法。
+- 效果：作废与恢复两条记录在「变更记录」里各占一行（时间 + 操作人），列表徽标从「作废」变回「改」
+  （因为 `historyCount > 1`）；统计重新包含这笔账。
+- 语义上不允许「恢复 → 恢复」：当前不是 `revoked` 时服务端返回 `1001`。
 
 ---
 

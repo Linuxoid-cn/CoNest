@@ -18,6 +18,8 @@ data class MockDormRecord(
     val joinedAt: Map<String, String> = emptyMap(),
     /** 学期区间（`GET/PUT /dorms/current/term`）；`null` = 还没配置。 */
     val term: MockTermRecord? = null,
+    /** 宿舍长邮箱：创建者默认是宿舍长，可在宿舍页转让。旧数据为空时按第一位成员补齐。 */
+    val leaderEmail: String = "",
 )
 
 /** Mock 的学期区间（按宿舍保存，`docs/api.md` §5）。 */
@@ -68,6 +70,8 @@ class MockDormStore(context: Context) {
             createdAt = now,
             memberEmails = listOf(email),
             joinedAt = mapOf(email to now),
+            // 创建者默认就是宿舍长
+            leaderEmail = email,
         )
         db = db.copy(
             dorms = db.dorms + dorm,
@@ -103,6 +107,54 @@ class MockDormStore(context: Context) {
         }
     }
 
+    /** 改宿舍名（调用方已校验权限与长度）。 */
+    fun rename(dormId: String, name: String): MockDormRecord? {
+        val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        val updated = target.copy(name = name.trim())
+        db = db.copy(dorms = db.dorms.map { if (it.id == dormId) updated else it })
+        persist()
+        return updated
+    }
+
+    /**
+     * 移除成员：从成员表、加入时间、邮箱→宿舍映射里一起摘掉。
+     *
+     * 宿舍长不能被移除（要先把宿舍长转让出去）；被移除者的历史账单与 commit 不受影响。
+     */
+    fun removeMember(dormId: String, email: String): MockDormRecord? {
+        val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        if (!target.memberEmails.any { it.equals(email, ignoreCase = true) }) return null
+        val updated = target.copy(
+            memberEmails = target.memberEmails.filterNot { it.equals(email, ignoreCase = true) },
+            joinedAt = target.joinedAt.filterKeys { !it.equals(email, ignoreCase = true) },
+        )
+        db = db.copy(
+            dorms = db.dorms.map { if (it.id == dormId) updated else it },
+            assignments = db.assignments.filterKeys { !it.equals(email, ignoreCase = true) },
+        )
+        persist()
+        return updated
+    }
+
+    // ------------------------------------------------------------------ 宿舍长
+
+    fun isLeader(dormId: String, email: String): Boolean =
+        db.dorms.firstOrNull { it.id == dormId }?.leaderEmail?.equals(email, ignoreCase = true) == true
+
+    /**
+     * 转让宿舍长：新宿舍长必须是本宿舍成员。
+     *
+     * 返回 `null` = 宿舍不存在或目标不是成员（调用方翻译成业务码）。
+     */
+    fun transferLeader(dormId: String, newLeaderEmail: String): MockDormRecord? {
+        val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        if (target.memberEmails.none { it.equals(newLeaderEmail, ignoreCase = true) }) return null
+        val updated = target.copy(leaderEmail = newLeaderEmail)
+        db = db.copy(dorms = db.dorms.map { if (it.id == dormId) updated else it })
+        persist()
+        return updated
+    }
+
     // ------------------------------------------------------------------ 学期
 
     fun termOf(dormId: String): MockTermRecord? = db.dorms.firstOrNull { it.id == dormId }?.term
@@ -115,12 +167,35 @@ class MockDormStore(context: Context) {
         return updated
     }
 
-    private fun load(): MockDormDb = runCatching {
-        if (!file.exists()) MockDormDb() else AppJson.decodeFromString(MockDormDb.serializer(), file.readText())
-    }.getOrDefault(MockDormDb())
+    private fun load(): MockDormDb {
+        val decoded = runCatching {
+            if (!file.exists()) {
+                MockDormDb()
+            } else {
+                AppJson.decodeFromString(MockDormDb.serializer(), file.readText())
+            }
+        }.getOrDefault(MockDormDb())
 
-    private fun persist() {
-        runCatching { file.writeText(AppJson.encodeToString(MockDormDb.serializer(), db)) }
+        // P9 之前没有宿舍长字段：按「第一位成员」补齐并落盘，避免老数据在界面上没有宿舍长。
+        if (decoded.dorms.all { it.leaderEmail.isNotBlank() || it.memberEmails.isEmpty() }) return decoded
+        val migrated = MockDormDb(
+            dorms = decoded.dorms.map { dorm ->
+                if (dorm.leaderEmail.isNotBlank() || dorm.memberEmails.isEmpty()) {
+                    dorm
+                } else {
+                    dorm.copy(leaderEmail = dorm.memberEmails.first())
+                }
+            },
+            assignments = decoded.assignments,
+        )
+        persist(migrated)
+        return migrated
+    }
+
+    private fun persist() = persist(db)
+
+    private fun persist(snapshot: MockDormDb) {
+        runCatching { file.writeText(AppJson.encodeToString(MockDormDb.serializer(), snapshot)) }
     }
 
     private companion object {

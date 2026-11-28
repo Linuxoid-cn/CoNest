@@ -22,9 +22,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -354,6 +356,11 @@ private fun ExpenseListCard(items: List<ExpenseDto>, onOpenExpense: (String) -> 
 @Composable
 private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
     val emptyNote = stringResource(R.string.bills_note_empty)
+    val revoked = expense.isRevoked
+    // 已作废：金额与说明一起变淡并加删除线，右侧给「作废」徽标；
+    // 改过至少一版：右侧给「改」徽标（用户要的「右边显示改或者作废」）。
+    val edited = !revoked && expense.historyCount > 1
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -366,28 +373,69 @@ private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
         AvatarBadge(nickname = expense.payerName, avatarUrl = null, size = 40.dp)
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CategoryPill(apiValue = expense.category)
+                Text(
+                    text = expense.note.ifBlank { emptyNote },
+                    style = MiuixTheme.textStyles.body1,
+                    color = if (revoked) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MiuixTheme.colorScheme.onBackground
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val meta = buildList {
+                if (expense.splits.isNotEmpty()) {
+                    add(stringResource(R.string.bills_row_split, expense.splits.size))
+                }
+                add(expense.payerName)
+                add(formatOccurredAt(expense.occurredAt))
+            }.joinToString(" · ")
             Text(
-                text = expense.note.ifBlank { emptyNote },
-                style = MiuixTheme.textStyles.body1,
+                text = meta,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = stringResource(
-                    R.string.bills_row_meta,
-                    expense.payerName,
-                    formatOccurredAt(expense.occurredAt),
-                ),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
         }
-        Text(
-            text = ExpenseValidation.formatAmount(expense.amountMinor, expense.currency),
-            style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
-        )
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = ExpenseValidation.formatAmount(expense.amountMinor, expense.currency),
+                style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+                color = if (revoked) MiuixTheme.colorScheme.onSurfaceVariantSummary else Color.Unspecified,
+                textDecoration = if (revoked) TextDecoration.LineThrough else TextDecoration.None,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (edited) {
+                    StateBadge(
+                        text = stringResource(R.string.bills_badge_edited),
+                        containerColor = MiuixTheme.colorScheme.surfaceContainer,
+                        contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                if (revoked) {
+                    StateBadge(
+                        text = stringResource(R.string.bills_badge_revoked),
+                        containerColor = MiuixTheme.colorScheme.errorContainer,
+                        contentColor = MiuixTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        }
+
         Icon(
             imageVector = MiuixIcons.ChevronForward,
             contentDescription = null,

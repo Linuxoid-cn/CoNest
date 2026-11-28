@@ -4,6 +4,22 @@
 
 > 只写「改代码前必须知道的结构」。文件位置见 [STRUCTURE.md](STRUCTURE.md)，决策理由见 [DECISIONS.md](DECISIONS.md)。
 
+## 0. 仓库模块
+
+```
+:app      Android 客户端（Compose UI / ViewModel / Repository / Mock / Retrofit）
+   │ 依赖
+   ▼
+:shared   纯 Kotlin 契约（ExpenseChain 哈希链、ExpenseValidation 金额/类别/分摊）
+   ▲
+   │ 依赖
+:server   服务端（JDK HttpServer + JSON 落盘），按 docs/api.md 实现同一份契约
+```
+
+- 共享模块**保留原包名** `com.kernixdev.conest.core.validation`，客户端 import 不用改。
+- `:shared` 里不能出现 `android.*` 或 `androidx.*`；中文文案留在客户端（`R.string`）。
+- 客户端默认 `conest.mockApi=true` 走 Mock；设成 `false` 并指到 `:server` 即切真实后端，UI/Repository 零改动。
+
 ## 1. 分层
 
 ```
@@ -13,6 +29,7 @@ data/       Repository（业务聚合）+ Mock 实现 + 实时通道 + 本地存
   ↓
 core/net/   接口层（Retrofit 声明、统一响应、错误收敛、token）
 core/       AppGraph（手工装配）、AppConfig（BuildConfig 注入）
+shared/     版本链与金额规则（跨端共用，见 §0）
 ```
 
 规则：
@@ -81,7 +98,10 @@ RealtimeClient (interface)
 - **时区**：请求带设备 `tz`；展示统一把 `occurredAt` 换算到设备时区（`BillFormat.formatOccurredAt`），今年内的账省掉年份。
 - **版本链**：新增写 `version = 1` 的创世 commit，编辑追加一版；`core/validation/ExpenseChain` 负责 canonical JSON（键序、无空格、非 ASCII 原样）+ SHA-256 + 整链校验，**Mock 写入、`/verify`、客户端本地校验共用同一套规则**。P5 旧数据在 Mock 加载时按当前快照补 v1 并重算链头。
 - **本地校验**：详情页用 `order=asc` 拉历史（单页 100），按 `ExpenseChain.verify` 重算；不一致只提示「第 X 版校验失败」，不阻断查看（`docs/expense-versions.md` §5.2）。
-- **统计**：`GET /expenses/summary?period&tz` 分币种合计（不换算汇率）；`term` 取宿舍学期区间，没配置时服务端回落本月并标 `fallback`，界面给「去设置学期」。
+- **统计**：`GET /expenses/summary?period&tz` 分币种合计（不换算汇率）；`term` 取宿舍学期区间，没配置时服务端回落本月并标 `fallback`，界面给「去设置学期」。**已作废的账不计入统计**。
+- **只能改/作废/恢复（P9 / P9.1）**：没有删除接口。作废走 `POST /expenses/{id}/revoke` → 追加一版 `op = revoke` 的 commit（`fields = []`），记录上置 `status = revoked` / `lastOp = revoke`；撤销作废走 `.../restore`（`op = restore`，`status` 回到 `active`）。`version` 每次都 +1，链始终连续；已作废不能改（`3006`），没有作废时不能恢复（`1001`）。
+- **权限（P9）**：`PATCH` / `revoke` / `restore` 只允许宿舍长（`DormDto.role == "leader"`），否则 `3005`；UI 用 `dormState.isLeader` 决定是否显示编辑/作废/恢复入口（服务端仍会拦，前端只是不给错觉）。宿舍管理（改名 / 转让 / 移除成员）同样只有宿舍长可做。
+- **类别与分摊（P9）**：`category`（`ExpenseCategory` 五类）与 `splitMemberIds` 存在账单记录上，**不进 snapshot**、不参与链哈希，但改它们会写 `edit` commit 并在 `change.fields` 里留痕。`ExpenseDto.splits[]` 的每人应付由 `ExpenseValidation.splitShares` 均分（余数从前往后各 +1 分），UI 与 Mock 共用同一个函数。
 
 ## 7. UI 与导航
 
@@ -96,7 +116,11 @@ RealtimeClient (interface)
 - 玻璃着色器可用性由 `ui/theme/GlassSupport` 运行时探测，不可用则降级纯色（**不要删**）。
 - 共用组件：`ui/common/AvatarBadge`（本地图 / 昵称首字母）、`ui/common/AlphabetIndexBar`（按下即跳转的字母索引）、
   `ui/common/StatusCards`（加载 / 空 / 错误三态，页面只说「说什么、要不要按钮」）、
-  `ui/common/Pieces`（`SectionLabel` / `Pill` / `KeyValueRow` / `SettingsRow`，P8 视觉统一的最小设计件）。
+  `ui/common/Pieces`（`SectionLabel` / `Pill` / `KeyValueRow` / `SettingsRow`，P8 视觉统一的最小设计件）、
+  `ui/bills/ExpenseVisuals`（类别色点/胶囊、`StateBadge`「改/作废」徽标，列表与详情共用）。
+- 统计周期胶囊顺序 = `SummaryPeriod.entries` 的顺序（日/周/月/学期/学年），**改顺序只改枚举**，不要在界面里另排。
+- 选校页在搜索框下方是省份胶囊（`LazyRow`，按学校数倒序），省份与搜索词是**并且**关系；换省/改词后自动回到列表顶部。
+- 账单列表右侧：`historyCount > 1` 显示「改」，`status == revoked` 显示「作废」并把金额置灰 + 删除线；作废单不入统计但仍在列表里。
 - 视觉语言（P8）：页面统一 16dp 边距 / 12dp 卡间距 / 18–20dp 卡内边距；一级信息用 26–38sp 半粗（宿舍名、金额），
   二级用 `body2`、次要信息用 `footnote1/2` + `onSurfaceVariantSummary`；可点区域给 `ChevronForward`；
   子页面统一「顶栏返回箭头」，不再用底部文字「返回」。
@@ -112,7 +136,8 @@ conest.apiBaseUrl=https://api.example.com/api/v1/    # 必须 / 结尾
 ```
 
 - 注入到 `BuildConfig.MOCK_API` / `API_BASE_URL`，`AppGraph` 据此选择 `MockConestApi` 或 `NetworkModule`。
-- Mock 数据落在 `filesDir`：`mock_profiles.json`（用户表）、`mock_dorms.json`（宿舍表 + 加入时间 + 学期）、`mock_expenses.json`（账单表 + commit 链）、`schools/`（名单缓存）、`avatars/`（头像）。**重启后仍在**。
+- Mock 数据落在 `filesDir`：`mock_profiles.json`（用户表）、`mock_dorms.json`（宿舍表 + 加入时间 + 学期 + **宿舍长**）、`mock_expenses.json`（账单表 + commit 链 + **类别/分摊/作废状态**）、`schools/`（名单缓存）、`avatars/`（头像）。**重启后仍在**。
+- 老数据迁移：账单缺 `lastOp` → 取最后一版 commit 的 `op`；宿舍缺 `leaderEmail` → 取第一位成员（见 `DECISIONS.md` D44）。
 - Mock 约定：验证码固定 `123456`；`error@conest.local` 复现「邮箱或密码错误」；令牌为 `mock.<base64(用户 JSON)>.<过期戳>`。
 - 账单 Mock 的 `Idempotency-Key` 去重是**内存态**（真实后端 24h），杀进程后同 key 会再写一条 —— 只用于联调。
 

@@ -140,4 +140,38 @@ class ExpenseChainTest {
         assertTrue(withBackslash.contains("\"note\":\"a\\\\b\""))
         assertTrue(withNewline.contains("\"note\":\"a\\nb\""))
     }
+
+    /**
+     * 作废（P9）不删历史：`op = revoke` 的 commit 只追加一版、`fields` 为空，
+     * 链必须照样校验通过 —— 这是「账单只能作废不能删除」在契约层的保证。
+     */
+    @Test
+    fun `revoke commit keeps the chain valid`() {
+        val h1 = ExpenseChain.hash(v1())
+        val h2 = ExpenseChain.hash(v2(h1))
+        val h3 = ExpenseChain.hash(v3(h2))
+        val revoke = v3(h3).copy(
+            version = 4,
+            authorId = "u_mock_002",
+            createdAt = "2026-11-28T19:10:00+08:00",
+            op = "revoke",
+            fields = emptyList(),
+            prevHash = h3,
+        )
+        val h4 = ExpenseChain.hash(revoke)
+
+        val result = ExpenseChain.verify(
+            "exp_001",
+            listOf(
+                ExpenseCommitEntry(v1(), h1),
+                ExpenseCommitEntry(v2(h1), h2),
+                ExpenseCommitEntry(v3(h2), h3),
+                ExpenseCommitEntry(revoke, h4),
+            ),
+        )
+
+        assertTrue(result.valid)
+        assertEquals(4, result.checkedVersions)
+        assertNull(result.brokenAtVersion)
+    }
 }

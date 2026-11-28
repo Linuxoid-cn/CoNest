@@ -5,11 +5,11 @@
 
 ## 一句话
 
-CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 → 建/加宿舍（6 位邀请码）→ 宿舍记账（多币种，可编辑 + 版本链）→ 日/周/月/年/学期统计，成员与账单变更秒级同步。**当前只有前端 + 接口层，后端未实现（全部走 Mock，改一个开关即切真实后端）。**
+CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotlin 服务端（`server/`）+ 共享契约（`shared/`）。邮箱登录 → 建/加宿舍（6 位邀请码）→ 宿舍记账（多币种、类别、分摊，**只能改/作废/撤销作废，从不删除**）→ 日/周/月/学期/学年统计，成员与账单变更秒级同步。客户端默认走本地 Mock，改一个开关即切到自建服务端。
 
 ## 当前状态（一句话交接）
 
-**P0–P8 全部完成，没有进行中的开发任务。** 代码在 `main`、工作区干净；下一步等用户定方向（接真实后端，或加新功能）。
+**P0–P9 完成，P9.1（撤销作废、宿舍改名/移除成员、三模块拆分）已实现并本地构建通过；改动尚未提交/推送。** 服务端是可运行的骨架（JDK HttpServer + JSON 落盘，零三方依赖），接口按 `docs/api.md` 落地。
 
 ## 当前阶段
 
@@ -26,8 +26,10 @@ CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 →
 | P6 | 统计（日/周/月/年/学期）+ 账单详情 + 编辑历史与链校验 + 学期配置 | ✅ 完成 |
 | P7 | 打磨：三态统一、触底自动加载、API 37 回归、性能测量 | ✅ 完成 |
 | P8 | 视觉统一：设计小件（章节标签/胶囊/设置行）、九个页面重排、深色复核 | ✅ 完成 |
-| 测试 | 纯 JVM 单测：版本链向量 / 金额 / 学期（19 条） | ✅ 完成 |
-| — | 下一步待定：接真实后端，或新功能（先问用户） | ⬜ 待定 |
+| P9 | 账单只改/作废（改·作废徽标 + 变更记录）、分摊与类别、宿舍长权限与转让、省份快筛、学期排到学年前 | ✅ 完成（未提交） |
+| P9.1 | **撤销作废**（`restore` commit，列表回到「改」）、**宿舍改名 / 移除成员**（群主式管理）、**仓库拆成 `app/` + `server/` + `shared/`**、服务端骨架落地 | ✅ 完成（未提交） |
+| 测试 | 纯 JVM 单测：版本链向量 / 金额 / 分摊均分 / 类别对齐 / 学期（25 条） | ✅ 完成 |
+| — | 下一步待定：接服务端联调，或新功能（先问用户） | ⬜ 待定 |
 
 ### 最近提交（新会话可用 `git log --oneline` 核对）
 
@@ -37,22 +39,26 @@ CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 →
 | `3d5a2e5` | P7 打磨：三态统一、触底自动加载、回归、性能采样 |
 | `015c6c9` | 纯 JVM 单测（ExpenseChain / ExpenseValidation / TermValidation） |
 | `cef9f98` | P8 视觉统一（设计小件 + 九屏重排 + 深色复核） |
+| （未提交） | P9 只改/作废 + 分摊 + 类别 + 宿舍长 + 省份快筛 + 学期排序 |
+| （未提交） | P9.1 撤销作废 + 宿舍改名/移除成员 + 三模块拆分 + 服务端骨架 |
 
 ## 关键事实
 
 | 项 | 值 |
 | --- | --- |
+| 仓库结构 | `app/`（Android）· `server/`（Kotlin/JVM 服务端）· `shared/`（版本链与金额规则）· `docs/` · `tools/` + 根文档 |
 | 包名 / 应用名 | `com.kernixdev.conest` / **CoNest** |
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 默认 `127.0.0.1:8080` |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
-| 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`，本地未 push） |
-| 构建 | `gradlew.bat :app:assembleDebug`（JAVA_HOME 用 Android Studio 自带 JBR：`%LOCALAPPDATA%\android-toolchain\android-studio\jbr`） |
-| 单测 | `gradlew.bat :app:testDebugUnitTest`（纯 JVM，19 条，不需要模拟器） |
+| 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
+| 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
+| 单测 | `gradlew.bat :app:testDebugUnitTest`（纯 JVM，25 条，不需要模拟器） |
 | 验证设备 | `emulator-5554`（Pixel 10 Pro AVD / API 37）；**软件渲染**，`gfxinfo` 不能代表真机帧率 |
 | 版本 | versionName 1.0.0 / versionCode 1 |
-| 设备当前状态 | 登录 `ame@conest.local`（Mock 密码随意）；宿舍 `3hao－512`（邀请码 LP69BL）；2 笔账（¥12.50 dinner、$8.00）；学期已配第一学期 2026-09-01~2027-01-31 |
+| 设备当前状态 | 登录 `ame@conest.local`（Mock 密码随意）；宿舍 `3hao－512`（邀请码 LP69BL，4 人，**宿舍长 ame**）；3 笔账（¥12.50 dinner、$8.00、¥180 水电费已作废 · 3 人分摊 · 3 版）；学期已配第一学期 2026-09-01~2027-01-31 |
 
 ## 必守约束（用户明确要求）
 
@@ -61,21 +67,26 @@ CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 →
 3. 架构保持简单：`ui / data / 接口层` 分层，不引入 Hilt、多模块；新依赖必须先说明理由并登记 `libs.versions.toml`。
 4. 深色模式不做开关，只跟随系统；UI 用 Miuix，不用 Material3。
 5. 金额一律整数「分」，时间一律 ISO-8601 带时区，接口前缀 `/api/v1`。
-6. 一个用户只能属于一个宿舍；宿舍人数不限；暂不做角色/权限。
+6. 一个用户只能属于一个宿舍；宿舍人数不限。
 7. UI 遵循 P8 的视觉规范：优先用 `ui/common` 的 `Pieces` / `StatusCards`，不各写一套（见 [ARCHITECTURE.md](ARCHITECTURE.md) §7）。
+8. **账单不能删除**：只能修改、作废、撤销作废；每次动作都追加 commit，历史与版本链一律保留。
+9. **所有 commit 存在服务端**：客户端只读版本数据、只提交「账是什么」；服务端负责哈希、链头与 `verify`。
+10. **修改/作废/恢复只允许宿舍长**（服务端另有管理权限）；创建者是默认宿舍长，可在宿舍页转让/移除成员/改名（群主式管理）。
+11. **不做对账汇总**（本 App 的定位是水电费等日常分摊，不是 AA 结算工具）。
 
 ## 下一步候选（等用户拍板，别自己开工）
 
 | 方向 | 需要先定的规则 |
 | --- | --- |
-| 接真实后端 | 后端地址；401/429/5xx、登录过期的真机联调 |
-| 账单分摊 / AA | 均分还是自定义金额？是否要「每人应付」明细 |
+| 接自建服务端 | 用 `conest.mockApi=false` + `http://10.0.2.2:8080/api/v1/`；要定 401/429/5xx、登录过期的真机联调口径 |
+| 服务端框架升级 | 现在是 JDK HttpServer；要不要换 Ktor/Spring（需要引依赖、写路由分层） |
+| 服务端持久化 | 现在 JSON 文件；要不要上 SQLite/Postgres（要定迁移与备份策略） |
+| 实时通道服务端 | 服务端 WS 还没实现（`/realtime` 返 501），客户端仍用 Mock 定时器 |
 | 账单导出 | CSV 还是图片？按时间范围还是整宿舍 |
 | 多学期历史 | 每宿舍多份学期区间，统计可查「上学期」 |
-| 账单作废 | 谁能作废？走新 commit（`revoke`）不删历史 |
-| 编辑权限（角色） | 宿舍长怎么产生？只允许创建者/宿舍长改账 |
 | 跨币种换算 | 汇率来源与更新频率 |
-| 选校筛选增强 | 按省筛选 / 拼音全拼搜索 |
+| 选校筛选增强 | 拼音全拼搜索 / 城市二级筛选 |
+| 类别自定义 | 允许宿舍自定义类别（当前五类固定） |
 
 ## 开工三步
 

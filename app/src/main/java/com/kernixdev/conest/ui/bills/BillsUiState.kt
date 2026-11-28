@@ -41,10 +41,14 @@ data class ExpenseEditorUiState(
  * 新增/编辑账单的表单草稿（页面本地状态，提交时才交给 ViewModel 校验）。
  *
  * `amountText` 是界面上的「元」文本，提交前才转成整数「分」，避免浮点误差。
+ * `category` 是类别 apiValue（空串 = 未分类）；`splitMemberIds` 是参与分摊的成员 id
+ * （空列表 = 不分摊，整笔由付款人承担）。
  */
 data class ExpenseDraft(
     val amountText: String = "",
     val currency: String = "CNY",
     val note: String = "",
     val payerId: String = "",
+    val category: String = "",
+    val splitMemberIds: List<String> = emptyList(),
 )

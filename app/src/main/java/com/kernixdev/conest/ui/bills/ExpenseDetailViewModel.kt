@@ -35,6 +35,12 @@ data class ExpenseDetailUiState(
     val historyError: String? = null,
     val chain: ExpenseChainResult? = null,
     val chainChecking: Boolean = false,
+    /** 作废请求进行中（按钮禁点，避免重复写两版 revoke）。 */
+    val revoking: Boolean = false,
+    /** 撤销作废请求进行中。 */
+    val restoring: Boolean = false,
+    /** 作废/恢复失败的中文原因（例如「只有宿舍长可以作废账单」）。 */
+    val actionError: String? = null,
 )
 
 /**
@@ -71,6 +77,57 @@ class ExpenseDetailViewModel(private val repository: ExpenseRepository) : ViewMo
     /** 实时通道触发：不闪加载态地重拉当前详情（页面没打开时什么都不做）。 */
     fun reloadCurrent() {
         currentId?.let { load(it, quiet = true) }
+    }
+
+    /**
+     * 作废账单（`POST /expenses/{id}/revoke`）：不删除，只追加一版 `revoke` commit。
+     *
+     * 成功后立刻静默重拉详情与历史（新的一版会出现在「变更记录」顶部）；
+     * 失败（3005 无权限 / 3006 已作废 / 3002 版本冲突）把中文原因留在 `actionError`。
+     */
+    fun revoke(id: String, expectedVersion: Int, onRevoked: () -> Unit = {}) {
+        if (_state.value.revoking) return
+        viewModelScope.launch {
+            _state.update { it.copy(revoking = true, actionError = null) }
+            when (val result = repository.revoke(id = id, expectedVersion = expectedVersion)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(revoking = false, expense = result.data) }
+                    load(id, quiet = true)
+                    // 列表与统计要跟着变（作废的账不再计入统计），由调用方决定怎么刷
+                    onRevoked()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(revoking = false, actionError = result.error.message)
+                }
+            }
+        }
+    }
+
+    fun clearActionError() = _state.update { it.copy(actionError = null) }
+
+    /**
+     * 撤销作废（`POST /expenses/{id}/restore`）：追加一版 `op = restore` 的 commit，账回到 `active`。
+     *
+     * 与作废对称：成功后静默重拉详情与历史（「恢复」会出现在变更记录顶部），
+     * 失败（3005 / 1001 没作废 / 3002 版本冲突）把中文原因留在 `actionError`。
+     */
+    fun restore(id: String, expectedVersion: Int, onRestored: () -> Unit = {}) {
+        if (_state.value.restoring) return
+        viewModelScope.launch {
+            _state.update { it.copy(restoring = true, actionError = null) }
+            when (val result = repository.restore(id = id, expectedVersion = expectedVersion)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(restoring = false, expense = result.data) }
+                    load(id, quiet = true)
+                    onRestored()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(restoring = false, actionError = result.error.message)
+                }
+            }
+        }
     }
 
     /** 离开详情页时清状态，避免下次打开先闪上一张账单。 */

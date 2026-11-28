@@ -12,8 +12,12 @@ import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
+import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
+import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
 import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
+import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UpdateTermRequest
@@ -21,6 +25,7 @@ import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
 import com.kernixdev.conest.data.model.School
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -71,6 +76,26 @@ interface ConestApi {
     @GET("dorms/current/members")
     suspend fun dormMembers(): ApiEnvelope<MemberListDto>
 
+    /**
+     * `POST /dorms/current/leader` — 转让宿舍长（只有现任宿舍长可调用）。
+     *
+     * 创建宿舍的人默认是宿舍长；账单的修改与作废只允许宿舍长。
+     */
+    @POST("dorms/current/leader")
+    suspend fun transferLeader(@Body body: TransferLeaderRequest): ApiEnvelope<DormDto>
+
+    /** `PATCH /dorms/current` — 改宿舍名（只有宿舍长可改；1–20 字）。 */
+    @PATCH("dorms/current")
+    suspend fun renameDorm(@Body body: UpdateDormRequest): ApiEnvelope<DormDto>
+
+    /**
+     * `DELETE /dorms/current/members/{memberId}` — 移除成员（只有宿舍长可调）。
+     *
+     * 不能移除自己（宿舍长要先转让）；被移除者的历史账单与 commit 保留。
+     */
+    @DELETE("dorms/current/members/{memberId}")
+    suspend fun removeMember(@Path("memberId") memberId: String): ApiEnvelope<DormDto>
+
     /** `GET /dorms/current/term` — 当前学期区间；未配置时字段为空串。 */
     @GET("dorms/current/term")
     suspend fun currentTerm(): ApiEnvelope<TermDto>
@@ -115,6 +140,28 @@ interface ConestApi {
     suspend fun updateExpense(
         @Path("id") id: String,
         @Body body: UpdateExpenseRequest,
+    ): ApiEnvelope<ExpenseDto>
+
+    /**
+     * `POST /expenses/{id}/revoke` — 作废账单（不删除：写一版 `op = revoke` 的 commit）。
+     *
+     * 只有宿舍长可作废；已作废返回 `3006`，版本不符返回 `3002`。
+     */
+    @POST("expenses/{id}/revoke")
+    suspend fun revokeExpense(
+        @Path("id") id: String,
+        @Body body: RevokeExpenseRequest,
+    ): ApiEnvelope<ExpenseDto>
+
+    /**
+     * `POST /expenses/{id}/restore` — 撤销作废（不删历史：写一版 `op = restore` 的 commit）。
+     *
+     * 只有宿舍长可调；当前不是作废状态返回 `1001`。
+     */
+    @POST("expenses/{id}/restore")
+    suspend fun restoreExpense(
+        @Path("id") id: String,
+        @Body body: RestoreExpenseRequest,
     ): ApiEnvelope<ExpenseDto>
 
     /** `GET /expenses/{id}/history` — 只读版本历史（默认 version 倒序，`order=asc` 升序）。 */

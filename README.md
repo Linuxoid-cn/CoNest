@@ -1,10 +1,29 @@
 # CoNest
 
-面向大学宿舍的账本 App（Android 原生）：邮箱登录 → 建/加宿舍（6 位邀请码）→ 宿舍记账（多币种）→ 日/周/月/年/学期统计，成员与账单变更秒级同步。
+面向大学宿舍的账本 App：邮箱登录 → 建/加宿舍（6 位邀请码）→ 宿舍记账（多币种、类别、分摊，**只能改/作废不能删**）→ 日/周/月/学期/学年统计，成员与账单变更秒级同步。
+
+仓库现在是**客户端 + 服务端 + 共享契约**三模块：
+
+```
+APP/
+├── app/                    # Android 客户端（Kotlin + Jetpack Compose + Miuix）
+├── server/                 # 服务端（Kotlin/JVM，JDK HttpServer，零三方依赖）
+├── shared/                 # 共享契约：版本链哈希、金额/类别/分摊规则（纯 Kotlin）
+├── docs/                   # 接口契约与版本链规范
+├── tools/                  # 名单生成、哈希链参考实现
+├── ARCHITECTURE.md         # 分层与实现要点
+├── DECISIONS.md            # 技术/业务决策记录
+├── PROJECT.md              # 项目状态与入口（新会话先读这个）
+├── STRUCTURE.md            # 文件结构与职责
+├── TODO.md                 # 待办、缺陷、技术债
+├── CHANGELOG.md            # 各期变更与验收
+├── README.md
+└── .gitignore
+```
 
 - 包名 `com.kernixdev.conest` ／ 应用名 **CoNest**
-- 技术栈 Kotlin + Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 只做前端 + 接口层：后端未实现，全部走本地 Mock，改一个开关即切真实后端
+- 客户端 Kotlin + Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
+- 客户端默认走本地 Mock（离线可跑），`conest.mockApi=false` 即切到 `:server`
 
 ## 现在能做什么
 
@@ -13,11 +32,14 @@
 | 邮箱注册 / 登录（验证码 + 60s 倒计时）、token 持久化与 401 自动刷新、登出 | ✅ P1 |
 | 个人资料：昵称、头像（相册选图 + 本地缓存 + 直传票据） | ✅ P2 |
 | 宿舍：创建（6 位邀请码）、邀请码加入、一人一宿舍、信息页 | ✅ P3 |
-| 选校：内置 25 862 所中学 + 3 308 所高校，分组/索引/搜索，名单可在线更新 | ✅ P3.5 / P3.6 |
+| 选校：内置 25 862 所中学 + 3 308 所高校，分组/索引/搜索 + **省份快筛**，名单可在线更新 | ✅ P3.5 / P3.6 / P9 |
 | 成员列表 + 实时同步（Mock 定时器 / 真实 WebSocket） | ✅ P4 |
-| 记账：新增（金额/币种/说明/付款人）、倒序列表、分页、幂等提交 | ✅ P5 |
-| 统计（日/周/月/年/学期）、账单详情、编辑（乐观锁）、版本历史与哈希链校验、学期配置 | ✅ P6 |
-| 打磨：三态统一、触底自动加载、API 37 回归、性能测量 | ✅ P7 |
+| 记账：新增（金额/币种/类别/说明/付款人/分摊）、倒序列表、分页、幂等提交 | ✅ P5 / P9 |
+| 统计（日/周/月/**学期/学年**）、账单详情、编辑（乐观锁）、版本历史与哈希链校验、学期配置 | ✅ P6 / P9 |
+| **只改/作废/撤销作废**（列表「改 · 作废」徽标 + 变更记录时间线，不删任何 commit） | ✅ P9 |
+| **宿舍长**：改名、管理模式（转让 / 移除成员）、只有宿舍长能改/作废账单 | ✅ P9 |
+| 打磨 / 视觉统一（三态、触底加载、设计小件、深色复核） | ✅ P7 / P8 |
+| 服务端：认证、宿舍、账单（版本链 + 作废/恢复）、统计、学校名单 | ✅ P9（JDK HttpServer） |
 
 ## 技术栈
 
@@ -34,21 +56,31 @@
 ## 快速开始
 
 ```powershell
-$env:JAVA_HOME = "C:\Users\Kernix\AppData\Local\android-toolchain\android-studio\jbr"
+$env:JAVA_HOME = "$env:LOCALAPPDATA\android-toolchain\android-studio\jbr"
+
+# 客户端
 .\gradlew.bat :app:assembleDebug
 adb install -r app\build\outputs\apk\debug\app-debug.apk
-# 纯 JVM 单测（版本链向量 / 金额 / 学期），不需要模拟器
+
+# 纯 JVM 单测（版本链向量 / 金额 / 分摊 / 学期），不需要模拟器
 .\gradlew.bat :app:testDebugUnitTest
+
+# 共享契约模块
+.\gradlew.bat :shared:build
+
+# 服务端（默认 127.0.0.1:8080，数据落 server/data/）
+.\gradlew.bat :server:run
 ```
 
 Mock 与真实后端切换（`gradle.properties`）：
 
 ```properties
 conest.mockApi=true                                  # true = 本地 Mock（离线可跑）
-conest.apiBaseUrl=https://api.example.com/api/v1/    # 必须 / 结尾
+conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/       # 模拟器访问宿主机；必须 / 结尾
 ```
 
 Mock 约定：验证码固定 `123456`，任意合法邮箱可登录，`error@conest.local` 复现「邮箱或密码错误」。
+服务端的接口、数据目录与冒烟记录见 [`server/README.md`](server/README.md)。
 
 ## 文档导航
 

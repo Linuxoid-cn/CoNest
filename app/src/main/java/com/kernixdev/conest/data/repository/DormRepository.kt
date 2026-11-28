@@ -9,6 +9,8 @@ import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
+import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateTermRequest
 
 /**
@@ -40,6 +42,18 @@ class DormRepository(private val api: ConestApi) {
             is ApiResult.Success -> ApiResult.Success(result.data.items)
             is ApiResult.Failure -> result
         }
+
+    /** 转让宿舍长（只有现任宿舍长可调用）；返回更新后的宿舍信息（`role` 会变成 `member`）。 */
+    suspend fun transferLeader(memberId: String): ApiResult<DormDto> =
+        apiCall { api.transferLeader(TransferLeaderRequest(memberId = memberId)) }
+
+    /** 改宿舍名（只有宿舍长可改）。 */
+    suspend fun rename(name: String): ApiResult<DormDto> =
+        apiCall { api.renameDorm(UpdateDormRequest(name = name.trim())) }
+
+    /** 移除成员（只有宿舍长可调；不能移除自己）。 */
+    suspend fun removeMember(memberId: String): ApiResult<DormDto> =
+        apiCall { api.removeMember(memberId) }
 
     /** 学期区间；未配置时字段为空串（`TermDto.configured == false`）。 */
     suspend fun term(): ApiResult<TermDto> = apiCall { api.currentTerm() }

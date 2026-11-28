@@ -211,6 +211,8 @@ class BillsViewModel(
                 payerId = checked.payerId,
                 occurredAt = occurredAt,
                 idempotencyKey = key,
+                category = checked.category,
+                splitMemberIds = checked.splitMemberIds,
             )) {
                 is ApiResult.Success -> {
                     draftKey = UUID.randomUUID().toString()
@@ -244,8 +246,13 @@ class BillsViewModel(
         val patchCurrency = draft.currency.takeIf { it != expense.currency }
         val patchNote = checked.note.takeIf { it != expense.note }
         val patchPayer = checked.payerId.takeIf { it != expense.payerId }
+        val patchCategory = checked.category.takeIf { it != expense.category }
+        val currentSplits = expense.splits.map { it.memberId }
+        val patchSplits = checked.splitMemberIds.takeIf { it.sorted() != currentSplits.sorted() }
 
-        if (patchAmount == null && patchCurrency == null && patchNote == null && patchPayer == null) {
+        if (patchAmount == null && patchCurrency == null && patchNote == null &&
+            patchPayer == null && patchCategory == null && patchSplits == null
+        ) {
             onUpdated()
             return
         }
@@ -259,6 +266,8 @@ class BillsViewModel(
                 currency = patchCurrency,
                 note = patchNote,
                 payerId = patchPayer,
+                category = patchCategory,
+                splitMemberIds = patchSplits,
             )) {
                 is ApiResult.Success -> {
                     _editor.update { it.copy(submitting = false, formError = null) }
@@ -277,11 +286,13 @@ class BillsViewModel(
 
     // ------------------------------------------------------------------ 内部
 
-    /** 校验通过后的落库值（金额已转分、说明已 trim、付款人已确定）。 */
+    /** 校验通过后的落库值（金额已转分、说明已 trim、付款人/类别/分摊已确定）。 */
     private data class CheckedDraft(
         val amountMinor: Long,
         val note: String,
         val payerId: String,
+        val category: String,
+        val splitMemberIds: List<String>,
     )
 
     /** 表单校验：不通过就把中文原因写进 `formError` 并返回 `null`。 */
@@ -293,6 +304,7 @@ class BillsViewModel(
         }
         ExpenseValidation.amountError(amountMinor)?.let { setFormError(it); return null }
         ExpenseValidation.currencyError(draft.currency)?.let { setFormError(it); return null }
+        ExpenseValidation.categoryError(draft.category)?.let { setFormError(it); return null }
 
         val note = draft.note.trim()
         ExpenseValidation.noteError(note)?.let { setFormError(it); return null }
@@ -302,7 +314,21 @@ class BillsViewModel(
             setFormError("请选择本宿舍的付款人")
             return null
         }
-        return CheckedDraft(amountMinor = amountMinor, note = note, payerId = payerId)
+
+        // 分摊成员必须都是本宿舍成员（服务端还会再校验一次，返回 3004）
+        val memberIds = _editor.value.payers.mapTo(mutableSetOf()) { it.id }
+        val splits = draft.splitMemberIds.distinct()
+        if (splits.any { it !in memberIds }) {
+            setFormError("分摊名单里有不属于本宿舍的成员")
+            return null
+        }
+        return CheckedDraft(
+            amountMinor = amountMinor,
+            note = note,
+            payerId = payerId,
+            category = draft.category,
+            splitMemberIds = splits,
+        )
     }
 
     private fun setFormError(message: String) = _editor.update { it.copy(formError = message) }

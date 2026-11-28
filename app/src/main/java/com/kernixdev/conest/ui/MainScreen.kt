@@ -240,6 +240,23 @@ fun MainScreen(
                         billsViewModel.refresh()
                     }
                 },
+                onTransferLeader = { memberId ->
+                    dormViewModel.transferLeader(memberId) {
+                        // 转让后自己的改账权限消失：账单页与详情页都要按新身份重算
+                        billsViewModel.refresh()
+                        detailViewModel.reloadCurrent()
+                    }
+                },
+                onRename = { name ->
+                    dormViewModel.renameDorm(name) { billsViewModel.refresh() }
+                },
+                onRemoveMember = { memberId ->
+                    // 成员变了：付款人/分摊候选与统计都要重算
+                    dormViewModel.removeMember(memberId) {
+                        billsViewModel.refresh()
+                        detailViewModel.reloadCurrent()
+                    }
+                },
             )
         }
 
@@ -277,6 +294,8 @@ fun MainScreen(
                 LaunchedEffect(Unit) { detailViewModel.load(expenseId) }
                 ExpenseDetailScreen(
                     state = detailState,
+                    // 只有宿舍长能改/作废；普通成员只读（服务端同样会拦，返回 3005）
+                    canManage = dormState.isLeader,
                     onBack = {
                         detailViewModel.clear()
                         page = MainPage.Tabs
@@ -284,6 +303,22 @@ fun MainScreen(
                     onEdit = {
                         editingExpenseId = expenseId
                         page = MainPage.ExpenseEditor
+                    },
+                    onRevoke = {
+                        detailState.expense?.let { expense ->
+                            detailViewModel.revoke(expense.id, expense.version) {
+                                // 作废后列表要显示「作废」徽标，统计要把它排除
+                                billsViewModel.refreshQuietly()
+                            }
+                        }
+                    },
+                    onRestore = {
+                        detailState.expense?.let { expense ->
+                            detailViewModel.restore(expense.id, expense.version) {
+                                // 撤销作废后统计要把它加回来，列表徽标变成「改」
+                                billsViewModel.refreshQuietly()
+                            }
+                        }
                     },
                     onRefresh = { detailViewModel.load(expenseId) },
                 )
@@ -363,12 +398,14 @@ private fun PageLoading(title: String, onBack: () -> Unit) {
     }
 }
 
-/** 详情 → 编辑页的初值：金额按「分 → 元」还原成两位小数。 */
+/** 详情 → 编辑页的初值：金额按「分 → 元」还原成两位小数；类别与分摊照抄当前账单。 */
 private fun ExpenseDto.toDraft(): ExpenseDraft = ExpenseDraft(
     amountText = ExpenseValidation.formatAmountInput(amountMinor),
     currency = currency,
     note = note,
     payerId = payerId,
+    category = category,
+    splitMemberIds = splits.map { it.memberId },
 )
 
 /**

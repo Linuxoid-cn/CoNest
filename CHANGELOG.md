@@ -105,6 +105,29 @@
 - 顺带修：`Pill` 默认底色在浅色主题下几乎不可见（改 `secondaryContainer`）；邀请码字距 8sp → 4sp。
 - 验收：AVD 上逐屏截图核对浅色 + 深色；`assembleDebug` 通过；`testDebugUnitTest` 19 条仍全绿。
 
+## P9 — 只改/作废 + 分摊 + 宿舍长 + 省份快筛（未提交）
+
+- **账单只改不删**：新增 `POST /expenses/{id}/revoke`，作废写一版 `op = revoke` 的 commit（`fields = []`），`status = revoked`、`lastOp = revoke`；没有任何物理删除接口。作废的账不进统计，列表/详情照常可见。
+- **列表右侧徽标**：`historyCount > 1` 显示「改」；`status = revoked` 显示「作废」并把金额置灰 + 删除线；行内新增类别色点、分摊人数（`3 人分摊 · ame · 11-28 16:46`）。
+- **变更记录**：详情页「版本历史」改名「变更记录」，按最新在前的时间线展示 动作（创建/编辑/作废）+ `vN` + 操作人 + 时间 + 该版金额 + 中文变更字段（`ExpenseValidation.fieldLabel`）。
+- **分摊**：`CreateExpenseRequest` / `UpdateExpenseRequest` 加 `splitMemberIds`，出参加 `splits[]`（每人应付）；编辑器里勾选参与人（新建默认全选）、实时显示「N 人 · 每人 ¥X」（除不尽给区间），服务端按 `ExpenseValidation.splitShares` 均分（余数从前往后各 +1 分）。
+- **类别**：`ExpenseCategory` 枚举（水电费/房租/日用品/吃饭/其他）+ 编辑器两行胶囊（选中态用类别强调色），空串 = 未分类；改类别/分摊写 `edit` commit，`change.fields` 里出现 `category` / `splitMemberIds`。
+- **宿舍长与权限**：`DormDto` 加 `leaderId` / `leaderName`，`role` 真正返回 `leader` / `member`；创建者默认宿舍长；`POST /dorms/current/leader` 转让；`PATCH` / `revoke` 非宿舍长返回 `3005`、已作废返回 `3006`。UI 非宿舍长看不到编辑/作废入口（只显示「只有宿舍长可以修改或作废账单」），宿舍页成员行有「宿舍长」徽标与转让确认弹窗。
+- **统计周期**：枚举顺序改为 日 / 周 / 月 / **学期 / 学年**，「年」改称「学年」（`apiValue` 不变）。
+- **选校省份快筛**：搜索栏下方一排小圆角省份胶囊（`全部` + 按学校数倒序的省名），可横向滑动，点选即筛、再点取消；切换省份自动回到列表顶部。
+- **体系**：新增 `data/model/ExpenseCategory.kt`、`ui/bills/ExpenseVisuals.kt`（类别色点/胶囊/「改·作废」徽标）；`docs/api.md` 补 §6.1 字段、§6.2/§6.4 新参数、§6.8 作废、§8.8 Mock 行为与 `3005`/`3006`；`docs/expense-versions.md` 新增 §2.2（类别/分摊不进哈希）、§2.3（revoke）。
+- **单测**：`ExpenseChainTest` 加 `revoke commit keeps the chain valid`；`ExpenseValidationTest` 加类别规则、均分守恒（含余数与「总额小于人数」边界）、字段中文名，共 24 条全绿。
+- **验收（AVD API 37，浅色 + 深色）**：新建 ¥150 水电费 · 3 人分摊 → 列表显示类别 + 「3 人分摊」、统计 ¥162.50；编辑成 ¥180 → 列表出现「改」、详情 v2 变更记录含时间与人、链校验通过（2 版）；作废 → 列表「作废」徽标 + 金额删除线、统计回落到 ¥12.50、详情 v3 作废记录（红点）与「已作废：不计入统计」提示；非宿舍长账号进详情只读；宿舍页转让宿舍长后 `role` 变 `member`、转让按钮消失、成员徽标换人；选校页点「广东省」后列表只剩广东省学校（25 862 → 省内子集）。
+
+## P9.1 — 撤销作废 + 宿舍管理 + 三模块拆分（未提交）
+
+- **撤销作废**：新增 `POST /expenses/{id}/restore`，追加 `op = restore` 的 commit（`fields = []`），`status` 回到 `active`、`lastOp = restore`；非作废状态 → `1001`，非宿舍长 → `3005`，版本不符 → `3002`。详情页「变更记录」里 `作废 → 恢复` 各占一行（时间 + 操作人），列表徽标从「作废」变回「改」，统计重新计入。
+- **宿舍管理（群主式）**：新增 `PATCH /dorms/current`（改名）与 `DELETE /dorms/current/members/{memberId}`（移除成员），都只有宿舍长可调；不能移除自己（要先转让）；被移除者的历史账单与 commit 保留。宿舍页把原来的「转让」按钮换成「管理」弹窗（设为宿舍长 / 移除成员），房名旁给「改名」。
+- **仓库拆成三模块**：`app/`（Android）+ `server/`（服务端）+ `shared/`（契约）；`settings.gradle.kts` 加 `:shared` / `:server`，根 `build.gradle.kts` 统一声明插件版本，`:app` 依赖 `:shared`。
+- **共享契约**：`ExpenseChain` / `ExpenseValidation` 从 `app` 移到 `shared`（包名保持 `com.kernixdev.conest.core.validation`，客户端 import 零改动）；`ExpenseValidation.categories` 改为契约值列表，客户端 `ExpenseCategory` 中文名保留在 UI 层，单测断言两边一致。
+- **服务端骨架**：纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖，离线可构建），实现 31 条路由：认证、资料、宿舍（创建/加入/改名/移除/转让/学期）、账单（列表/新增/编辑/作废/恢复/历史/校验/统计，commit 全部落服务端）、学校名单（classpath 复用 `app/src/main/assets`）；数据 JSON 落 `server/data/`（`.tmp` + ATOMIC_MOVE），`/realtime` 暂返 501。
+- **验收**：`:app:assembleDebug`、`:app:testDebugUnitTest`（25 条）、`:shared:build`、`:server:compileKotlin` 全绿；`server/scripts/smoke.ps1` 66 项端到端断言全通过（含作废→恢复后 `verify` 仍 `valid:true`、统计排除已作废、`3002`/`3005`/`3006` 等错误路径、强杀重启后数据仍在）；客户端 AVD 实测撤销作废（列表变「改」、统计恢复 ¥192.50）、宿舍改名、移除成员（4 人 → 3 人）。
+
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

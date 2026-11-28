@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.validation.TermValidation
@@ -45,6 +47,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -63,10 +66,17 @@ fun DormDetailScreen(
     state: DormUiState,
     onBack: () -> Unit,
     onSaveTerm: (String, String, String) -> Unit,
+    onTransferLeader: (String) -> Unit = {},
+    onRename: (String) -> Unit = {},
+    onRemoveMember: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val dorm = state.dorm
     var copied by remember { mutableStateOf(false) }
+    /** 非空 = 正在对被管理的成员做操作（宿舍长显示）。 */
+    var managingMember by remember { mutableStateOf<DormMemberDto?>(null) }
+    /** 非空 = 正在修改宿舍名。 */
+    var renaming by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -107,7 +117,7 @@ fun DormDetailScreen(
                     return@Column
                 }
 
-                // 宿舍名 + 成员数
+                // 宿舍名 + 成员数 + 宿舍长
                 Card {
                     Column(
                         modifier = Modifier
@@ -115,11 +125,49 @@ fun DormDetailScreen(
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = dorm.name,
+                                modifier = Modifier.weight(1f),
+                                style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                            )
+                            // 宿舍名只有宿舍长能改（服务端同样会拦，返回 3005）
+                            if (state.isLeader) {
+                                TextButton(
+                                    text = stringResource(R.string.dorm_rename_action),
+                                    onClick = { renaming = true },
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Pill(text = stringResource(R.string.dorm_member_count, dorm.memberCount))
+                            if (dorm.leaderName.isNotBlank()) {
+                                Pill(
+                                    text = stringResource(R.string.dorm_leader_label) + " " + dorm.leaderName,
+                                    containerColor = MiuixTheme.colorScheme.primaryContainer,
+                                    contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
                         Text(
-                            text = dorm.name,
-                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                            text = stringResource(R.string.dorm_leader_hint),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        Pill(text = stringResource(R.string.dorm_member_count, dorm.memberCount))
+                        state.manageError?.let { message ->
+                            Text(
+                                text = message,
+                                style = MiuixTheme.textStyles.body2,
+                                color = ErrorRed,
+                            )
+                        }
                     }
                 }
 
@@ -175,7 +223,7 @@ fun DormDetailScreen(
                     text = stringResource(R.string.dorm_members_title),
                     modifier = Modifier.padding(top = 2.dp),
                 )
-                MembersCard(state = state)
+                MembersCard(state = state, onManage = { managingMember = it })
 
                 SectionLabel(
                     text = stringResource(R.string.dorm_term_title),
@@ -185,11 +233,41 @@ fun DormDetailScreen(
             }
         },
     )
+
+    managingMember?.let { member ->
+        MemberActionsDialog(
+            nickname = member.nickname,
+            transferring = state.leaderTransferring,
+            removing = state.removingMember,
+            onDismiss = { managingMember = null },
+            onTransfer = {
+                onTransferLeader(member.id)
+                managingMember = null
+            },
+            onRemove = {
+                onRemoveMember(member.id)
+                managingMember = null
+            },
+        )
+    }
+
+    if (renaming) {
+        RenameDormDialog(
+            initial = dorm?.name.orEmpty(),
+            saving = state.renaming,
+            onDismiss = { renaming = false },
+            onConfirm = { name ->
+                onRename(name)
+                renaming = false
+            },
+        )
+    }
 }
 
-/** 成员列表（P4）：进页拉取 + 实时静默刷新。 */
+/** 成员列表（P4 → P9）：进页拉取 + 实时静默刷新 + 宿舍长徽标与转让入口。 */
 @Composable
-private fun MembersCard(state: DormUiState) {
+private fun MembersCard(state: DormUiState, onManage: (DormMemberDto) -> Unit) {
+    val leaderId = state.dorm?.leaderId.orEmpty()
     Card {
         Column(modifier = Modifier.fillMaxWidth()) {
             when {
@@ -219,7 +297,14 @@ private fun MembersCard(state: DormUiState) {
                         if (index > 0) {
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                         }
-                        MemberRow(member)
+                        MemberRow(
+                            member = member,
+                            isLeader = member.id == leaderId,
+                            // 只有现任宿舍长能管理别人（自己那一行不显示按钮）
+                            canManage = state.isLeader && member.id != leaderId,
+                            managing = state.leaderTransferring || state.removingMember,
+                            onManage = { onManage(member) },
+                        )
                     }
                     Text(
                         text = stringResource(R.string.dorm_members_realtime),
@@ -234,7 +319,13 @@ private fun MembersCard(state: DormUiState) {
 }
 
 @Composable
-private fun MemberRow(member: DormMemberDto) {
+private fun MemberRow(
+    member: DormMemberDto,
+    isLeader: Boolean,
+    canManage: Boolean,
+    managing: Boolean,
+    onManage: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -247,17 +338,161 @@ private fun MemberRow(member: DormMemberDto) {
             avatarUrl = member.avatarUrl,
             size = 38.dp,
         )
-        Text(
-            text = member.nickname,
+        Column(
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body1,
-        )
-        // ISO-8601 → 只显示日期部分，完整时间在详情里再展开
-        Text(
-            text = member.joinedAt.take(10),
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = member.nickname,
+                    style = MiuixTheme.textStyles.body1,
+                )
+                if (isLeader) {
+                    Pill(
+                        text = stringResource(R.string.dorm_leader_pill),
+                        containerColor = MiuixTheme.colorScheme.primaryContainer,
+                        contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+            // ISO-8601 → 只显示日期部分，完整时间在详情里再展开
+            Text(
+                text = member.joinedAt.take(10),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (canManage) {
+            TextButton(
+                text = stringResource(R.string.dorm_member_manage),
+                onClick = onManage,
+            )
+        }
+    }
+}
+
+/**
+ * 成员管理弹窗（只有宿舍长能看到）：设为宿舍长 / 移除成员。
+ *
+ * 两个动作都写清后果（转出后自己失去改账权、移除后对方不再属于本宿舍但历史账保留），
+ * 避免误点；具体校验仍在服务端（3005 / 1001 / 3004）。
+ */
+@Composable
+private fun MemberActionsDialog(
+    nickname: String,
+    transferring: Boolean,
+    removing: Boolean,
+    onDismiss: () -> Unit,
+    onTransfer: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MiuixTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dorm_member_manage_title, nickname),
+                    style = MiuixTheme.textStyles.body1,
+                )
+                Text(
+                    text = stringResource(R.string.dorm_member_manage_body),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Button(
+                    onClick = onTransfer,
+                    enabled = !transferring && !removing,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (transferring) {
+                            stringResource(R.string.dorm_leader_transferring)
+                        } else {
+                            stringResource(R.string.dorm_leader_transfer)
+                        },
+                    )
+                }
+                Button(
+                    onClick = onRemove,
+                    enabled = !transferring && !removing,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (removing) {
+                            stringResource(R.string.dorm_member_removing)
+                        } else {
+                            stringResource(R.string.dorm_member_remove)
+                        },
+                    )
+                }
+                TextButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/** 改宿舍名弹窗：预填当前名字，保存交给服务端校验（1–20 字、仅宿舍长）。 */
+@Composable
+private fun RenameDormDialog(
+    initial: String,
+    saving: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by rememberSaveable(initial) { mutableStateOf(initial) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MiuixTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dorm_rename_title),
+                    style = MiuixTheme.textStyles.body1,
+                )
+                TextField(
+                    value = name,
+                    onValueChange = { name = it.take(20) },
+                    label = stringResource(R.string.dorm_name_label),
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { onConfirm(name) },
+                        enabled = !saving && name.isNotBlank(),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (saving) stringResource(R.string.profile_saving) else stringResource(R.string.action_save))
+                    }
+                }
+            }
+        }
     }
 }
 

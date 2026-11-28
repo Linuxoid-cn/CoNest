@@ -21,6 +21,7 @@ import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
 import com.kernixdev.conest.core.net.dto.ExpenseListDto
 import com.kernixdev.conest.core.net.dto.ExpenseSnapshotDto
+import com.kernixdev.conest.core.net.dto.ExpenseSplitDto
 import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
 import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
@@ -29,8 +30,12 @@ import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
+import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
+import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
 import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
+import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UpdateTermRequest
@@ -200,7 +205,7 @@ class MockConestApi(
         if (dormStore.isInDorm(user.email)) return fail(2001, "你已经在宿舍里了")
 
         val dorm = dormStore.create(user.email, name)
-        return ok(dorm.toDto())
+        return ok(dorm.toDto(user.email))
     }
 
     override suspend fun joinDorm(body: JoinDormRequest): ApiEnvelope<DormDto> {
@@ -212,14 +217,64 @@ class MockConestApi(
 
         val dorm = dormStore.findByCode(code) ?: return fail(2002, "邀请码无效")
         val joined = dormStore.join(user.email, dorm.id) ?: return fail(2002, "邀请码无效")
-        return ok(joined.toDto())
+        return ok(joined.toDto(user.email))
     }
 
     override suspend fun currentDorm(): ApiEnvelope<DormDto> {
         delay(NETWORK_DELAY_MS)
         val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
         val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
-        return ok(dorm.toDto())
+        return ok(dorm.toDto(user.email))
+    }
+
+    override suspend fun transferLeader(body: TransferLeaderRequest): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        // 只有现任宿舍长能转让（服务端另有管理权限，Mock 不模拟）
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以转让宿舍长")
+        }
+        if (body.memberId.isBlank()) return fail(1001, "请选择新的宿舍长")
+        val newLeaderEmail = dorm.memberEmails.firstOrNull { userIdOf(it) == body.memberId }
+            ?: return fail(3004, "该成员不在本宿舍")
+        if (newLeaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(1001, "你已经是宿舍长了")
+        }
+        val updated = dormStore.transferLeader(dorm.id, newLeaderEmail)
+            ?: return fail(3004, "该成员不在本宿舍")
+        return ok(updated.toDto(user.email))
+    }
+
+    override suspend fun renameDorm(body: UpdateDormRequest): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以改宿舍名")
+        }
+        val name = body.name.trim()
+        if (name.isEmpty()) return fail(1001, "请输入宿舍名")
+        if (name.length > DORM_NAME_MAX) return fail(1001, "宿舍名最多 20 个字符")
+        val updated = dormStore.rename(dorm.id, name) ?: return fail(2003, "还没有加入宿舍")
+        return ok(updated.toDto(user.email))
+    }
+
+    override suspend fun removeMember(memberId: String): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以移除成员")
+        }
+        val targetEmail = dorm.memberEmails.firstOrNull { userIdOf(it) == memberId }
+            ?: return fail(3004, "该成员不在本宿舍")
+        if (targetEmail.equals(dorm.leaderEmail, ignoreCase = true)) {
+            return fail(1001, "宿舍长不能移除自己，请先把宿舍长转让给其他室友")
+        }
+        val updated = dormStore.removeMember(dorm.id, targetEmail)
+            ?: return fail(3004, "该成员不在本宿舍")
+        return ok(updated.toDto(user.email))
     }
 
     override suspend fun dormMembers(): ApiEnvelope<MemberListDto> {
@@ -255,7 +310,7 @@ class MockConestApi(
         // tz 只影响服务端按日期切分（统计用）；列表出参是带偏移量的 ISO-8601，客户端按设备时区显示
         return ok(
             ExpenseListDto(
-                items = page.map { it.toDto() },
+                items = page.map { it.toDto(it.commits.size) },
                 nextCursor = if (consumed < all.size) "$CURSOR_PREFIX$consumed" else null,
             ),
         )
@@ -276,11 +331,15 @@ class MockConestApi(
 
         ExpenseValidation.amountError(body.amountMinor)?.let { return fail(3003, it) }
         ExpenseValidation.currencyError(body.currency)?.let { return fail(1001, it) }
+        ExpenseValidation.categoryError(body.category)?.let { return fail(1001, it) }
         val note = body.note.trim()
         ExpenseValidation.noteError(note)?.let { return fail(1001, it) }
 
         val payerEmail = dorm.memberEmails.firstOrNull { userIdOf(it) == body.payerId }
             ?: return fail(3004, "付款人不是本宿舍成员")
+
+        val splitEmails = resolveSplitMembers(dorm, body.splitMemberIds)
+            ?: return fail(3004, "分摊成员里有不属于本宿舍的人")
 
         val occurredAt = if (body.occurredAt.isBlank()) {
             OffsetDateTime.now().toString()
@@ -337,6 +396,9 @@ class MockConestApi(
             headHash = headHash,
             authorEmail = user.email,
             commits = listOf(genesis),
+            category = body.category,
+            splitEmails = splitEmails,
+            lastOp = "create",
         )
         expenseStore.add(record)
         expenseIdempotency[idempotencyKey] = expenseId
@@ -360,6 +422,14 @@ class MockConestApi(
         val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
         val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
 
+        // 编辑权限：只有宿舍长（服务端另有管理权限，Mock 不模拟）
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以修改账单")
+        }
+        if (record.status == STATUS_REVOKED) {
+            return fail(3006, "这笔账已作废，不能再修改")
+        }
+
         // 乐观锁：客户端看到的版本不是当前版本 → 3002，让它拉最新再改
         if (body.expectedVersion != record.version) {
             return fail(3002, "账单已被修改，请刷新后重试")
@@ -371,6 +441,8 @@ class MockConestApi(
         ExpenseValidation.currencyError(newCurrency)?.let { return fail(1001, it) }
         val newNote = (body.note ?: record.note).trim()
         ExpenseValidation.noteError(newNote)?.let { return fail(1001, it) }
+        val newCategory = body.category ?: record.category
+        ExpenseValidation.categoryError(newCategory)?.let { return fail(1001, it) }
 
         val newPayerEmail = if (body.payerId != null && body.payerId != userIdOf(record.payerEmail)) {
             dorm.memberEmails.firstOrNull { userIdOf(it) == body.payerId }
@@ -378,6 +450,10 @@ class MockConestApi(
         } else {
             record.payerEmail
         }
+
+        val newSplitEmails = body.splitMemberIds?.let { ids ->
+            resolveSplitMembers(dorm, ids) ?: return fail(3004, "分摊成员里有不属于本宿舍的人")
+        } ?: record.splitEmails
 
         val newOccurredAt = body.occurredAt?.takeIf { it.isNotBlank() }?.let { raw ->
             try {
@@ -387,13 +463,16 @@ class MockConestApi(
             }
         } ?: record.occurredAt
 
-        // change.fields：本次实际变化的字段名，按字段名升序（快照字段固定五项）
+        // change.fields：本次实际变化的字段名，按字段名升序
+        // （前五项是版本链覆盖的快照字段，后两项是展示元数据）
         val fields = buildList {
             if (newAmount != record.amountMinor) add("amountMinor")
             if (newCurrency != record.currency) add("currency")
             if (newNote != record.note) add("note")
             if (newOccurredAt != record.occurredAt) add("occurredAt")
             if (newPayerEmail != record.payerEmail) add("payerId")
+            if (newCategory != record.category) add("category")
+            if (newSplitEmails != record.splitEmails) add("splitMemberIds")
         }.sorted()
 
         // 没有任何变化：不写 commit，直接返回当前状态
@@ -436,9 +515,141 @@ class MockConestApi(
             note = newNote,
             payerEmail = newPayerEmail,
             occurredAt = newOccurredAt,
+            category = newCategory,
+            splitEmails = newSplitEmails,
             updatedAt = now,
             version = version,
             headHash = chainHash,
+            lastOp = "edit",
+            commits = record.commits + commit,
+        )
+        if (!expenseStore.replace(updated)) return fail(3001, "账单不存在")
+        return ok(updated.toDto(updated.commits.size))
+    }
+
+    /**
+     * 作废账单（`POST /expenses/{id}/revoke`）：写一版 `op = revoke` 的 commit，不删除任何历史。
+     *
+     * 已作废再作废返回 `3006`；版本不符返回 `3002`；非宿舍长返回 `3005`。
+     */
+    override suspend fun revokeExpense(
+        id: String,
+        body: RevokeExpenseRequest,
+    ): ApiEnvelope<ExpenseDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
+
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以作废账单")
+        }
+        if (record.status == STATUS_REVOKED) return fail(3006, "这笔账已经作废了")
+        if (body.expectedVersion != record.version) {
+            return fail(3002, "账单已被修改，请刷新后重试")
+        }
+
+        val now = OffsetDateTime.now().toString()
+        val version = record.version + 1
+        val payload = ExpenseCommitPayload(
+            expenseId = record.id,
+            version = version,
+            authorId = userIdOf(user.email),
+            createdAt = now,
+            op = "revoke",
+            fields = emptyList(),
+            prevHash = record.headHash,
+            amountMinor = record.amountMinor,
+            currency = record.currency,
+            note = record.note,
+            occurredAt = record.occurredAt,
+            payerId = userIdOf(record.payerEmail),
+        )
+        val chainHash = ExpenseChain.hash(payload)
+        val commit = MockCommitRecord(
+            version = version,
+            hash = chainHash,
+            prevHash = payload.prevHash,
+            authorEmail = user.email,
+            createdAt = now,
+            op = "revoke",
+            fields = emptyList(),
+            amountMinor = record.amountMinor,
+            currency = record.currency,
+            note = record.note,
+            occurredAt = record.occurredAt,
+            payerId = payload.payerId,
+        )
+        val updated = record.copy(
+            updatedAt = now,
+            version = version,
+            headHash = chainHash,
+            status = STATUS_REVOKED,
+            lastOp = "revoke",
+            commits = record.commits + commit,
+        )
+        if (!expenseStore.replace(updated)) return fail(3001, "账单不存在")
+        return ok(updated.toDto(updated.commits.size))
+    }
+
+    /**
+     * 撤销作废（`POST /expenses/{id}/restore`）：追加一版 `op = restore` 的 commit，
+     * 把 `status` 拉回 `active`。历史里同时留着「作废」和「恢复」两条记录。
+     */
+    override suspend fun restoreExpense(
+        id: String,
+        body: RestoreExpenseRequest,
+    ): ApiEnvelope<ExpenseDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
+
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以恢复账单")
+        }
+        if (record.status != STATUS_REVOKED) return fail(1001, "这笔账没有作废，不需要恢复")
+        if (body.expectedVersion != record.version) {
+            return fail(3002, "账单已被修改，请刷新后重试")
+        }
+
+        val now = OffsetDateTime.now().toString()
+        val version = record.version + 1
+        val payload = ExpenseCommitPayload(
+            expenseId = record.id,
+            version = version,
+            authorId = userIdOf(user.email),
+            createdAt = now,
+            op = "restore",
+            fields = emptyList(),
+            prevHash = record.headHash,
+            amountMinor = record.amountMinor,
+            currency = record.currency,
+            note = record.note,
+            occurredAt = record.occurredAt,
+            payerId = userIdOf(record.payerEmail),
+        )
+        val chainHash = ExpenseChain.hash(payload)
+        val commit = MockCommitRecord(
+            version = version,
+            hash = chainHash,
+            prevHash = payload.prevHash,
+            authorEmail = user.email,
+            createdAt = now,
+            op = "restore",
+            fields = emptyList(),
+            amountMinor = record.amountMinor,
+            currency = record.currency,
+            note = record.note,
+            occurredAt = record.occurredAt,
+            payerId = payload.payerId,
+        )
+        val updated = record.copy(
+            updatedAt = now,
+            version = version,
+            headHash = chainHash,
+            status = STATUS_ACTIVE,
+            lastOp = "restore",
             commits = record.commits + commit,
         )
         if (!expenseStore.replace(updated)) return fail(3001, "账单不存在")
@@ -523,6 +734,8 @@ class MockConestApi(
         val currencyOrder = ExpenseValidation.currencies
         val totals = expenseStore.listOf(dorm.id)
             .filter { record ->
+                // 已作废的账不计入统计（记录本身保留）
+                if (record.status == STATUS_REVOKED) return@filter false
                 val date = localDateOf(record.occurredAt, zone) ?: return@filter false
                 date in start..end
             }
@@ -635,19 +848,42 @@ class MockConestApi(
     private fun currentDormExpense(id: String, dormId: String): MockExpenseRecord? =
         expenseStore.findById(id)?.takeIf { it.dormId == dormId }
 
+    /**
+     * 成员 id 列表 → 成员邮箱列表；有任何一个不属于本宿舍就返回 `null`（调用方翻译成 3004）。
+     *
+     * 空列表是合法的（= 不分摊），所以这里不能用「空 = 失败」的约定。
+     */
+    private fun resolveSplitMembers(dorm: MockDormRecord, memberIds: List<String>): List<String>? {
+        if (memberIds.isEmpty()) return emptyList()
+        return memberIds.distinct().map { memberId ->
+            dorm.memberEmails.firstOrNull { userIdOf(it) == memberId } ?: return null
+        }
+    }
+
     /** ISO-8601 → 指定时区的本地日历日（统计按 `tz` 切日）。 */
     private fun localDateOf(iso: String, zone: ZoneId): LocalDate? = runCatching {
         OffsetDateTime.parse(iso).atZoneSameInstant(zone).toLocalDate()
     }.getOrNull()
 
-    private fun MockDormRecord.toDto(): DormDto = DormDto(
-        id = id,
-        name = name,
-        inviteCode = inviteCode,
-        memberCount = memberEmails.size,
-        createdAt = createdAt,
-        role = null,
-    )
+    private fun MockDormRecord.toDto(viewerEmail: String): DormDto {
+        val leader = leaderEmail.takeIf { it.isNotBlank() } ?: memberEmails.firstOrNull().orEmpty()
+        return DormDto(
+            id = id,
+            name = name,
+            inviteCode = inviteCode,
+            memberCount = memberEmails.size,
+            createdAt = createdAt,
+            role = if (leader.equals(viewerEmail, ignoreCase = true)) {
+                DormDto.ROLE_LEADER
+            } else {
+                DormDto.ROLE_MEMBER
+            },
+            leaderId = leader.takeIf { it.isNotBlank() }?.let(::userIdOf).orEmpty(),
+            leaderName = leader.takeIf { it.isNotBlank() }
+                ?.let { profileStore.get(it)?.nickname ?: it.substringBefore('@') }
+                .orEmpty(),
+        )
+    }
 
     private fun MockTermRecord.toDto(): TermDto = TermDto(
         name = name,
@@ -670,7 +906,24 @@ class MockConestApi(
         version = version,
         headHash = headHash,
         historyCount = historyCount,
+        status = status,
+        lastOp = lastOp,
+        category = category,
+        splits = splitDtos(),
     )
+
+    /** 分摊出参：按 `splitEmails` 的顺序均分，余数从前往后各 +1 分（与 [ExpenseValidation.splitShares] 一致）。 */
+    private fun MockExpenseRecord.splitDtos(): List<ExpenseSplitDto> {
+        if (splitEmails.isEmpty()) return emptyList()
+        val shares = ExpenseValidation.splitShares(amountMinor, splitEmails.size)
+        return splitEmails.mapIndexed { index, email ->
+            ExpenseSplitDto(
+                memberId = userIdOf(email),
+                memberName = profileStore.get(email)?.nickname ?: email.substringBefore('@'),
+                amountMinor = shares.getOrElse(index) { 0L },
+            )
+        }
+    }
 
     /** Mock 里的一版 → 规范化载荷（校验/算 hash 用）。 */
     private fun MockCommitRecord.toPayload(expenseId: String): ExpenseCommitPayload = ExpenseCommitPayload(
@@ -757,6 +1010,12 @@ class MockConestApi(
 
         /** 账单分页游标前缀：Mock 用 `idx:<offset>`，真实后端是不透明串。 */
         const val CURSOR_PREFIX = "idx:"
+
+        /** 账单已作废的状态值（`docs/api.md` §6.1）。 */
+        const val STATUS_REVOKED = "revoked"
+
+        /** 账单正常状态（撤销作废后回到这里）。 */
+        const val STATUS_ACTIVE = "active"
 
         /** Mock 的服务端名单版本：比内置（1）新，用来验证「下载 → 落盘 → 读缓存」整条链路。 */
         const val MOCK_CATALOG_VERSION = 2
