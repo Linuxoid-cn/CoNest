@@ -132,7 +132,7 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 - `:app:assembleDebug` → BUILD SUCCESSFUL。
 - `adb install` + 启动 → 无 `FATAL EXCEPTION`；首页自检卡片显示 Mock `GET /me` 数据；
   底部玻璃导航栏在模拟器（SkSL 不支持玻璃着色器）上正确降级为纯色，未崩溃。
-- 截图：`.preview/p0-home.png`。
+- 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 
 ---
 
