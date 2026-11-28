@@ -1,7 +1,7 @@
 # CoNest 交接文档（HANDOFF）
 
 > 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
-> 更新时间：2026-11-28（P0、P1、P2 已完成）
+> 更新时间：2026-11-28（P0、P1、P2、P3 已完成）
 
 ---
 
@@ -13,6 +13,7 @@
 - **P0 完成**：工程改造、接口层、Mock 可切换、`docs/api.md` 契约冻结。
 - **P1 完成**：邮箱+密码+验证码注册/登录、60s 倒计时、token 持久化（DataStore）、401 自动刷新、登出、中文错误提示。
 - **P2 完成**：昵称修改、字母头像、相册选图（本地预览 + 直传票据链路）、头像预设接口预留、资料改动实时同步到全局会话。
+- **P3 完成**：创建宿舍（6 位邀请码）、邀请码加入、宿舍信息页（邀请码可复制）、一人一宿舍限制、宿舍数据落盘。
 
 已推送私有仓库：`https://github.com/Linuxoid-cn/CoNest`（仓库名沿用应用名 CoNest）。
 
@@ -92,7 +93,7 @@
 | **P0 改造与接口层** | 包名/应用名、移除演示业务、主题、单 Activity 导航壳、Retrofit+OkHttp 网络层（统一响应/错误/加载态）、Mock 可切换、`docs/api.md` | ✅ **已完成**（2026-11-28） |
 | **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | ✅ **已完成**（2026-11-28） |
 | **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | ✅ **已完成**（2026-11-28） |
-| **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | 未开始 |
+| **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | ✅ **已完成**（2026-11-28） |
 | **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
 | **P5 记账** | 新增账单页（金额两位小数 + 币种切换 + 说明 + 付款人选择）、账单列表（倒序、时区） | 未开始 |
 | **P6 统计与详情** | 日/周/月/年/学期总额、账单详情 + **编辑（提交 commit）** + 历史只读列表（可本地校验哈希链） | 未开始 |
@@ -122,6 +123,14 @@ P2 验收记录（同一台 AVD，adb 实际操作 + `run-as` 查落盘文件）
 - 重启校验：`am force-stop` + 重启 → 昵称 `Ame`、图片头像仍在（`/me` 读 `MockProfileStore`）。
 - 落盘检查：`files/mock_profiles.json` = `{"kernix@conest.local":{...,"nickname":"Ame","avatarUrl":"file://.../files/avatars/avatar_*.jpg"}}`；`files/avatars/` 只留最新一张。
 
+P3 验收记录（同一台 AVD，两个 Mock 账号）：
+
+- 账号 A（`3891955863@qq.com`）：主页空态 → 创建宿舍 `3hao-512` → 跳宿舍信息页，邀请码 **LP69BL**，`1 位成员`；点「复制邀请码」提示「已复制到剪贴板」。
+- 重启（`force-stop` + 启动）→ 主页宿舍卡显示宿舍名 / `邀请码 LP69BL` / `1 位成员`（`MockDormStore` 落盘生效）。
+- 账号 B（`ame@conest.local`）：退出 A → 登录 B → 主页空态 → 输入 `LP69BL` 加入 → 宿舍信息页显示 `2 位成员`。
+- 落盘检查：`files/mock_dorms.json` 里两个邮箱都指向同一 `dorm_*`，`memberEmails` 为两条。
+- 顺带修掉一个换账号 bug：`HomeViewModel` / `DormViewModel` 是 Activity 作用域，换账号后不会自动刷新，现在按 `user.id` 变化重新拉取。
+
 ## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
 
 | # | 问题 | 结论 |
@@ -148,7 +157,7 @@ P2 验收记录（同一台 AVD，adb 实际操作 + `run-as` 查落盘文件）
 
 1. 工作目录设为 `D:\Project\APP`；
 2. 先读本文件 + `docs/api.md`（账单相关再读 `docs/expense-versions.md`）；
-3. 从 **P3（宿舍：创建宿舍 / 展示并复制 6 位邀请码 / 邀请码加入 / 宿舍信息页）** 开始，一次只做一期；
+3. 从 **P4（成员：成员列表 + WebSocket 实时同步，Mock 用定时器模拟推送）** 开始，一次只做一期；
 4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
 
 ## 8. 交付物清单
@@ -167,28 +176,31 @@ app/src/main/java/com/kernixdev/conest/
 │       ├── ApiResult.kt                 Success / Failure + map/dataOrNull
 │       ├── ApiCall.kt                   apiCall {} / apiCallUnit {}：异常收敛成 ApiResult
 │       ├── AppJson.kt                   全局 Json 配置
-│       ├── ConestApi.kt                 业务接口（getMe / updateMe / avatarPresets / upload-ticket）
+│       ├── ConestApi.kt                 业务接口（getMe/updateMe/presets/upload-ticket/dorms）
 │       ├── AuthApi.kt                   认证接口（P1：code / register / login / refresh / logout）
 │       ├── TokenStore.kt                DataStore 持久化 + 内存 StateFlow（拦截器同步读）
 │       ├── AuthInterceptor.kt           附加 Authorization: Bearer
 │       ├── TokenAuthenticator.kt        401 → refreshToken 换新会话 → 重放（限一次）
 │       ├── JsonConverterFactory.kt      自定义 kotlinx.serialization 转换器
 │       ├── NetworkModule.kt             authClient / apiClient 两套 OkHttp + Retrofit
-│       └── dto/{MeDto,AuthDtos,MeDtos}.kt
+│       └── dto/{MeDto,AuthDtos,MeDtos,DormDtos}.kt
 ├── data/
 │   ├── mock/MockConestApi.kt            同时实现 ConestApi + AuthApi 的假数据源
 │   ├── mock/MockProfileStore.kt         Mock 的「服务端用户表」，落盘 mock_profiles.json
+│   ├── mock/MockDormStore.kt            Mock 的「宿舍表 + 邮箱→宿舍」映射，落盘 mock_dorms.json
 │   ├── local/AvatarStore.kt             相册图复制到私有目录 + 本地 URI ↔ 路径
 │   ├── repository/MeRepository.kt       资料读改 / 头像预设 / 上传票据
+│   ├── repository/DormRepository.kt     当前宿舍 / 创建 / 邀请码加入（2003 → 空态）
 │   ├── repository/AuthRepository.kt     注册/登录/验证码/登出/启动恢复/会话同步
 │   └── session/SessionState.kt          Loading / LoggedOut / LoggedIn(user)
 └── ui/
     ├── AppRoot.kt                       会话 → 页面路由（Splash / 认证 / 主界面）
-    ├── MainScreen.kt                    内容区 + 玻璃胶囊导航栏
+    ├── MainScreen.kt                    内容区 + 玻璃胶囊导航栏 + 宿舍页面栈
     ├── navigation/MainTab.kt            主页 / 账单 / 我的
     ├── session/SessionViewModel.kt      全局会话 + 登出
     ├── auth/{AuthScreen,AuthViewModel,AuthFormState}.kt   登录/注册（60s 倒计时）
-    ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt
+    ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt     自检卡 + 宿舍卡
+    ├── dorm/{DormUiState,DormViewModel,DormSetupScreen,DormDetailScreen}.kt
     ├── bills/BillsScreen.kt             占位（P5/P6）
     ├── profile/{ProfileScreen,ProfileViewModel}.kt        头像 / 昵称 / 登出
     └── theme/{Theme,Type,GlassSupport,Colors}.kt

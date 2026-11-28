@@ -520,6 +520,16 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 | `GET /avatars/presets` | 返回 `preset_01..04` 四条占位地址，P2 只打通链路、界面不展示 |
 | `POST /files/upload-ticket` | `sizeBytes <= 0` 或 `> 5 MB` → `4001`；否则返回模拟的 OpenList 票据与 `fileUrl` |
 
+### 8.3 宿舍相关的 Mock 行为（P3）
+
+| 场景 | 行为 |
+| --- | --- |
+| `POST /dorms` | 宿舍名 1–20 字；已在宿舍 → `2001`；成功生成 6 位邀请码（大写字母 + 数字，排除 I/O/0/1） |
+| `POST /dorms/join` | 邀请码必须 6 位；无效 → `2002`；已在宿舍 → `2001`；成功把邮箱加入成员列表 |
+| `GET /dorms/current` | 未加入 → `2003`（客户端翻译成空态）；已加入 → 宿舍信息（`memberCount` = 成员数） |
+| 存储 | `filesDir/mock_dorms.json`：`dorms[]` + `assignments{email → dormId}`，所以重启后宿舍与成员关系仍在 |
+| 成员列表 | P4 才有 `GET /dorms/current/members`；P3 只返回 `memberCount` |
+
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 
 ---

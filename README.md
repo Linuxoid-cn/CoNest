@@ -4,7 +4,7 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0、P1、P2 完成**（工程改造 + 接口层 + Mock 可切换；邮箱注册/登录 + token 持久化 + 自动刷新 + 登出；昵称修改 + 头像）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0–P3 完成**（工程 + 接口层 + Mock 切换；认证与 token；个人资料；宿舍创建/加入）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
 
 ---
 
@@ -136,6 +136,19 @@ Mock 模式下应出现：
 
 ---
 
+## 宿舍（P3）
+
+- **入口**：主页宿舍卡。未加入时显示「创建 / 加入宿舍」，已加入时显示宿舍名、邀请码、成员数与「查看宿舍」。
+- **创建**：输入宿舍名 → `POST /dorms` → 后端生成 **6 位邀请码**（大写字母 + 数字，永久有效），跳宿舍信息页。
+- **加入**：输入 6 位邀请码 → `POST /dorms/join`；邀请码无效 `2002`、已在宿舍 `2001`，错误文案直接展示。
+- **一人一宿舍**：服务端拒绝重复创建/加入，客户端不额外做本地拦截。
+- **宿舍信息页**：宿舍名、成员数、大字邀请码 + 「复制邀请码」（写入系统剪贴板并提示已复制）。
+- **页面栈**：宿舍设置/详情覆盖在 Tab 之上（不显示底部导航栏），系统返回键逐级退回。
+- **Mock 落盘**：`files/mock_dorms.json`（`dorms[]` + `assignments{email → dormId}`），重启后宿舍与成员关系保留；同一 AVD 上可用两个账号演示「A 建宿舍 → B 用码加入」。
+- 成员列表与实时同步是 P4 的内容。
+
+---
+
 ## 构建与运行
 
 ```powershell
@@ -177,6 +190,12 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 - 换头像：Photo Picker 选图 → 提示「头像已更新」，圆形头像显示所选图片。
 - `am force-stop` 后重启 → 昵称与图片头像仍在。
 - `run-as` 检查：`files/mock_profiles.json` 记录了昵称与头像地址，`files/avatars/` 只留最新一张。
+
+**P3**
+
+- 账号 A 创建宿舍 `3hao-512` → 邀请码 `LP69BL`，`1 位成员`；点「复制邀请码」提示「已复制到剪贴板」。
+- 重启后主页宿舍卡仍显示该宿舍（`mock_dorms.json` 落盘）。
+- 账号 B 登录后输入 `LP69BL` 加入 → 宿舍信息页显示 `2 位成员`；`mock_dorms.json` 里两个邮箱指向同一 `dorm_*`。
 
 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 
