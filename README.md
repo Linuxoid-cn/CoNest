@@ -4,7 +4,7 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0–P3.6 完成**（工程 + 接口层 + Mock 切换；认证与 token；个人资料；宿舍；离线选校 + 名单在线更新）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0–P4 完成**（工程 + 接口层 + Mock 切换；认证；个人资料；宿舍；选校 + 名单更新；成员 + 实时）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
 
 ---
 
@@ -178,6 +178,20 @@ Mock 模式下应出现：
 
 ---
 
+## 成员与实时（P4）
+
+- **成员列表**：宿舍信息页的「成员」卡片，字母头像 + 昵称 + 加入日期；进入详情页即拉 `GET /dorms/current/members`。
+- **顺序稳定**：`joinedAt` 升序，同一时间按 `id` 兜底（服务端与 Mock 同一规则）。
+- **实时通道**：抽象成 `RealtimeClient`
+  | 实现 | 说明 |
+  | --- | --- |
+  | `MockRealtimeClient` | 每 15s 真的给当前宿舍加一个 `roommateN`（上限 4 人）并发 `member.joined`，用来验证「推送触发刷新」 |
+  | `OkHttpRealtimeClient` | 连 `wss://<host>/api/v1/realtime`，握手带 `Bearer`，`pingInterval 30s`，断线 1→2→4→…→30s 退避，重连带 `?since=<lastSeq>` |
+- **连接生命周期**：`MainScreen` 的 `DisposableEffect` —— 进主界面连接，登出或销毁断开。
+- **收到事件后的动作**：`member.joined` → 刷新宿舍（成员数）+ 成员列表；`member.updated` → 只刷成员列表；`dorm.updated` → 刷宿舍。
+
+---
+
 ## 构建与运行
 
 ```powershell
@@ -238,6 +252,12 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 - 「我的 → 学校 → 选择」→ 中学名单顶部显示 **在线名单 v2 · 25862 所**（Mock 的 `catalog.version = 2` 触发下载）。
 - 选中「哈巴河县初级中学」→ 回「我的」显示该中学；`mock_profiles.json` 里 `school` 字段已写入。
 - 重启后学校仍在；`files/schools/` 下有 `middle.json`（2.44 MB）、`university.json`（288 KB）、`meta.json`（`2`）。
+
+**P4**
+
+- 宿舍信息页出现「成员」卡片：`ame / 3891955863`，字母头像 + 加入日期。
+- 停留在该页 20 秒：列表自动多出 `roommate1`、`roommate2`（Mock 推送 `member.joined`，无需手动刷新）。
+- 到 4 人后停止推送；宿舍「N 位成员」与列表一致（`member.joined` 时同时刷新宿舍与成员）。
 
 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 

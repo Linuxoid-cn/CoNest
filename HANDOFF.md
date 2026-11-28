@@ -1,7 +1,7 @@
 # CoNest 交接文档（HANDOFF）
 
 > 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
-> 更新时间：2026-11-28（P0、P1、P2、P3、P3.5、P3.6 已完成）
+> 更新时间：2026-11-28（P0、P1、P2、P3、P3.5、P3.6、P4 已完成）
 
 ---
 
@@ -17,6 +17,8 @@
 - **P3.5 完成**：恢复选校（中学 25 862 / 高校 3 308 离线名单 + 首字母分组 + 右侧索引条 + 搜索）。
 - **P3.6 完成**（用户追加）：学校从宿舍**移到个人资料**（`MeDto.school` + `PATCH /me`）；
   名单保留内置，新增 `GET /schools/catalog` + 两份全量名单接口，客户端按版本自动下载并落盘（内置兜底）。
+- **P4 完成**：宿舍详情成员列表（字母头像 + 昵称 + 加入日期）、`RealtimeClient` 抽象
+  （Mock 定时器模拟推送 / 真实后端 OkHttp WebSocket），推送到达自动静默刷新成员与宿舍成员数。
 
 已推送私有仓库：`https://github.com/Linuxoid-cn/CoNest`（仓库名沿用应用名 CoNest）。
 
@@ -99,7 +101,7 @@
 | **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | ✅ **已完成**（2026-11-28） |
 | **P3.5 选校**（用户追加） | 恢复离线学校名单（中学 / 大学）、首字母分组 + 右侧索引条、搜索 | ✅ **已完成**（2026-11-28） |
 | **P3.6 名单下发 + 学校归个人**（用户追加） | `GET /schools/catalog` 版本比对、`/schools/middle` `/schools/university` 全量下载并落盘；学校从宿舍迁到 `MeDto.school`，入口移到「我的」 | ✅ **已完成**（2026-11-28） |
-| **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
+| **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | ✅ **已完成**（2026-11-28） |
 | **P5 记账** | 新增账单页（金额两位小数 + 币种切换 + 说明 + 付款人选择）、账单列表（倒序、时区） | 未开始 |
 | **P6 统计与详情** | 日/周/月/年/学期总额、账单详情 + **编辑（提交 commit）** + 历史只读列表（可本地校验哈希链） | 未开始 |
 | **P7 打磨** | 空态/错误态/弱网提示、API 37 兼容回归、性能检查 | 未开始 |
@@ -159,6 +161,16 @@ P3.6 验收记录（同一台 AVD）：
 - 编译期踩坑：KDoc 里写了 `filesDir/schools/*.json`，Kotlin 的块注释会**嵌套**，`/*` 导致 "Unclosed comment"；
   改成不带 `/*` 的写法即可。
 
+P4 验收记录（同一台 AVD）：
+
+- 宿舍详情页出现「成员」卡片：`ame / 3891955863` 两行，字母头像 + 加入日期，顺序稳定（`joinedAt` 升序，同时间按 id）。
+- 停在该页 20 秒：Mock 实时通道自行推了两条 `member.joined`，列表**自动多出** `roommate1`、`roommate2`（无需手动刷新）。
+- 再等 18 秒：人数到上限 4 后停止推送，列表不再变化（避免演示数据无限增长）。
+- 顶部「N 位成员」原本不跟着变，已修：`member.joined` 时同时 `refresh()` 宿舍 + `refreshMembers()`
+  （重启后详情页显示「4 位成员」，与列表一致）。
+- 真实后端路径：`OkHttpRealtimeClient` 连 `wss://<host>/api/v1/realtime`（握手带 Bearer、`pingInterval 30s`、
+  断线 1→2→4→…→30s 退避、重连带 `?since=<lastSeq>`），Mock 模式下不会创建。
+
 ## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
 
 | # | 问题 | 结论 |
@@ -185,7 +197,7 @@ P3.6 验收记录（同一台 AVD）：
 
 1. 工作目录设为 `D:\Project\APP`；
 2. 先读本文件 + `docs/api.md`（账单相关再读 `docs/expense-versions.md`）；
-3. 从 **P4（成员：成员列表 + WebSocket 实时同步，Mock 用定时器模拟推送）** 开始，一次只做一期；4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
+3. 从 **P5（记账：新增账单页 + 账单列表）** 开始，一次只做一期；4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
 
 ## 8. 交付物清单
 
@@ -210,11 +222,14 @@ app/src/main/java/com/kernixdev/conest/
 │       ├── TokenAuthenticator.kt        401 → refreshToken 换新会话 → 重放（限一次）
 │       ├── JsonConverterFactory.kt      自定义 kotlinx.serialization 转换器
 │       ├── NetworkModule.kt             authClient / apiClient 两套 OkHttp + Retrofit
-│       └── dto/{MeDto,AuthDtos,MeDtos,DormDtos,SchoolDtos}.kt
+│       └── dto/{MeDto,AuthDtos,MeDtos,DormDtos,SchoolDtos,MemberDtos}.kt
 ├── data/
 │   ├── mock/MockConestApi.kt            同时实现 ConestApi + AuthApi 的假数据源
 │   ├── mock/MockProfileStore.kt         Mock 的「服务端用户表」，落盘 mock_profiles.json
-│   ├── mock/MockDormStore.kt            Mock 的「宿舍表 + 邮箱→宿舍」映射，落盘 mock_dorms.json
+│   ├── mock/MockDormStore.kt            Mock 的「宿舍表 + 邮箱→宿舍 + 加入时间」，落盘 mock_dorms.json
+│   ├── realtime/RealtimeClient.kt       实时通道抽象 + 事件类型常量
+│   ├── realtime/MockRealtimeClient.kt   定时器模拟 member.joined（真的往宿舍加人）
+│   ├── realtime/OkHttpRealtimeClient.kt 真实 WebSocket（Bearer / 心跳 / 退避重连 / since 续传）
 │   ├── local/AvatarStore.kt             相册图复制到私有目录 + 本地 URI ↔ 路径
 │   ├── local/SchoolAssetSource.kt       内置名单读取（assets）+ 下载缓存目录（filesDir/schools）
 │   ├── model/School.kt                  离线名单条目（name/province/city/initial）+ SchoolType
@@ -230,9 +245,10 @@ app/src/main/java/com/kernixdev/conest/
     ├── session/SessionViewModel.kt      全局会话 + 登出
     ├── auth/{AuthScreen,AuthViewModel,AuthFormState}.kt   登录/注册（60s 倒计时）
     ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt     自检卡 + 宿舍卡
-    ├── dorm/{DormUiState,DormViewModel,DormSetupScreen,DormDetailScreen}.kt
+    ├── dorm/{DormUiState,DormViewModel,DormSetupScreen,DormDetailScreen}.kt   （P4：详情页含成员列表）
     ├── school/{SchoolTypeScreen,SchoolListScreen}.kt      类型选择 + 名单（搜索/分组/索引/来源提示）
     ├── common/AlphabetIndexBar.kt       右侧字母索引条（按下即跳转）
+    ├── common/AvatarBadge.kt            圆形头像（本地图片 / 昵称首字母），资料页与成员列表共用
     ├── bills/BillsScreen.kt             占位（P5/P6）
     ├── profile/{ProfileScreen,ProfileViewModel}.kt        头像 / 昵称 / 学校 / 登出
     └── theme/{Theme,Type,GlassSupport,Colors}.kt

@@ -554,6 +554,16 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回吐 assets 内容，
 因此首次进选校页会真实走一遍「下载 → 落盘 → 读缓存」；之后版本相同即 `UpToDate`。
 
+### 8.5 成员与实时通道的 Mock 行为（P4）
+
+| 场景 | 行为 |
+| --- | --- |
+| `GET /dorms/current/members` | 由 `mock_dorms.json` 的 `memberEmails` + 加入时间生成；昵称/头像取 `mock_profiles.json`，没有则用邮箱前缀 |
+| 排序 | `joinedAt` 升序，同时间按 `id`（与真实后端一致，保证列表稳定） |
+| 实时推送 | `MockRealtimeClient` 每 15s 给当前宿舍**真的**加一个 `roommateN@conest.local` 并发 `member.joined`（总数上限 4，超过即停止） |
+| 连接生命周期 | `MainScreen` 的 `DisposableEffect` 控制：进主界面连接、登出/销毁断开 |
+| 客户端反应 | `member.joined` → 同时刷新宿舍（成员数）与成员列表；`member.updated` → 只刷成员列表；`dorm.updated` → 刷宿舍 |
+
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 
 ---
