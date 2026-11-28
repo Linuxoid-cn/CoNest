@@ -10,11 +10,13 @@ import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.DormDto
+import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.EmailCodeDto
 import com.kernixdev.conest.core.net.dto.EmailCodeRequest
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.core.net.dto.MemberListDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
@@ -191,8 +193,25 @@ class MockConestApi(
         return ok(dorm.toDto())
     }
 
-    // -------------------------------------------------------------- 学校名单
+    override suspend fun dormMembers(): ApiEnvelope<MemberListDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
 
+        val items = dorm.memberEmails.map { email ->
+            val profile = profileStore.get(email)
+            DormMemberDto(
+                id = "u_mock_${email.hashCode().toUInt().toString(16)}",
+                nickname = profile?.nickname ?: email.substringBefore('@'),
+                avatarUrl = profile?.avatarUrl,
+                joinedAt = dorm.joinedAt[email] ?: dorm.createdAt,
+            )
+        }.sortedWith(compareBy({ it.joinedAt }, { it.id }))
+
+        return ok(MemberListDto(items = items))
+    }
+
+    // -------------------------------------------------------------- 学校名单
     override suspend fun schoolCatalog(): ApiEnvelope<SchoolCatalogDto> {
         delay(NETWORK_DELAY_MS / 2)
         val middle = schoolSource.read(SchoolType.Middle).getOrElse {
@@ -231,6 +250,9 @@ class MockConestApi(
 
     /** 从令牌还原当前用户；令牌过期/缺失返回 null。 */
     private fun currentUserOrNull(): MeDto? = tokenProvider()?.let(::decodeUser)
+
+    /** 供 Mock 实时通道判断「当前登录的是谁」。 */
+    fun currentEmail(): String? = currentUserOrNull()?.email
 
     private fun MockDormRecord.toDto(): DormDto = DormDto(
         id = id,

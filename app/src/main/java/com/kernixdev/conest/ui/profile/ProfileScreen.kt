@@ -1,11 +1,8 @@
 package com.kernixdev.conest.ui.profile
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -26,22 +22,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -69,7 +58,6 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val avatarPath = viewModel.localPathOf(user.avatarUrl)
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -106,7 +94,8 @@ fun ProfileScreen(
                         ) {
                             AvatarBadge(
                                 nickname = user.nickname,
-                                avatarPath = avatarPath,
+                                avatarUrl = user.avatarUrl,
+                                size = 64.dp,
                                 uploading = ui.uploadingAvatar,
                                 onClick = {
                                     runCatching {
@@ -259,57 +248,3 @@ fun ProfileScreen(
         }
     }
 }
-
-/** 头像：有本地图片就显示图，否则用昵称首字母；[uploading] 时压一层半透明遮罩。 */
-@Composable
-private fun AvatarBadge(
-    nickname: String,
-    avatarPath: String?,
-    uploading: Boolean,
-    onClick: () -> Unit,
-) {
-    val bitmap: ImageBitmap? = remember(avatarPath) { avatarPath?.let(::decodeAvatar) }
-    val letter = nickname.trim().take(1).uppercase().ifBlank { "?" }
-
-    Box(
-        modifier = Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.primary)
-            .clickable(enabled = !uploading, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Text(
-                text = letter,
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-            )
-        }
-        if (uploading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x66000000)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "…", style = TextStyle(color = Color.White, fontSize = 20.sp))
-            }
-        }
-    }
-}
-
-/** 头像都在 64dp 内显示，直接在主线程解码（本地小文件）足够。 */
-private fun decodeAvatar(path: String): ImageBitmap? = runCatching {
-    BitmapFactory.decodeFile(path)?.asImageBitmap()
-}.getOrNull()

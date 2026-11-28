@@ -11,10 +11,16 @@ import com.kernixdev.conest.data.local.SchoolAssetSource
 import com.kernixdev.conest.data.mock.MockConestApi
 import com.kernixdev.conest.data.mock.MockDormStore
 import com.kernixdev.conest.data.mock.MockProfileStore
+import com.kernixdev.conest.data.realtime.MockRealtimeClient
+import com.kernixdev.conest.data.realtime.OkHttpRealtimeClient
+import com.kernixdev.conest.data.realtime.RealtimeClient
 import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.DormRepository
 import com.kernixdev.conest.data.repository.MeRepository
 import com.kernixdev.conest.data.repository.SchoolRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * 手工依赖装配（P1 仍不引入 Hilt，符合「不提前上过度设计」的约束）。
@@ -70,4 +76,26 @@ object AppGraph {
 
     /** 离线学校名单（assets）+ 服务端下发缓存，进程内缓存。 */
     val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext, conestApi) }
+
+    private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * 实时通道：Mock 用定时器模拟推送，真实后端走 WebSocket。
+     * 连接由界面生命周期控制（`MainScreen` 的 `DisposableEffect`），登出即断开。
+     */
+    val realtime: RealtimeClient by lazy {
+        if (AppConfig.useMockApi) {
+            MockRealtimeClient(
+                dormStore = mockDormStore,
+                emailProvider = { mockApi.currentEmail() },
+                scope = realtimeScope,
+            )
+        } else {
+            OkHttpRealtimeClient(
+                tokenStore = tokenStore,
+                baseUrl = AppConfig.apiBaseUrl,
+                scope = realtimeScope,
+            )
+        }
+    }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,8 +21,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.data.model.SchoolType
+import com.kernixdev.conest.data.realtime.RealtimeEventType
 import com.kernixdev.conest.ui.bills.BillsScreen
 import com.kernixdev.conest.ui.dorm.DormDetailScreen
 import com.kernixdev.conest.ui.dorm.DormSetupScreen
@@ -86,6 +89,27 @@ fun MainScreen(
         lastUserId = user.id
     }
 
+    // 实时通道：进入主界面即连接，离开（登出/销毁）断开。
+    val realtime = AppGraph.realtime
+    DisposableEffect(user.id) {
+        realtime.connect()
+        onDispose { realtime.disconnect() }
+    }
+    LaunchedEffect(user.id) {
+        realtime.events.collect { event ->
+            when (event.type) {
+                // 有人加入：成员列表要刷，宿舍的 memberCount 也在变，一起拉
+                RealtimeEventType.MEMBER_JOINED -> {
+                    dormViewModel.refresh()
+                    dormViewModel.refreshMembers()
+                }
+
+                RealtimeEventType.MEMBER_UPDATED -> dormViewModel.refreshMembers()
+                RealtimeEventType.DORM_UPDATED -> dormViewModel.refresh()
+            }
+        }
+    }
+
     BackHandler(enabled = page != MainPage.Tabs) {
         page = when (page) {
             MainPage.SchoolList -> MainPage.SchoolType
@@ -135,10 +159,13 @@ fun MainScreen(
             },
         )
 
-        MainPage.DormDetail -> DormDetailScreen(
-            dorm = dormState.dorm,
-            onBack = { page = MainPage.Tabs },
-        )
+        MainPage.DormDetail -> {
+            LaunchedEffect(Unit) { dormViewModel.loadMembers() }
+            DormDetailScreen(
+                state = dormState,
+                onBack = { page = MainPage.Tabs },
+            )
+        }
 
         MainPage.SchoolType -> SchoolTypeScreen(
             onPick = { type ->

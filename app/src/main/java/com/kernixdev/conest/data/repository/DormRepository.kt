@@ -6,6 +6,7 @@ import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.apiCall
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.DormDto
+import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 
 /**
@@ -30,6 +31,13 @@ class DormRepository(private val api: ConestApi) {
 
     suspend fun join(inviteCode: String): ApiResult<DormDto> =
         apiCall { api.joinDorm(JoinDormRequest(inviteCode = inviteCode.trim().uppercase())) }
+
+    /** 成员列表（`joinedAt` 升序）。 */
+    suspend fun members(): ApiResult<List<DormMemberDto>> =
+        when (val result = apiCall { api.dormMembers() }) {
+            is ApiResult.Success -> ApiResult.Success(result.data.items)
+            is ApiResult.Failure -> result
+        }
 
     private companion object {
         /** `docs/api.md` §1.1：2003 = 当前没有宿舍。 */

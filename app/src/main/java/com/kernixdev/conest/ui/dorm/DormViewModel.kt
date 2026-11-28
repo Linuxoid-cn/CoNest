@@ -94,6 +94,39 @@ class DormViewModel(private val repository: DormRepository) : ViewModel() {
 
     fun clearFormError() = _state.update { it.copy(formError = null) }
 
+    // ------------------------------------------------------------------ 成员
+
+    /** 进入宿舍详情时拉一次成员列表（带 loading 态）。 */
+    fun loadMembers() {
+        if (_state.value.dorm == null) return
+        viewModelScope.launch {
+            _state.update { it.copy(membersLoading = true, membersError = null) }
+            when (val result = repository.members()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(membersLoading = false, members = result.data, membersError = null)
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(membersLoading = false, membersError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /** 实时推送触发的静默刷新：不显示 loading，失败也不打断页面。 */
+    fun refreshMembers() {
+        if (_state.value.dorm == null) return
+        viewModelScope.launch {
+            when (val result = repository.members()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(members = result.data, membersError = null)
+                }
+
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
     companion object {
         private const val DORM_NAME_MAX = 20
         private const val INVITE_LENGTH = 6

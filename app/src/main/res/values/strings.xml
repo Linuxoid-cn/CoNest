@@ -59,7 +59,11 @@
     <string name="dorm_invite_hint">把邀请码发给室友，他们在「加入宿舍」里输入即可。</string>
     <string name="dorm_copy_invite">复制邀请码</string>
     <string name="dorm_copied">已复制到剪贴板</string>
-    <string name="dorm_members_placeholder">成员列表在 P4 阶段接入。</string>
+    <string name="dorm_members_title">成员</string>
+    <string name="dorm_members_loading">正在加载成员…</string>
+    <string name="dorm_members_empty">还没有成员</string>
+    <string name="dorm_members_error">成员加载失败：%1$s</string>
+    <string name="dorm_members_realtime">室友加入后会在这里自动出现</string>
 
     <!-- 选校（P3.5） -->
     <string name="school_type_title">选择学校类型</string>

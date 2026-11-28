@@ -14,6 +14,8 @@ data class MockDormRecord(
     val inviteCode: String,
     val createdAt: String,
     val memberEmails: List<String> = emptyList(),
+    /** 邮箱 → 加入时间（ISO-8601）；旧数据缺失时回退到 [createdAt]。 */
+    val joinedAt: Map<String, String> = emptyMap(),
 )
 
 /** Mock 的宿舍库快照。`assignments`: 邮箱 → 宿舍 id（一个用户只能属于一个宿舍）。 */
@@ -53,6 +55,7 @@ class MockDormStore(context: Context) {
             inviteCode = newInviteCode(),
             createdAt = now,
             memberEmails = listOf(email),
+            joinedAt = mapOf(email to now),
         )
         db = db.copy(
             dorms = db.dorms + dorm,
@@ -64,7 +67,11 @@ class MockDormStore(context: Context) {
 
     fun join(email: String, dormId: String): MockDormRecord? {
         val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
-        val updated = target.copy(memberEmails = (target.memberEmails + email).distinct())
+        val now = OffsetDateTime.now().toString()
+        val updated = target.copy(
+            memberEmails = (target.memberEmails + email).distinct(),
+            joinedAt = target.joinedAt + (email to now),
+        )
         db = db.copy(
             dorms = db.dorms.map { if (it.id == dormId) updated else it },
             assignments = db.assignments + (email to dormId),

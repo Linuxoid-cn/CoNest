@@ -26,7 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
-import com.kernixdev.conest.core.net.dto.DormDto
+import com.kernixdev.conest.core.net.dto.DormMemberDto
+import com.kernixdev.conest.ui.common.AvatarBadge
+import com.kernixdev.conest.ui.theme.ErrorRed
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -35,18 +38,19 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlinx.coroutines.delay
 
 /**
- * 宿舍信息页（P3）：宿舍名、邀请码（可复制）、成员数。
- * 成员列表是 P4 的内容，这里只留一行说明。
+ * 宿舍信息页（P3 + P4）：宿舍名、成员数、邀请码（可复制）、成员列表。
+ *
+ * 成员列表进页即拉，之后由实时通道推送（`member.joined` / `member.updated`）静默刷新。
  */
 @Composable
 fun DormDetailScreen(
-    dorm: DormDto?,
+    state: DormUiState,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val dorm = state.dorm
     var copied by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -127,7 +131,7 @@ fun DormDetailScreen(
                     }
                 }
 
-                Text(stringResource(R.string.dorm_members_placeholder))
+                MembersCard(state = state)
 
                 TextButton(
                     text = stringResource(R.string.dorm_back_home),
@@ -137,6 +141,66 @@ fun DormDetailScreen(
             }
         },
     )
+}
+
+/** 成员列表（P4）：进页拉取 + 实时静默刷新。 */
+@Composable
+private fun MembersCard(state: DormUiState) {
+    Card {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(stringResource(R.string.dorm_members_title))
+
+            when {
+                state.membersLoading && state.members.isEmpty() -> {
+                    Text(stringResource(R.string.dorm_members_loading))
+                }
+
+                state.membersError != null && state.members.isEmpty() -> {
+                    Text(
+                        text = stringResource(R.string.dorm_members_error, state.membersError),
+                        color = ErrorRed,
+                    )
+                }
+
+                state.members.isEmpty() -> {
+                    Text(stringResource(R.string.dorm_members_empty))
+                }
+
+                else -> {
+                    state.members.forEach { member ->
+                        MemberRow(member)
+                    }
+                }
+            }
+
+            Text(stringResource(R.string.dorm_members_realtime))
+        }
+    }
+}
+
+@Composable
+private fun MemberRow(member: DormMemberDto) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarBadge(
+            nickname = member.nickname,
+            avatarUrl = member.avatarUrl,
+            size = 38.dp,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = member.nickname)
+            // ISO-8601 → 只显示日期部分，完整时间在 P6 的详情里再展开
+            Text(text = member.joinedAt.take(10))
+        }
+    }
 }
 
 private fun copyInviteCode(context: Context, inviteCode: String) {
