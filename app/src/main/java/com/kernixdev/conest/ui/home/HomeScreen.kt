@@ -23,12 +23,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.config.AppConfig
+import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.theme.AppTheme
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -42,7 +47,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun HomeScreen(
     state: HomeUiState,
+    dormState: DormUiState,
     onRetry: () -> Unit,
+    onOpenDorm: () -> Unit,
+    onRefreshDorm: () -> Unit,
 ) {
     val backdrop = rememberLayerBackdrop()
     val scheme = MiuixTheme.colorScheme
@@ -76,9 +84,10 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     DiagnosticsCard(state = state, onRetry = onRetry)
-                    PlaceholderCard(
-                        title = stringResource(R.string.home_dorm_title),
-                        body = stringResource(R.string.home_dorm_body),
+                    DormCard(
+                        state = dormState,
+                        onOpen = onOpenDorm,
+                        onRefresh = onRefreshDorm,
                     )
 
                     // 给悬浮的玻璃导航栏留出空间
@@ -128,8 +137,14 @@ private fun DiagnosticsCard(state: HomeUiState, onRetry: () -> Unit) {
     }
 }
 
+/** 宿舍卡（P3）：未加入时给入口，已加入时显示宿舍名 / 邀请码 / 成员数。 */
 @Composable
-private fun PlaceholderCard(title: String, body: String) {
+private fun DormCard(
+    state: DormUiState,
+    onOpen: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val dorm = state.dorm
     Card {
         Column(
             modifier = Modifier
@@ -137,8 +152,46 @@ private fun PlaceholderCard(title: String, body: String) {
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(title)
-            Text(body)
+            Text(stringResource(R.string.dorm_title))
+            when {
+                state.loading -> Text(stringResource(R.string.dorm_loading))
+
+                state.loadError != null -> {
+                    Text(stringResource(R.string.dorm_load_failed, state.loadError))
+                    TextButton(
+                        text = stringResource(R.string.action_retry),
+                        onClick = onRefresh,
+                    )
+                }
+
+                dorm != null -> {
+                    Text(text = dorm.name)
+                    Text(text = stringResource(R.string.dorm_invite_short, dorm.inviteCode))
+                    Text(text = stringResource(R.string.dorm_member_count, dorm.memberCount))
+                    Button(
+                        onClick = onOpen,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                    ) {
+                        Text(stringResource(R.string.dorm_action_detail))
+                    }
+                }
+
+                else -> {
+                    Text(stringResource(R.string.dorm_empty_hint))
+                    Button(
+                        onClick = onOpen,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                    ) {
+                        Text(stringResource(R.string.dorm_action_manage))
+                    }
+                }
+            }
         }
     }
 }
@@ -151,7 +204,18 @@ private fun HomeScreenPreview() {
             state = HomeUiState.Ready(
                 MeDto(id = "u_mock_001", email = "kernix@conest.local", nickname = "Kernix"),
             ),
+            dormState = DormUiState(
+                loading = false,
+                dorm = DormDto(
+                    id = "dorm_1",
+                    name = "3 号楼 512",
+                    inviteCode = "K7M2QP",
+                    memberCount = 4,
+                ),
+            ),
             onRetry = {},
+            onOpenDorm = {},
+            onRefreshDorm = {},
         )
     }
 }

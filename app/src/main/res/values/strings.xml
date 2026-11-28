@@ -36,6 +36,31 @@
     <string name="home_dorm_title">宿舍</string>
     <string name="home_dorm_body">还没有宿舍。创建宿舍 / 邀请码加入在 P3 阶段接入。</string>
 
+    <!-- 宿舍（P3） -->
+    <string name="dorm_title">宿舍</string>
+    <string name="dorm_loading">正在读取宿舍信息…</string>
+    <string name="dorm_load_failed">读取失败：%1$s</string>
+    <string name="dorm_empty_hint">还没有宿舍。创建一个，或用室友的邀请码加入。</string>
+    <string name="dorm_action_manage">创建 / 加入宿舍</string>
+    <string name="dorm_action_detail">查看宿舍</string>
+    <string name="dorm_invite_short">邀请码 %1$s</string>
+    <string name="dorm_member_count">%1$d 位成员</string>
+    <string name="dorm_setup_title">创建 / 加入宿舍</string>
+    <string name="dorm_setup_hint">一个账号只能属于一个宿舍，加入后邀请码长期有效。</string>
+    <string name="dorm_create_title">创建宿舍</string>
+    <string name="dorm_name_label">宿舍名</string>
+    <string name="dorm_create_action">创建</string>
+    <string name="dorm_submitting">处理中…</string>
+    <string name="dorm_join_title">加入宿舍</string>
+    <string name="dorm_invite_label">邀请码</string>
+    <string name="dorm_join_action">加入</string>
+    <string name="dorm_back_home">返回主页</string>
+    <string name="dorm_detail_title">宿舍信息</string>
+    <string name="dorm_invite_hint">把邀请码发给室友，他们在「加入宿舍」里输入即可。</string>
+    <string name="dorm_copy_invite">复制邀请码</string>
+    <string name="dorm_copied">已复制到剪贴板</string>
+    <string name="dorm_members_placeholder">成员列表在 P4 阶段接入。</string>
+
     <!-- 账单 -->
     <string name="bills_title">账单</string>
     <string name="bills_summary">本月支出</string>

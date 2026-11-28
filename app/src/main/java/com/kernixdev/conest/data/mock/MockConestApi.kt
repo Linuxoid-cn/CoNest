@@ -8,8 +8,11 @@ import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.dto.AuthSessionDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
+import com.kernixdev.conest.core.net.dto.CreateDormRequest
+import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.EmailCodeDto
 import com.kernixdev.conest.core.net.dto.EmailCodeRequest
+import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
@@ -34,6 +37,7 @@ import java.util.Base64
  */
 class MockConestApi(
     private val profileStore: MockProfileStore,
+    private val dormStore: MockDormStore,
     private val tokenProvider: () -> String? = { null },
 ) : ConestApi, AuthApi {
 
@@ -148,7 +152,52 @@ class MockConestApi(
         return ApiEnvelope(code = 0, message = "ok", data = null, requestId = nextRequestId())
     }
 
+    // ------------------------------------------------------------------ 宿舍
+
+    override suspend fun createDorm(body: CreateDormRequest): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val name = body.name.trim()
+        if (name.isEmpty()) return fail(1001, "请输入宿舍名")
+        if (name.length > DORM_NAME_MAX) return fail(1001, "宿舍名最多 20 个字符")
+        if (dormStore.isInDorm(user.email)) return fail(2001, "你已经在宿舍里了")
+
+        val dorm = dormStore.create(user.email, name)
+        return ok(dorm.toDto())
+    }
+
+    override suspend fun joinDorm(body: JoinDormRequest): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val code = body.inviteCode.trim().uppercase()
+        if (code.length != INVITE_LENGTH) return fail(1001, "邀请码为 6 位大写字母或数字")
+        if (dormStore.isInDorm(user.email)) return fail(2001, "你已经在宿舍里了")
+
+        val dorm = dormStore.findByCode(code) ?: return fail(2002, "邀请码无效")
+        val joined = dormStore.join(user.email, dorm.id) ?: return fail(2002, "邀请码无效")
+        return ok(joined.toDto())
+    }
+
+    override suspend fun currentDorm(): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        return ok(dorm.toDto())
+    }
+
     // ------------------------------------------------------------------ 内部实现
+
+    /** 从令牌还原当前用户；令牌过期/缺失返回 null。 */
+    private fun currentUserOrNull(): MeDto? = tokenProvider()?.let(::decodeUser)
+
+    private fun MockDormRecord.toDto(): DormDto = DormDto(
+        id = id,
+        name = name,
+        inviteCode = inviteCode,
+        memberCount = memberEmails.size,
+        createdAt = createdAt,
+        role = null,
+    )
 
     private fun issueSession(email: String, nickname: String): AuthSessionDto {
         val user = MeDto(
@@ -194,5 +243,7 @@ class MockConestApi(
         const val ERROR_EMAIL = "error@conest.local"
         const val NICKNAME_MAX = 20
         const val AVATAR_MAX_BYTES = 5L * 1024L * 1024L
+        const val DORM_NAME_MAX = 20
+        const val INVITE_LENGTH = 6
     }
 }

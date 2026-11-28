@@ -1,6 +1,9 @@
 package com.kernixdev.conest.core.net
 
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
+import com.kernixdev.conest.core.net.dto.CreateDormRequest
+import com.kernixdev.conest.core.net.dto.DormDto
+import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
@@ -35,4 +38,16 @@ interface ConestApi {
     /** `POST /files/upload-ticket` — 申请 OpenList 直传票据。 */
     @POST("files/upload-ticket")
     suspend fun requestUploadTicket(@Body body: UploadTicketRequest): ApiEnvelope<UploadTicketDto>
+
+    /** `POST /dorms` — 创建宿舍，返回 6 位邀请码。 */
+    @POST("dorms")
+    suspend fun createDorm(@Body body: CreateDormRequest): ApiEnvelope<DormDto>
+
+    /** `POST /dorms/join` — 用邀请码加入宿舍。 */
+    @POST("dorms/join")
+    suspend fun joinDorm(@Body body: JoinDormRequest): ApiEnvelope<DormDto>
+
+    /** `GET /dorms/current` — 当前宿舍；未加入时返回业务码 2003。 */
+    @GET("dorms/current")
+    suspend fun currentDorm(): ApiEnvelope<DormDto>
 }

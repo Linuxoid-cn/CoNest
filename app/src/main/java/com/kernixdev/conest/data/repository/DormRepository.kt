@@ -1,0 +1,38 @@
+package com.kernixdev.conest.data.repository
+
+import com.kernixdev.conest.core.net.ApiError
+import com.kernixdev.conest.core.net.ApiResult
+import com.kernixdev.conest.core.net.ConestApi
+import com.kernixdev.conest.core.net.apiCall
+import com.kernixdev.conest.core.net.dto.CreateDormRequest
+import com.kernixdev.conest.core.net.dto.DormDto
+import com.kernixdev.conest.core.net.dto.JoinDormRequest
+
+/**
+ * 宿舍仓库：当前宿舍、创建、邀请码加入。
+ *
+ * `GET /dorms/current` 在「还没加入宿舍」时返回业务码 2003，
+ * 这里把它翻译成 `Success(null)`，让 UI 用「空态」而不是「错误态」展示。
+ */
+class DormRepository(private val api: ConestApi) {
+
+    suspend fun current(): ApiResult<DormDto?> =
+        when (val result = apiCall { api.currentDorm() }) {
+            is ApiResult.Success -> ApiResult.Success(result.data)
+            is ApiResult.Failure -> {
+                val code = (result.error as? ApiError.Business)?.code
+                if (code == CODE_NO_DORM) ApiResult.Success(null) else result
+            }
+        }
+
+    suspend fun create(name: String): ApiResult<DormDto> =
+        apiCall { api.createDorm(CreateDormRequest(name = name.trim())) }
+
+    suspend fun join(inviteCode: String): ApiResult<DormDto> =
+        apiCall { api.joinDorm(JoinDormRequest(inviteCode = inviteCode.trim().uppercase())) }
+
+    private companion object {
+        /** `docs/api.md` §1.1：2003 = 当前没有宿舍。 */
+        const val CODE_NO_DORM = 2003
+    }
+}
