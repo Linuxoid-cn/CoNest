@@ -1,0 +1,503 @@
+# CoNest 接口契约（v1）
+
+> 状态：P0 冻结草案。P1 起按分期往 `ConestApi` 里加接口，**改契约必须同时改本文件**。
+> 后端：自建 API + PostgreSQL；文件走 OpenList 直传。
+> 前端实现：`app/src/main/java/com/kernixdev/conest/core/net/`（Retrofit + OkHttp + kotlinx.serialization）。
+
+---
+
+## 0. 总览
+
+| 项 | 约定 |
+| --- | --- |
+| 传输 | HTTPS，JSON UTF-8 |
+| 前缀 | `/api/v1` |
+| 基地址 | 占位 `https://api.example.com/api/v1/`（`gradle.properties` 的 `conest.apiBaseUrl`） |
+| 认证 | `Authorization: Bearer <accessToken>` + `refreshToken` |
+| 实时 | WebSocket `wss://<host>/api/v1/realtime` |
+| 金额 | **整数「分」** `amountMinor: long` + `currency`（`CNY` / `USD` / `HKD`），前端显示两位小数 |
+| 时间 | ISO-8601 带时区，例 `2026-11-28T13:05:00+08:00`；查询可带 `tz=Asia/Shanghai`（默认设备时区） |
+| 分页 | `cursor` + `limit`（默认 20，最大 100），响应带 `nextCursor`（无更多为 `null`） |
+| 幂等 | 创建类请求带 `Idempotency-Key: <uuid>`，服务端 24h 内同 key 返回首次结果 |
+| 版本控制 | 账单编辑用 `expectedVersion` 乐观锁；账单历史为服务端哈希链（见 `docs/expense-versions.md`） |
+
+---
+
+## 1. 统一响应包
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {},
+  "requestId": "req_01HXYZ..."
+}
+```
+
+- `code == 0` 成功，`data` 为该接口的业务数据。
+- `code != 0` 业务失败，`message` 是**可直接展示的中文**。
+- `requestId` 用于排障，客户端日志必须打印。
+- HTTP 状态码仍语义化（400 / 401 / 403 / 404 / 409 / 429 / 5xx）；
+  **业务失败优先看 `code`**，只有网关级失败才没有响应包。
+
+### 1.1 错误码
+
+| code | HTTP | 含义 | 前端处理 |
+| --- | --- | --- | --- |
+| 0 | 200/201 | 成功 | — |
+| 1001 | 400 | 参数不合法 | 行内提示 `message` |
+| 1002 | 409 | 邮箱已注册 | 提示去登录 |
+| 1003 | 400 | 邮箱验证码错误或已过期 | 清空验证码输入框 |
+| 1004 | 401 | 邮箱或密码错误 | 提示 `message` |
+| 1005 | 401 | accessToken 失效 | 触发一次 refresh，失败则回登录页 |
+| 1006 | 429 | 验证码发送过于频繁 | 按 `data.cooldownSeconds` 起倒计时 |
+| 2001 | 409 | 用户已在其他宿舍 | 提示 `message`（一个用户只能属于一个宿舍） |
+| 2002 | 404 | 邀请码无效 | 提示 `message` |
+| 2003 | 404 | 当前没有宿舍 | 跳创建/加入宿舍页 |
+| 3001 | 404 | 账单不存在 | 返回列表并提示 |
+| 3002 | 409 | 账单已被他人修改（版本冲突） | 拉取最新 detail + history，提示「已被 X 修改」 |
+| 3003 | 400 | 金额不合法 | 金额输入框报错 |
+| 3004 | 400 | 付款人不是本宿舍成员 | 付款人选择器报错 |
+| 4001 | 400 | 上传票据失效 | 重新申请票据 |
+| 5000 | 500 | 服务端内部错误 | 通用错误 + 重试 |
+
+---
+
+## 2. 认证
+
+### 2.1 发送邮箱验证码
+
+```http
+POST /auth/email/code
+Content-Type: application/json
+
+{ "email": "a@b.com", "purpose": "register" }
+```
+
+`purpose`: `register` | `login` | `reset`。
+
+```json
+{ "code": 0, "message": "ok", "data": { "cooldownSeconds": 60 } }
+```
+
+- 同一邮箱 60s 内只能发一次，24h 内最多 10 次。
+- **Mock 阶段固定验证码 `123456`**（`AppConfig.MOCK_EMAIL_CODE`），不校验发送频率。
+
+### 2.2 注册
+
+```http
+POST /auth/register
+Content-Type: application/json
+
+{
+  "email": "a@b.com",
+  "password": "********",
+  "code": "123456",
+  "nickname": "Kernix"
+}
+```
+
+`data`：
+
+```json
+{
+  "accessToken": "eyJ...",
+  "refreshToken": "rft_...",
+  "expiresIn": 3600,
+  "user": {
+    "id": "u_01H...",
+    "email": "a@b.com",
+    "nickname": "Kernix",
+    "avatarUrl": null
+  }
+}
+```
+
+- 密码规则（待后端最终确认，前端先按此校验）：8–64 字符，至少含 1 个字母 + 1 个数字。
+- `nickname` 1–20 字符，缺省用邮箱前缀。
+
+### 2.3 登录
+
+```http
+POST /auth/login
+
+{ "email": "a@b.com", "password": "********", "code": "123456" }
+```
+
+- `code` 可选：若服务端策略要求邮箱验证码二次校验，首次请求返回
+
+  ```json
+  { "code": 1010, "message": "请输入邮箱验证码", "data": { "needEmailCode": true } }
+  ```
+
+  客户端带上 `code` 重试即可。
+- 成功返回结构同注册。
+
+### 2.4 刷新 / 登出
+
+```http
+POST /auth/refresh   { "refreshToken": "rft_..." }
+POST /auth/logout
+```
+
+- `refresh` 返回新的 `accessToken` / `refreshToken`（refresh 轮换，旧的立即失效）。
+- `logout` 需要 Bearer；服务端吊销该设备的 refreshToken。
+
+---
+
+## 3. 个人资料
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/me` | 当前用户资料（P0 已实现） |
+| PATCH | `/me` | 改 `nickname` / `avatarUrl` |
+| GET | `/avatars/presets` | 内置头像列表（预留，接口先占位） |
+| POST | `/files/upload-ticket` | 申请 OpenList 直传票据 |
+
+`GET /me` 响应：
+
+```json
+{
+  "id": "u_01H...",
+  "email": "a@b.com",
+  "nickname": "Kernix",
+  "avatarUrl": "https://cdn.example.com/avatar/u_01H.png"
+}
+```
+
+`PATCH /me` 请求体只带需要改的字段：
+
+```json
+{ "nickname": "Kernix" }
+```
+
+`GET /avatars/presets`：
+
+```json
+{ "items": [ { "id": "preset_01", "url": "https://cdn.example.com/preset/01.png" } ] }
+```
+
+`POST /files/upload-ticket`：
+
+```json
+{ "purpose": "avatar", "contentType": "image/jpeg", "sizeBytes": 284313 }
+```
+
+```json
+{
+  "uploadUrl": "https://openlist.example.com/api/fs/put",
+  "method": "PUT",
+  "headers": { "Authorization": "..." },
+  "fileUrl": "https://cdn.example.com/avatar/u_01H.jpg",
+  "expiresAt": "2026-11-28T13:10:00+08:00"
+}
+```
+
+客户端拿票直传 OpenList，成功后把 `fileUrl` 回填到 `PATCH /me`。
+
+---
+
+## 4. 宿舍
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/dorms` | 创建宿舍，返回 6 位邀请码 |
+| POST | `/dorms/join` | 用邀请码加入 |
+| GET | `/dorms/current` | 当前宿舍信息 |
+| GET | `/dorms/current/members` | 成员列表 |
+
+创建：
+
+```http
+POST /dorms
+Idempotency-Key: 5b1f... 
+
+{ "name": "3 号楼 512" }
+```
+
+```json
+{
+  "id": "dorm_01H...",
+  "name": "3 号楼 512",
+  "inviteCode": "K7M2QP",
+  "memberCount": 1,
+  "createdAt": "2026-11-28T12:00:00+08:00",
+  "role": null
+}
+```
+
+- 邀请码：**6 位大写字母 + 数字，永久有效**。
+- 一个用户只能属于一个宿舍；已有宿舍时创建/加入返回 `2001`。
+- 暂不做角色/权限（`role` 字段预留，恒为 `null`）。
+- 成员数不设上限。
+
+加入：
+
+```http
+POST /dorms/join
+
+{ "inviteCode": "K7M2QP" }
+```
+
+`GET /dorms/current/members`：
+
+```json
+{
+  "items": [
+    {
+      "id": "u_01H...",
+      "nickname": "Kernix",
+      "avatarUrl": null,
+      "joinedAt": "2026-11-28T12:00:00+08:00"
+    }
+  ]
+}
+```
+
+排序：`joinedAt` 升序（先来的在前），UI 顺序必须稳定。
+
+---
+
+## 5. 学期配置（本期新增）
+
+「本学期」不由服务端写死：前端给两个学期模板，**起止日期由用户自选**，按宿舍保存。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/dorms/current/term` | 读取当前学期区间 |
+| PUT | `/dorms/current/term` | 保存学期区间 |
+
+```json
+{
+  "name": "第一学期",
+  "startDate": "2026-09-01",
+  "endDate": "2027-01-31",
+  "updatedAt": "2026-11-28T12:00:00+08:00",
+  "updatedBy": "u_01H..."
+}
+```
+
+校验：`startDate < endDate`，跨度 ≤ 400 天，日期为 `YYYY-MM-DD`（本地日历日）。
+
+前端默认模板（用户可改）：
+
+| 学期 | 默认区间 |
+| --- | --- |
+| 第一学期 | 09-01 ~ 次年 01-31 |
+| 第二学期 | 02-20 ~ 同年 07-10 |
+
+统计接口 `period=term` 时，服务端按该区间（含首尾）过滤。
+
+---
+
+## 6. 账单
+
+### 6.1 列表
+
+```http
+GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai
+```
+
+```json
+{
+  "items": [
+    {
+      "id": "exp_01H...",
+      "amountMinor": 3200,
+      "currency": "CNY",
+      "note": "外卖",
+      "payerId": "u_01H...",
+      "payerName": "Kernix",
+      "occurredAt": "2026-11-28T12:30:00+08:00",
+      "createdAt": "2026-11-28T12:31:00+08:00",
+      "updatedAt": "2026-11-28T12:31:00+08:00",
+      "version": 2,
+      "headHash": "sha256:9f2c..."
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+- 固定按 `occurredAt` **倒序**（同时间按 `createdAt` 倒序、再按 `id` 兜底，保证稳定）。
+- `version` / `headHash` 是该账单当前版本链的头，详情页用它做校验与并发控制。
+
+### 6.2 新增
+
+```http
+POST /expenses
+Idempotency-Key: 3c9a...
+
+{
+  "amountMinor": 3200,
+  "currency": "CNY",
+  "note": "外卖",
+  "payerId": "u_01H...",
+  "occurredAt": "2026-11-28T12:30:00+08:00"
+}
+```
+
+- `amountMinor > 0`；`currency ∈ {CNY, USD, HKD}`；`note` ≤ 200 字符（可为空）。
+- `payerId` 必须是本宿舍成员，否则 `3004`。
+- `occurredAt` 缺省为服务端当前时间。
+- 成功后服务端写入 `version = 1` 的创世 commit（见 `docs/expense-versions.md`）。
+
+### 6.3 详情
+
+```http
+GET /expenses/{id}
+```
+
+返回 6.1 的单项结构 + `historyCount`。
+
+### 6.4 编辑（每次编辑 = 一个 commit）
+
+```http
+PATCH /expenses/{id}
+Content-Type: application/json
+
+{
+  "expectedVersion": 2,
+  "amountMinor": 3500,
+  "note": "外卖（加饮料）"
+}
+```
+
+- **只传要改的字段**，未出现的字段保持不变；`null` 表示显式清空（目前只有 `note` 允许清空）。
+- `expectedVersion` 为客户端看到的当前版本号；不匹配返回 `3002`，响应带最新版本：
+
+  ```json
+  { "code": 3002, "message": "账单已被修改，请刷新后重试", "data": { "latestVersion": 3, "latestHeadHash": "sha256:..." } }
+  ```
+
+- **客户端不得提交 `version` / `hash` / `prevHash` / `authorId` / `createdAt`**，这些字段一律由服务端生成；
+  请求体里出现这些字段直接 `1001`。这是「只有服务器能写版本数据」的硬约束。
+- 编辑成功后返回最新的账单结构（同 6.1 单项）。
+
+### 6.5 版本历史（只读）
+
+```http
+GET /expenses/{id}/history?limit=50&cursor=<opaque>
+```
+
+```json
+{
+  "items": [
+    {
+      "version": 3,
+      "hash": "sha256:b71e...",
+      "prevHash": "sha256:9f2c...",
+      "authorId": "u_01H...",
+      "authorName": "Kernix",
+      "createdAt": "2026-11-28T15:02:00+08:00",
+      "change": { "op": "edit", "fields": ["amountMinor", "note"] },
+      "snapshot": {
+        "amountMinor": 3500,
+        "currency": "CNY",
+        "note": "外卖（加饮料）",
+        "payerId": "u_01H...",
+        "occurredAt": "2026-11-28T12:30:00+08:00"
+      }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+- 默认按 `version` **倒序**（最新在前）；校验链时需要升序，客户端自行反转或传 `order=asc`。
+- 历史不可编辑、不可删除。
+
+### 6.6 链校验
+
+```http
+GET /expenses/{id}/verify
+```
+
+```json
+{ "valid": true, "checkedVersions": 3, "brokenAtVersion": null }
+```
+
+服务端按 6.5 的规则重算整条链。注意：**服务器管理员仍可以直接改库并重算整链**，
+这个接口证明的是「库里现在的数据自洽」，不是「管理员没动过」——
+要提升强度见 `docs/expense-versions.md` §6（外部锚定）。
+
+### 6.7 统计
+
+```http
+GET /expenses/summary?period=day|week|month|year|term&tz=Asia/Shanghai
+```
+
+```json
+{
+  "period": "month",
+  "start": "2026-11-01",
+  "end": "2026-11-30",
+  "totals": [
+    { "currency": "CNY", "totalMinor": 128600, "count": 14 },
+    { "currency": "USD", "totalMinor": 2500, "count": 2 }
+  ]
+}
+```
+
+- **不做跨币种汇率换算**（未经确认，不擅自加）。UI 分币种展示；如果只关心一种币种，取对应项。
+- `term` 使用 §5 的学期区间；没有配置时回落到「本月」并在 `data.fallback: true` 里标记。
+- `week` 以周一为起点（ISO-8601）。
+
+---
+
+## 7. 实时通道（WebSocket）
+
+```http
+GET /realtime  （升级为 WebSocket）
+Authorization: Bearer <accessToken>
+```
+
+```
+wss://api.example.com/api/v1/realtime?since=<lastSeq>
+```
+
+### 7.1 帧格式
+
+```json
+{ "type": "expense.created", "seq": 1024, "ts": "2026-11-28T12:31:00+08:00", "data": { } }
+```
+
+- `seq` 单调递增，按宿舍维度计数；客户端记录 `lastSeq`，重连时带 `since` 续传。
+- 心跳：客户端每 30s 发 `{"type":"ping"}`，服务端回 `{"type":"pong","ts":"..."}`；60s 无 pong 视为断线。
+- 重连退避：1s → 2s → 4s → 8s → 16s → 30s（封顶），恢复后先拉一次全量再续传。
+
+### 7.2 事件
+
+| type | 触发 | data |
+| --- | --- | --- |
+| `member.joined` | 新成员加入宿舍 | `{ "member": { id, nickname, avatarUrl, joinedAt } }` |
+| `member.updated` | 成员改昵称/头像 | `{ "member": { id, nickname, avatarUrl } }` |
+| `dorm.updated` | 宿舍名/学期配置变化 | `{ "dorm": { id, name }, "term": { ... } }` |
+| `expense.created` | 新账单 | `{ "expense": { ...同 6.1 单项 } }` |
+| `expense.edited` | 账单被编辑 | `{ "expense": { ...同 6.1 单项 } }` |
+
+- 事件只做「通知 + 最小载荷」，客户端收到后按需拉详情，避免推送体过大。
+- 断线补偿（P4 视情况实现）：`GET /realtime/events?sinceSeq=1024&limit=100` 返回遗漏事件。
+
+---
+
+## 8. Mock 约定（P0–P6 联调期）
+
+| 项 | 值 |
+| --- | --- |
+| 开关 | `gradle.properties` → `conest.mockApi=true`（默认） |
+| 邮箱验证码 | 固定 `123456` |
+| 接口基地址 | 占位 `https://api.example.com/api/v1/` |
+| 延迟 | 每个 Mock 方法 250–400ms，保证加载态真实可见 |
+| 数据 | 内存态，杀进程重置；不落盘 |
+| 实时推送 | P4 用定时器模拟 `member.*` 事件 |
+
+切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
+
+---
+
+## 9. 变更记录
+
+| 日期 | 变更 |
+| --- | --- |
+| 2026-11-28 | P0 冻结：响应包、错误码、认证、资料、宿舍、学期配置、账单（含编辑 + 版本链 + 校验）、WebSocket 事件、Mock 约定 |
