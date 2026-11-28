@@ -5,10 +5,11 @@ import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.MeDto
-import com.kernixdev.conest.core.net.dto.UpdateDormRequest
+import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
+import com.kernixdev.conest.data.model.School
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
@@ -28,7 +29,7 @@ interface ConestApi {
     @GET("me")
     suspend fun getMe(): ApiEnvelope<MeDto>
 
-    /** `PATCH /me` — 修改昵称 / 头像，返回更新后的完整资料。 */
+    /** `PATCH /me` — 修改昵称 / 头像 / 学校，返回更新后的完整资料。 */
     @PATCH("me")
     suspend fun updateMe(@Body body: UpdateMeRequest): ApiEnvelope<MeDto>
 
@@ -52,7 +53,15 @@ interface ConestApi {
     @GET("dorms/current")
     suspend fun currentDorm(): ApiEnvelope<DormDto>
 
-    /** `PATCH /dorms/current` — 改宿舍名 / 学校，返回更新后的宿舍。 */
-    @PATCH("dorms/current")
-    suspend fun updateDorm(@Body body: UpdateDormRequest): ApiEnvelope<DormDto>
+    /** `GET /schools/catalog` — 学校名单版本信息（客户端据此决定是否下载新名单）。 */
+    @GET("schools/catalog")
+    suspend fun schoolCatalog(): ApiEnvelope<SchoolCatalogDto>
+
+    /** `GET /schools/middle` — 全量中学名单（结构同 assets/schools_middle.json）。 */
+    @GET("schools/middle")
+    suspend fun middleSchools(): ApiEnvelope<List<School>>
+
+    /** `GET /schools/university` — 全量高校名单（结构同 assets/universities.json）。 */
+    @GET("schools/university")
+    suspend fun universitySchools(): ApiEnvelope<List<School>>
 }

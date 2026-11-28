@@ -7,6 +7,7 @@ import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.NetworkModule
 import com.kernixdev.conest.core.net.TokenStore
 import com.kernixdev.conest.data.local.AvatarStore
+import com.kernixdev.conest.data.local.SchoolAssetSource
 import com.kernixdev.conest.data.mock.MockConestApi
 import com.kernixdev.conest.data.mock.MockDormStore
 import com.kernixdev.conest.data.mock.MockProfileStore
@@ -40,10 +41,13 @@ object AppGraph {
 
     private val mockDormStore: MockDormStore by lazy { MockDormStore(appContext) }
 
+    private val schoolAssetSource: SchoolAssetSource by lazy { SchoolAssetSource(appContext) }
+
     private val mockApi: MockConestApi by lazy {
         MockConestApi(
             profileStore = mockProfileStore,
             dormStore = mockDormStore,
+            schoolSource = schoolAssetSource,
             tokenProvider = { tokenStore.current?.accessToken },
         )
     }
@@ -64,6 +68,6 @@ object AppGraph {
 
     val dormRepository: DormRepository by lazy { DormRepository(conestApi) }
 
-    /** 离线学校名单（assets），只读、进程内缓存。 */
-    val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext) }
+    /** 离线学校名单（assets）+ 服务端下发缓存，进程内缓存。 */
+    val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext, conestApi) }
 }

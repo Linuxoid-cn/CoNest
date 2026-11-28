@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.data.model.School
@@ -61,8 +62,11 @@ fun SchoolListScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var schools by remember { mutableStateOf<List<School>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    val meta by AppGraph.schoolRepository.meta.collectAsStateWithLifecycle()
 
     LaunchedEffect(type) {
+        // 先尝试与服务端比对版本（离线/失败则静默，继续用本地名单）
+        AppGraph.schoolRepository.syncIfNeeded()
         AppGraph.schoolRepository.load(type)
             .onSuccess { schools = it }
             .onFailure { loadError = it.message ?: "名单加载失败" }
@@ -100,6 +104,18 @@ fun SchoolListScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 )
+
+                val count = if (type == SchoolType.Middle) meta.middleCount else meta.universityCount
+                if (count > 0) {
+                    Text(
+                        text = if (meta.fromServer) {
+                            stringResource(R.string.school_source_server, meta.version, count)
+                        } else {
+                            stringResource(R.string.school_source_builtin, count)
+                        },
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                    )
+                }
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {

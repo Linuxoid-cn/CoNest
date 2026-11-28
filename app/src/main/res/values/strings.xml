@@ -60,9 +60,6 @@
     <string name="dorm_copy_invite">复制邀请码</string>
     <string name="dorm_copied">已复制到剪贴板</string>
     <string name="dorm_members_placeholder">成员列表在 P4 阶段接入。</string>
-    <string name="dorm_school_label">学校</string>
-    <string name="dorm_school_empty">未选择</string>
-    <string name="dorm_school_pick">选择</string>
 
     <!-- 选校（P3.5） -->
     <string name="school_type_title">选择学校类型</string>
@@ -76,6 +73,8 @@
     <string name="school_loading">正在加载名单…</string>
     <string name="school_empty">没有匹配的学校</string>
     <string name="school_load_failed">名单加载失败：%1$s</string>
+    <string name="school_source_builtin">内置名单 · %1$d 所</string>
+    <string name="school_source_server">在线名单 v%1$d · %2$d 所</string>
     <string name="school_back">返回</string>
 
     <!-- 账单 -->
@@ -89,6 +88,9 @@
     <string name="profile_title">我的</string>
     <string name="profile_nickname_label">昵称</string>
     <string name="profile_email_label">邮箱</string>
+    <string name="profile_school_label">学校</string>
+    <string name="profile_school_empty">未选择</string>
+    <string name="profile_school_pick">选择</string>
     <string name="profile_edit_action">修改</string>
     <string name="profile_change_avatar">更换头像</string>
     <string name="profile_avatar_hint">点击头像从相册选图</string>

@@ -30,6 +30,7 @@ import com.kernixdev.conest.ui.home.HomeScreen
 import com.kernixdev.conest.ui.home.HomeViewModel
 import com.kernixdev.conest.ui.navigation.MainTab
 import com.kernixdev.conest.ui.profile.ProfileScreen
+import com.kernixdev.conest.ui.profile.ProfileViewModel
 import com.kernixdev.conest.ui.school.SchoolListScreen
 import com.kernixdev.conest.ui.school.SchoolTypeScreen
 import com.kernixdev.conest.ui.theme.AppTheme
@@ -42,7 +43,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 主界面内部的页面栈（P3 宿舍 + P3.5 选校）。 */
+/** 主界面内部的页面栈（宿舍 + 选校）。 */
 private enum class MainPage {
     Tabs,
     DormSetup,
@@ -56,6 +57,7 @@ private enum class MainPage {
  *
  * 内容层用 [layerBackdrop] 记录背景作为采样源，导航栏自身不参与采样，避免自采样。
  * 宿舍与选校页面覆盖在 Tab 之上（不显示导航栏），返回键逐级退回。
+ * 学校挂在个人资料上：选校从「我的」进入，选完写回 `PATCH /me`。
  */
 @Composable
 fun MainScreen(
@@ -63,6 +65,7 @@ fun MainScreen(
     onLogout: () -> Unit,
     homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
     dormViewModel: DormViewModel = viewModel(factory = DormViewModel.Factory),
+    profileViewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var page by rememberSaveable { mutableStateOf(MainPage.Tabs) }
@@ -86,7 +89,7 @@ fun MainScreen(
     BackHandler(enabled = page != MainPage.Tabs) {
         page = when (page) {
             MainPage.SchoolList -> MainPage.SchoolType
-            MainPage.SchoolType -> MainPage.DormDetail
+            MainPage.SchoolType -> MainPage.Tabs
             else -> MainPage.Tabs
         }
     }
@@ -112,6 +115,8 @@ fun MainScreen(
                 MainTab.Profile -> ProfileScreen(
                     user = user,
                     onLogout = onLogout,
+                    onPickSchool = { page = MainPage.SchoolType },
+                    viewModel = profileViewModel,
                 )
             }
         }
@@ -132,7 +137,6 @@ fun MainScreen(
 
         MainPage.DormDetail -> DormDetailScreen(
             dorm = dormState.dorm,
-            onPickSchool = { page = MainPage.SchoolType },
             onBack = { page = MainPage.Tabs },
         )
 
@@ -141,7 +145,7 @@ fun MainScreen(
                 schoolTypeName = type.name
                 page = MainPage.SchoolList
             },
-            onBack = { page = MainPage.DormDetail },
+            onBack = { page = MainPage.Tabs },
         )
 
         MainPage.SchoolList -> {
@@ -152,9 +156,9 @@ fun MainScreen(
             } else {
                 SchoolListScreen(
                     type = type,
-                    selectedName = dormState.dorm?.school,
+                    selectedName = user.school,
                     onPick = { school ->
-                        dormViewModel.setSchool(school.name) { page = MainPage.DormDetail }
+                        profileViewModel.setSchool(school.name) { page = MainPage.Tabs }
                     },
                     onBack = { page = MainPage.SchoolType },
                 )

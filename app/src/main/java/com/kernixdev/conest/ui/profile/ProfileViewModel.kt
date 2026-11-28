@@ -24,6 +24,7 @@ data class ProfileUiState(
     val nicknameDraft: String = "",
     val savingNickname: Boolean = false,
     val uploadingAvatar: Boolean = false,
+    val savingSchool: Boolean = false,
     val error: String? = null,
     val message: String? = null,
 )
@@ -126,12 +127,32 @@ class ProfileViewModel(
     /** 本地 `file://` 头像 → 可解码的绝对路径；网络地址返回 null（P2 不加载网络图）。 */
     fun localPathOf(avatarUrl: String?): String? = avatarStore.localPathOf(avatarUrl)
 
+    /** 选校页选完学校后保存到 `PATCH /me`。 */
+    fun setSchool(school: String, onSaved: () -> Unit) {
+        if (_ui.value.savingSchool) return
+        viewModelScope.launch {
+            _ui.update { it.copy(savingSchool = true, error = null, message = null) }
+            when (val result = meRepository.updateProfile(school = school.trim())) {
+                is ApiResult.Success -> {
+                    authRepository.updateUser(result.data)
+                    _ui.update { it.copy(savingSchool = false, message = SCHOOL_UPDATED) }
+                    onSaved()
+                }
+
+                is ApiResult.Failure -> _ui.update {
+                    it.copy(savingSchool = false, error = result.error.message)
+                }
+            }
+        }
+    }
+
     fun consumeMessage() = _ui.update { it.copy(message = null, error = null) }
 
     companion object {
         private const val NICKNAME_MAX = 20
         private const val NICKNAME_UPDATED = "昵称已更新"
         private const val AVATAR_UPDATED = "头像已更新"
+        private const val SCHOOL_UPDATED = "学校已更新"
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

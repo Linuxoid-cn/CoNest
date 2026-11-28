@@ -17,11 +17,14 @@ import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
-import com.kernixdev.conest.core.net.dto.UpdateDormRequest
+import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
 import com.kernixdev.conest.core.validation.AuthValidation
+import com.kernixdev.conest.data.local.SchoolAssetSource
+import com.kernixdev.conest.data.model.School
+import com.kernixdev.conest.data.model.SchoolType
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import java.util.Base64
@@ -39,6 +42,7 @@ import java.util.Base64
 class MockConestApi(
     private val profileStore: MockProfileStore,
     private val dormStore: MockDormStore,
+    private val schoolSource: SchoolAssetSource,
     private val tokenProvider: () -> String? = { null },
 ) : ConestApi, AuthApi {
 
@@ -66,6 +70,7 @@ class MockConestApi(
         val updated = current.copy(
             nickname = nickname,
             avatarUrl = body.avatarUrl ?: current.avatarUrl,
+            school = body.school ?: current.school,
         )
         profileStore.put(updated)
         return ok(updated)
@@ -186,15 +191,40 @@ class MockConestApi(
         return ok(dorm.toDto())
     }
 
-    override suspend fun updateDorm(body: UpdateDormRequest): ApiEnvelope<DormDto> {
+    // -------------------------------------------------------------- 学校名单
+
+    override suspend fun schoolCatalog(): ApiEnvelope<SchoolCatalogDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        val middle = schoolSource.read(SchoolType.Middle).getOrElse {
+            return fail(5000, "名单读取失败")
+        }
+        val university = schoolSource.read(SchoolType.University).getOrElse {
+            return fail(5000, "名单读取失败")
+        }
+        return ok(
+            SchoolCatalogDto(
+                version = MOCK_CATALOG_VERSION,
+                middleCount = middle.size,
+                universityCount = university.size,
+                updatedAt = null,
+            ),
+        )
+    }
+
+    override suspend fun middleSchools(): ApiEnvelope<List<School>> {
         delay(NETWORK_DELAY_MS)
-        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
-        if (dormStore.currentDormOf(user.email) == null) return fail(2003, "还没有加入宿舍")
-        val name = body.name?.trim()
-        if (name != null && name.length > DORM_NAME_MAX) return fail(1001, "宿舍名最多 20 个字符")
-        val updated = dormStore.update(user.email, name = name, school = body.school)
-            ?: return fail(2003, "还没有加入宿舍")
-        return ok(updated.toDto())
+        val list = schoolSource.read(SchoolType.Middle).getOrElse {
+            return fail(5000, "名单读取失败")
+        }
+        return ok(list)
+    }
+
+    override suspend fun universitySchools(): ApiEnvelope<List<School>> {
+        delay(NETWORK_DELAY_MS)
+        val list = schoolSource.read(SchoolType.University).getOrElse {
+            return fail(5000, "名单读取失败")
+        }
+        return ok(list)
     }
 
     // ------------------------------------------------------------------ 内部实现
@@ -208,7 +238,6 @@ class MockConestApi(
         inviteCode = inviteCode,
         memberCount = memberEmails.size,
         createdAt = createdAt,
-        school = school,
         role = null,
     )
 
@@ -258,5 +287,8 @@ class MockConestApi(
         const val AVATAR_MAX_BYTES = 5L * 1024L * 1024L
         const val DORM_NAME_MAX = 20
         const val INVITE_LENGTH = 6
+
+        /** Mock 的服务端名单版本：比内置（1）新，用来验证「下载 → 落盘 → 读缓存」整条链路。 */
+        const val MOCK_CATALOG_VERSION = 2
     }
 }

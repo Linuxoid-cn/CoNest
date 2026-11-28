@@ -15,8 +15,8 @@ data class JoinDormRequest(
 )
 
 /**
- * 宿舍信息。`inviteCode` 永久有效；`role` 恒为 null（暂不做角色/权限）；
- * `school` 来自离线选校名单，可为空。
+ * 宿舍信息。`inviteCode` 永久有效；`role` 恒为 null（暂不做角色/权限）。
+ * 学校挂在**个人资料**上（见 [MeDto.school]），不在宿舍。
  */
 @Serializable
 data class DormDto(
@@ -25,13 +25,5 @@ data class DormDto(
     val inviteCode: String = "",
     val memberCount: Int = 0,
     val createdAt: String = "",
-    val school: String? = null,
     val role: String? = null,
-)
-
-/** `PATCH /dorms/current` 请求：只带要改的字段，`null` 表示不改。 */
-@Serializable
-data class UpdateDormRequest(
-    val name: String? = null,
-    val school: String? = null,
 )

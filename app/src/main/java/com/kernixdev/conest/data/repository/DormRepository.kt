@@ -7,7 +7,6 @@ import com.kernixdev.conest.core.net.apiCall
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
-import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 
 /**
  * 宿舍仓库：当前宿舍、创建、邀请码加入。
@@ -31,10 +30,6 @@ class DormRepository(private val api: ConestApi) {
 
     suspend fun join(inviteCode: String): ApiResult<DormDto> =
         apiCall { api.joinDorm(JoinDormRequest(inviteCode = inviteCode.trim().uppercase())) }
-
-    /** 改学校（选校页选完后调用）；`null` 表示不改。 */
-    suspend fun updateSchool(school: String?): ApiResult<DormDto> =
-        apiCall { api.updateDorm(UpdateDormRequest(school = school)) }
 
     private companion object {
         /** `docs/api.md` §1.1：2003 = 当前没有宿舍。 */

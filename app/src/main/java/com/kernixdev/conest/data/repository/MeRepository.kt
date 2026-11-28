@@ -21,8 +21,9 @@ class MeRepository(private val api: ConestApi) {
     suspend fun updateProfile(
         nickname: String? = null,
         avatarUrl: String? = null,
+        school: String? = null,
     ): ApiResult<MeDto> = apiCall {
-        api.updateMe(UpdateMeRequest(nickname = nickname, avatarUrl = avatarUrl))
+        api.updateMe(UpdateMeRequest(nickname = nickname, avatarUrl = avatarUrl, school = school))
     }
 
     suspend fun avatarPresets(): ApiResult<List<AvatarPresetDto>> =

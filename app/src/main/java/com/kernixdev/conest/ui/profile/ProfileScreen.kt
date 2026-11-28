@@ -65,6 +65,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun ProfileScreen(
     user: MeDto,
     onLogout: () -> Unit,
+    onPickSchool: () -> Unit,
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -170,6 +171,24 @@ fun ProfileScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.profile_email_label))
                             Text(text = user.email)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.profile_school_label))
+                                Text(
+                                    text = user.school
+                                        ?: stringResource(R.string.profile_school_empty),
+                                )
+                            }
+                            TextButton(
+                                text = stringResource(R.string.profile_school_pick),
+                                onClick = onPickSchool,
+                                enabled = !ui.savingSchool,
+                            )
                         }
                     }
                 }

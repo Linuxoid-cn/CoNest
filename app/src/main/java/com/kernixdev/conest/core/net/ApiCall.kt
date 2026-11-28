@@ -33,7 +33,6 @@ suspend fun apiCallUnit(block: suspend () -> ApiEnvelope<*>): ApiResult<Unit> =
     runCatchingApi {
         val envelope = block()
         if (!envelope.isSuccess) throw BusinessFailure(envelope)
-        Unit
     }
 
 /** 内部异常：把业务错误码包装成异常，交给 [runCatchingApi] 统一收敛。 */

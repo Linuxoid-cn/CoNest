@@ -14,7 +14,6 @@ data class MockDormRecord(
     val inviteCode: String,
     val createdAt: String,
     val memberEmails: List<String> = emptyList(),
-    val school: String? = null,
 )
 
 /** Mock 的宿舍库快照。`assignments`: 邮箱 → 宿舍 id（一个用户只能属于一个宿舍）。 */
@@ -83,18 +82,6 @@ class MockDormStore(context: Context) {
             }
             if (code !in existing) return code
         }
-    }
-
-    /** 改宿舍名 / 学校（`null` 表示不改），返回更新后的记录。 */
-    fun update(email: String, name: String? = null, school: String? = null): MockDormRecord? {
-        val current = currentDormOf(email) ?: return null
-        val updated = current.copy(
-            name = name?.trim()?.takeIf { it.isNotEmpty() } ?: current.name,
-            school = school ?: current.school,
-        )
-        db = db.copy(dorms = db.dorms.map { if (it.id == current.id) updated else it })
-        persist()
-        return updated
     }
 
     private fun load(): MockDormDb = runCatching {

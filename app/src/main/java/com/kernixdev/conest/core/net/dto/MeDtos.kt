@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 data class UpdateMeRequest(
     val nickname: String? = null,
     val avatarUrl: String? = null,
+    val school: String? = null,
 )
 
 /** 内置头像（后端下发）。 */

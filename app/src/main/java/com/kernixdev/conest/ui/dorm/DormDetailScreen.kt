@@ -44,7 +44,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun DormDetailScreen(
     dorm: DormDto?,
-    onPickSchool: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -89,23 +88,6 @@ fun DormDetailScreen(
                         Text(
                             text = stringResource(R.string.dorm_member_count, dorm.memberCount),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(stringResource(R.string.dorm_school_label))
-                                Text(
-                                    text = dorm.school
-                                        ?: stringResource(R.string.dorm_school_empty),
-                                )
-                            }
-                            TextButton(
-                                text = stringResource(R.string.dorm_school_pick),
-                                onClick = onPickSchool,
-                            )
-                        }
                     }
                 }
 
