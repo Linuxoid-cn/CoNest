@@ -1,0 +1,114 @@
+package com.kernixdev.conest.data.repository
+
+import com.kernixdev.conest.core.net.ApiError
+import com.kernixdev.conest.core.net.ApiResult
+import com.kernixdev.conest.core.net.ConestApi
+import com.kernixdev.conest.core.net.apiCall
+import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
+import com.kernixdev.conest.core.net.dto.ExpenseDto
+import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
+import com.kernixdev.conest.core.net.dto.ExpenseListDto
+import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
+import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
+import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
+import com.kernixdev.conest.data.model.SummaryPeriod
+import java.time.ZoneId
+import java.util.UUID
+
+/**
+ * 账单仓库：列表 / 详情 / 新增 / 编辑 / 历史 / 链校验 / 统计。
+ *
+ * 约定：
+ * - `tz` 默认取设备时区，服务端据此切分日期；列表展示由客户端按设备时区渲染。
+ * - `GET /expenses` 在「还没加入宿舍」时返回业务码 2003，这里翻译成空页，
+ *   让 UI 用「先去建宿舍」的引导而不是错误态。
+ * - 新增带 `Idempotency-Key`：同一个 key 重试不会写两条账。
+ * - 编辑只传**变化的字段** + `expectedVersion`；版本冲突返回 `3002`，由调用方刷新后重试。
+ */
+class ExpenseRepository(private val api: ConestApi) {
+
+    suspend fun list(
+        limit: Int = DEFAULT_LIMIT,
+        cursor: String? = null,
+        tz: String = ZoneId.systemDefault().id,
+    ): ApiResult<ExpenseListDto> =
+        when (val result = apiCall { api.expenses(limit = limit, cursor = cursor, tz = tz) }) {
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                val code = (result.error as? ApiError.Business)?.code
+                if (code == CODE_NO_DORM) ApiResult.Success(ExpenseListDto()) else result
+            }
+        }
+
+    suspend fun detail(id: String): ApiResult<ExpenseDto> = apiCall { api.expenseDetail(id) }
+
+    suspend fun create(
+        amountMinor: Long,
+        currency: String,
+        note: String,
+        payerId: String,
+        occurredAt: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): ApiResult<ExpenseDto> = apiCall {
+        api.createExpense(
+            idempotencyKey = idempotencyKey,
+            body = CreateExpenseRequest(
+                amountMinor = amountMinor,
+                currency = currency,
+                note = note,
+                payerId = payerId,
+                occurredAt = occurredAt,
+            ),
+        )
+    }
+
+    /** 只传要改的字段：`null` = 不改；清空说明传空串（见 `docs/api.md` §6.4）。 */
+    suspend fun update(
+        id: String,
+        expectedVersion: Int,
+        amountMinor: Long? = null,
+        currency: String? = null,
+        note: String? = null,
+        payerId: String? = null,
+        occurredAt: String? = null,
+    ): ApiResult<ExpenseDto> = apiCall {
+        api.updateExpense(
+            id = id,
+            body = UpdateExpenseRequest(
+                expectedVersion = expectedVersion,
+                amountMinor = amountMinor,
+                currency = currency,
+                note = note,
+                payerId = payerId,
+                occurredAt = occurredAt,
+            ),
+        )
+    }
+
+    /** 版本历史；`order = "asc"` 时升序（本地链校验要用升序）。 */
+    suspend fun history(
+        id: String,
+        limit: Int = HISTORY_LIMIT,
+        cursor: String? = null,
+        order: String? = null,
+    ): ApiResult<ExpenseHistoryDto> =
+        apiCall { api.expenseHistory(id = id, limit = limit, cursor = cursor, order = order) }
+
+    suspend fun verify(id: String): ApiResult<ExpenseVerifyDto> = apiCall { api.verifyExpense(id) }
+
+    suspend fun summary(
+        period: SummaryPeriod,
+        tz: String = ZoneId.systemDefault().id,
+    ): ApiResult<ExpenseSummaryDto> =
+        apiCall { api.expenseSummary(period = period.apiValue, tz = tz) }
+
+    private companion object {
+        const val CODE_NO_DORM = 2003
+
+        /** 首屏 20 条：够看，翻页也不至于太多。 */
+        const val DEFAULT_LIMIT = 20
+
+        /** 历史一次拉 100 版：够做本地链校验，也不至于把响应撑大。 */
+        const val HISTORY_LIMIT = 100
+    }
+}

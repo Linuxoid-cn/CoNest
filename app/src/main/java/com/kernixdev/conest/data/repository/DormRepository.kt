@@ -8,9 +8,11 @@ import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
+import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.UpdateTermRequest
 
 /**
- * 宿舍仓库：当前宿舍、创建、邀请码加入。
+ * 宿舍仓库：当前宿舍、创建、邀请码加入、成员列表、学期配置。
  *
  * `GET /dorms/current` 在「还没加入宿舍」时返回业务码 2003，
  * 这里把它翻译成 `Success(null)`，让 UI 用「空态」而不是「错误态」展示。
@@ -37,6 +39,20 @@ class DormRepository(private val api: ConestApi) {
         when (val result = apiCall { api.dormMembers() }) {
             is ApiResult.Success -> ApiResult.Success(result.data.items)
             is ApiResult.Failure -> result
+        }
+
+    /** 学期区间；未配置时字段为空串（`TermDto.configured == false`）。 */
+    suspend fun term(): ApiResult<TermDto> = apiCall { api.currentTerm() }
+
+    suspend fun updateTerm(name: String, startDate: String, endDate: String): ApiResult<TermDto> =
+        apiCall {
+            api.updateTerm(
+                UpdateTermRequest(
+                    name = name.trim(),
+                    startDate = startDate.trim(),
+                    endDate = endDate.trim(),
+                ),
+            )
         }
 
     private companion object {

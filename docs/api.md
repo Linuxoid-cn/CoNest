@@ -295,6 +295,10 @@ POST /dorms/join
 
 校验：`startDate < endDate`，跨度 ≤ 400 天，日期为 `YYYY-MM-DD`（本地日历日）。
 
+- `GET` 在**从未配置**时返回 `code = 0`、`data` 为全空串的 `TermDto`（`startDate`/`endDate` 都为 `""`），
+  客户端据此显示「还没设置」；不要返回 `data: null`，否则会被当成接口异常。
+- `PUT` 成功返回保存后的完整结构；`updatedAt` / `updatedBy` 由服务端生成。
+
 前端默认模板（用户可改）：
 
 | 学期 | 默认区间 |
@@ -380,6 +384,8 @@ Content-Type: application/json
 ```
 
 - **只传要改的字段**，未出现的字段保持不变；`null` 表示显式清空（目前只有 `note` 允许清空）。
+- 客户端约定（P6 起）：`kotlinx.serialization` 无法在同一 DTO 里区分「字段缺省」与「显式 null」，
+  所以**清空 `note` 提交空字符串 `""`**（服务端 trim 后等价于空说明）；字段不出现 = 不修改。
 - `expectedVersion` 为客户端看到的当前版本号；不匹配返回 `3002`，响应带最新版本：
 
   ```json
@@ -564,6 +570,32 @@ Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回
 | 连接生命周期 | `MainScreen` 的 `DisposableEffect` 控制：进主界面连接、登出/销毁断开 |
 | 客户端反应 | `member.joined` → 同时刷新宿舍（成员数）与成员列表；`member.updated` → 只刷成员列表；`dorm.updated` → 刷宿舍 |
 
+### 8.6 账单相关的 Mock 行为（P5）
+
+| 场景 | 行为 |
+| --- | --- |
+| 存储 | `filesDir/mock_expenses.json`（`expenses[]`，含 `dormId` / `payerEmail`），重启后账单仍在 |
+| `GET /expenses` | 只返回**当前宿舍**的账，按 `occurredAt` 倒序 → `createdAt` 倒序 → `id` 倒序（时间按 Instant 比较，不同偏移也能排对） |
+| 分页 | `limit` 收在 1–100（客户端首屏传 20）；`cursor` 为 `idx:<offset>`（真实后端是不透明串），没有更多时 `nextCursor = null` |
+| `tz` | 列表出参是带偏移量的 ISO-8601（Mock 用设备时区生成），不按 `tz` 换算；`tz` 只影响统计（P6）的日期切分 |
+| `POST /expenses` | 校验：金额 ≤ 0 → `3003`、币种/说明非法 → `1001`、付款人不在本宿舍 → `3004`、`occurredAt` 解析失败 → `1001` |
+| 幂等 | `Idempotency-Key` → 账单 id 的内存映射（进程内有效；真实后端保留 24h），同 key 重放返回首次结果 |
+| 版本链 | 成功写入 `version = 1` 的创世 commit，`headHash` 按 `docs/expense-versions.md` §3 计算（canonical JSON + SHA-256），与文档测试向量逐字节一致 |
+| 没有宿舍 | 返回 `2003`，客户端翻译成「先去建宿舍」的引导（不是错误态） |
+
+### 8.7 账单编辑 / 历史 / 校验 / 统计 / 学期的 Mock 行为（P6）
+
+| 场景 | 行为 |
+| --- | --- |
+| 存储 | 每条账单在 `mock_expenses.json` 里带 `commits[]`（version / hash / prevHash / op / fields / snapshot）；P5 的旧数据加载时按当前快照补一条 v1 创世 commit 并重算链头 |
+| `GET /expenses/{id}` | 当前宿舍的账单才可见，否则 `3001`；`historyCount = commits.size` |
+| `PATCH /expenses/{id}` | `expectedVersion != version` → `3002`；只比较实际变化的字段生成 `change.fields`；无变化不写 commit；否则追加一版并更新链头 |
+| `GET /expenses/{id}/history` | 默认 version 倒序，`order=asc` 升序；`limit` 1–100，`cursor` 同列表用 `idx:<offset>` |
+| `GET /expenses/{id}/verify` | 按 `docs/expense-versions.md` §3 重算整链，返回 `valid / checkedVersions / brokenAtVersion` |
+| `GET /expenses/summary` | `day` / `week`（周一为起点）/ `month` / `year` / `term`；`tz` 决定按哪个时区切日；`term` 未配置 → 回落本月并 `fallback: true`；按币种分组，不换算汇率 |
+| `GET /dorms/current/term` | 未配置返回空串字段（见 §5）；`PUT` 校验 `startDate < endDate`、跨度 ≤ 400 天 |
+| 客户端本地校验 | 详情页用 `order=asc` 拉全量历史（单页 100），按同一套 canonical 规则重算；不一致只在界面提示「第 X 版校验失败」，不阻断查看 |
+
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 
 ---
@@ -573,3 +605,5 @@ Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-28 | P0 冻结：响应包、错误码、认证、资料、宿舍、学期配置、账单（含编辑 + 版本链 + 校验）、WebSocket 事件、Mock 约定 |
+| 2026-11-28 | P5 落地：`GET /expenses`（limit/cursor/tz）、`POST /expenses`（`Idempotency-Key`）已实现；Mock 行为补 §8.6 |
+| 2026-11-28 | P6 落地：`GET /expenses/{id}`、`PATCH /expenses/{id}`（`expectedVersion`）、`history` / `verify`、`GET /expenses/summary`、`GET/PUT /dorms/current/term` 已实现；补 §5 空配置约定、§6.4 清空说明约定、§8.7 Mock 行为 |

@@ -60,12 +60,15 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `core/AppGraph.kt` | 手工依赖装配；按 `AppConfig.useMockApi` 选 Mock/真实；提供 realtime |
 | `core/config/AppConfig.kt` | BuildConfig 注入：`useMockApi` / `apiBaseUrl` / Mock 验证码 |
 | `core/validation/AuthValidation.kt` | 邮箱/密码/验证码/昵称规则（UI 与 Mock 共用） |
+| `core/validation/ExpenseValidation.kt` | 账单规则：金额「元↔分」解析/格式化、币种、说明长度（UI 与 Mock 共用） |
+| `core/validation/ExpenseChain.kt` | 账单版本链：canonical JSON、commit hash、整链校验（服务端/客户端共用） |
+| `core/validation/TermValidation.kt` | 学期区间校验 + 两个学期模板（UI 与 Mock 共用） |
 | `core/net/ApiEnvelope.kt` | 统一响应包 `{code,message,data,requestId}` |
 | `core/net/ApiError.kt` | `Business / Http / Network / Unexpected`，均带中文文案 |
 | `core/net/ApiResult.kt` | `Success / Failure` + `map()` / `dataOrNull()` |
 | `core/net/ApiCall.kt` | `apiCall {}` / `apiCallUnit {}`：异常与业务码收敛 |
 | `core/net/AppJson.kt` | 全局 Json 配置（忽略未知字段） |
-| `core/net/ConestApi.kt` | 业务接口：me / updateMe / presets / upload-ticket / dorms(+members) / schools |
+| `core/net/ConestApi.kt` | 业务接口：me / updateMe / presets / upload-ticket / dorms(+members/term) / expenses(list/detail/update/history/verify/summary) / schools |
 | `core/net/AuthApi.kt` | 认证接口：email-code / register / login / refresh / logout |
 | `core/net/TokenStore.kt` | DataStore 持久化 + 内存 StateFlow |
 | `core/net/AuthInterceptor.kt` | 附加 `Authorization: Bearer` |
@@ -76,6 +79,8 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `core/net/dto/MeDtos.kt` | PATCH /me 请求、头像预设、上传票据 DTO |
 | `core/net/dto/AuthDtos.kt` | 验证码/注册/登录/刷新/会话 DTO |
 | `core/net/dto/DormDtos.kt` | 创建/加入宿舍请求、宿舍 DTO |
+| `core/net/dto/ExpenseDtos.kt` | 账单 DTO：列表/详情、新增、编辑、历史 commit、校验、统计 |
+| `core/net/dto/TermDtos.kt` | 学期区间 DTO + `PUT` 请求 |
 | `core/net/dto/MemberDtos.kt` | 成员与成员列表 DTO |
 | `core/net/dto/SchoolDtos.kt` | 名单版本 DTO |
 
@@ -85,15 +90,19 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | --- | --- |
 | `data/mock/MockConestApi.kt` | 同时实现 `ConestApi` + `AuthApi` 的假数据源（含限制与错误码模拟） |
 | `data/mock/MockProfileStore.kt` | Mock 用户表 → `filesDir/mock_profiles.json` |
-| `data/mock/MockDormStore.kt` | Mock 宿舍表 + 邮箱→宿舍 + `joinedAt` → `mock_dorms.json` |
+| `data/mock/MockDormStore.kt` | Mock 宿舍表 + 邮箱→宿舍 + `joinedAt` + 学期区间 → `mock_dorms.json` |
+| `data/mock/MockExpenseStore.kt` | Mock 账单表 + commit 链（排序/迁移/追加）→ `mock_expenses.json` |
+| `data/mock/MockUserIds.kt` | 邮箱 → `u_mock_<hash>` 单一映射（会话/成员/账单共用） |
 | `data/realtime/RealtimeClient.kt` | 实时通道接口 + `RealtimeEvent` + 事件类型常量 |
 | `data/realtime/MockRealtimeClient.kt` | 每 15s 真的加一个室友并发 `member.joined`（上限 4） |
 | `data/realtime/OkHttpRealtimeClient.kt` | 真实 WebSocket：Bearer、ping 30s、退避重连、`?since=` 续传 |
 | `data/local/AvatarStore.kt` | 相册图复制到 `filesDir/avatars`，本地 URI ↔ 路径 |
 | `data/local/SchoolAssetSource.kt` | 内置名单读取（assets）+ 下载缓存 `filesDir/schools` |
 | `data/model/School.kt` | `School` 条目 + `SchoolType`（含 assets 文件名） |
+| `data/model/SummaryPeriod.kt` | 统计周期枚举（`day/week/month/year/term` ↔ API 值） |
 | `data/repository/MeRepository.kt` | 资料读改（含 school）/ 头像预设 / 上传票据 |
-| `data/repository/DormRepository.kt` | 当前宿舍 / 创建 / 加入 / 成员列表（2003 → 空态） |
+| `data/repository/DormRepository.kt` | 当前宿舍 / 创建 / 加入 / 成员列表 / 学期（2003 → 空态） |
+| `data/repository/ExpenseRepository.kt` | 账单列表（分页）/ 详情 / 新增（幂等）/ 编辑 / 历史 / 校验 / 统计 |
 | `data/repository/SchoolRepository.kt` | 三级读取 + `syncIfNeeded()` 版本比对下载 |
 | `data/repository/AuthRepository.kt` | 注册/登录/验证码/登出/启动恢复/会话同步 |
 | `data/session/SessionState.kt` | `Loading / LoggedOut / LoggedIn(user)` |
@@ -103,7 +112,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | 文件 | 职责 |
 | --- | --- |
 | `ui/AppRoot.kt` | 会话 → 页面路由（Splash / 认证 / 主界面） |
-| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈 + 实时连接与事件分发 |
+| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈（宿舍/选校/账单详情/账单编辑）+ 实时连接与事件分发 + 按 `user.id` 重载 |
 | `ui/navigation/MainTab.kt` | 主页 / 账单 / 我的（含图标） |
 | `ui/session/SessionViewModel.kt` | 全局会话 + 登出 |
 | `ui/auth/AuthScreen.kt` | 登录/注册一页双态、倒计时、密码可见 |
@@ -113,16 +122,22 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/home/HomeUiState.kt` | `Loading / Ready / Failed` |
 | `ui/home/HomeViewModel.kt` | 拉 `GET /me` |
 | `ui/dorm/DormSetupScreen.kt` | 创建 / 邀请码加入（同屏两卡） |
-| `ui/dorm/DormDetailScreen.kt` | 宿舍名、成员数、邀请码复制、成员列表 |
-| `ui/dorm/DormUiState.kt` | 宿舍 + 成员列表状态 |
-| `ui/dorm/DormViewModel.kt` | 拉宿舍 / 创建 / 加入 / 成员加载与静默刷新 |
+| `ui/dorm/DormDetailScreen.kt` | 宿舍名、成员数、邀请码复制、成员列表、学期区间设置 |
+| `ui/dorm/DormUiState.kt` | 宿舍 + 成员列表 + 学期状态 |
+| `ui/dorm/DormViewModel.kt` | 拉宿舍 / 创建 / 加入 / 成员加载与静默刷新 / 学期读写 |
 | `ui/school/SchoolTypeScreen.kt` | 选中学 / 大学 |
 | `ui/school/SchoolListScreen.kt` | 名单：搜索 + 分组 + 索引条 + 来源提示 + 触发同步 |
 | `ui/common/AlphabetIndexBar.kt` | 字母索引条（按下即跳转） |
 | `ui/common/AvatarBadge.kt` | 圆形头像（本地图 / 首字母），资料页与成员列表共用 |
 | `ui/profile/ProfileScreen.kt` | 头像、昵称弹窗、学校入口、退出登录 |
 | `ui/profile/ProfileViewModel.kt` | 昵称/头像/学校保存与会话同步 |
-| `ui/bills/BillsScreen.kt` | 账单占位（P5 重写） |
+| `ui/bills/BillsScreen.kt` | 统计卡（周期切换）+ 账单列表（倒序 / 分页 / 空态 / 无宿舍引导 / 错误态 / 点击进详情） |
+| `ui/bills/BillsUiState.kt` | 列表 + 统计 + 新增/编辑页状态 + `ExpenseDraft` |
+| `ui/bills/BillsViewModel.kt` | 列表分页、统计周期、静默刷新、`bindUser()`、新增提交、编辑（只传变化字段） |
+| `ui/bills/BillFormat.kt` | `occurredAt` → 设备时区的短格式 |
+| `ui/bills/ExpenseEditorScreen.kt` | 新增 / 编辑账单页：金额 / 币种 / 说明 / 付款人 |
+| `ui/bills/ExpenseDetailScreen.kt` | 账单详情：金额卡 + 只读版本历史 + 链校验结论 + 编辑入口 |
+| `ui/bills/ExpenseDetailViewModel.kt` | 拉详情/历史 + 本地 `ExpenseChain` 校验 + 实时静默重拉 |
 | `ui/theme/Theme.kt` | Miuix 主题（跟随系统深浅色） |
 | `ui/theme/Type.kt` | MiSans 字体族 |
 | `ui/theme/GlassSupport.kt` | 玻璃着色器运行时探测 + 降级（**勿删**） |

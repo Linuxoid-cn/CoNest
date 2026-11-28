@@ -18,9 +18,9 @@ CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 →
 | P3.5 | 选校：离线中学/高校名单、分组、索引条、搜索 | ✅ 完成 |
 | P3.6 | 学校归个人资料；名单版本比对 + 在线下发落盘 | ✅ 完成 |
 | P4 | 成员列表 + 实时通道（Mock 定时器 / 真实 WebSocket） | ✅ 完成 |
-| **P5** | **记账：新增账单页 + 账单列表（倒序、时区）** | ⬜ 下一步 |
-| P6 | 统计（日/周/月/年/学期）+ 账单详情 + 编辑历史 | ⬜ 未开始 |
-| P7 | 打磨：空态/错误态/弱网、API 37 回归、性能 | ⬜ 未开始 |
+| P5 | 记账：新增账单页（金额/币种/说明/付款人）+ 倒序列表 + 分页 + 幂等 | ✅ 完成 |
+| P6 | 统计（日/周/月/年/学期）+ 账单详情 + 编辑历史与链校验 + 学期配置 | ✅ 完成 |
+| **P7** | **打磨：空态/错误态/弱网、API 37 回归、性能** | ⬜ 下一步 |
 
 ## 关键事实
 
@@ -30,7 +30,7 @@ CoNest 是面向大学宿舍的账本 App（Android 原生）：邮箱登录 →
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 数据/头像/名单缓存） |
+| 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 数据/头像/名单缓存/账单） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug`（JAVA_HOME 用 Android Studio 自带 JBR） |
 | 验证设备 | `emulator-5554`（Pixel 10 Pro AVD / API 37） |

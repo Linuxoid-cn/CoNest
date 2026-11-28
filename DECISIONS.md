@@ -42,9 +42,16 @@
 | D17 | 索引条用 `awaitEachGesture` 按下即选中，字母用 `weight(1f)` 均分触摸区 | `detectVerticalDragGestures` 单击不回调、位置映射会错位 |
 | D18 | 相册图先复制到 `filesDir/avatars` 再回填 `avatarUrl` | Photo Picker 的 `content://` 只有临时权限，重启会失效 |
 | D19 | Mock 阶段头像存本地 `file://`，网络头像暂不加载 | 需要图片库（Coil 等）才能显示 https 头像，留到 P7 或后端上线前再引入 |
-| D20 | `HomeViewModel`/`DormViewModel` 在 `user.id` 变化时重新拉取 | 它们是 Activity 作用域，换账号不会自动重建（P3 踩过） |
+| D20 | 换账号后的数据重载由 `LaunchedEffect(user.id)` **无条件**触发（P5 修正） | ViewModel 是 Activity 作用域；退出登录会让 `MainScreen` 离开组合、`remember` 清空，原先「id 变了才刷」的守卫在重新登录那一帧失效（P5 实测首页/宿舍/账单仍显示旧账号）。账单另用 `bindUser(userId)` 换账号先清空再拉 |
 | D21 | `member.joined` 同时刷新宿舍与成员列表 | 只刷列表会导致「N 位成员」不更新（P4 踩过） |
 | D22 | 玻璃着色器做运行时探测并降级 | `const float2 kVogel[25]` 在部分驱动 SkSL 编译失败会直接崩进程 |
+| D26 | 账单金额在界面是「元」字符串，提交前才转整数「分」；规则放 `ExpenseValidation` 由 UI 与 Mock 共用 | 避免浮点误差，也避免前后端校验漂移；输入框限制「9 位整数 + 2 位小数」，多位小数直接截断不四舍五入 |
+| D27 | 账单列表分页用手动「加载更多」，不做触底自动加载 | P5 先把行为做可预期（用户点了才加载、可解释）；自动化留到 P7 |
+| D28 | Mock 新增账单写入与规范一致的创世 commit `headHash`（canonical JSON + SHA-256） | P6 的编辑链与本地校验要复用同一套 canonical 规则；Mock 先对齐 `tools/expense_chain_ref.py` 的测试向量，避免「Mock 能跑、P6 校验全断」 |
+| D29 | 版本链的 canonical/hash/校验统一放 `core/validation/ExpenseChain`，Mock 写入、`/verify`、客户端本地校验共用 | 三处各写一遍必然漂移；P6 用文档 §3.2 三条向量 + 篡改用例验证过同一函数 |
+| D30 | 本地链校验只作提示、不阻断查看；历史按单页 100 版拉取 | 校验失败可能是服务端被改，也可能是客户端实现 bug，按 `docs/expense-versions.md` §5.2 只提示；超过 100 版的部分暂不校验（记在 TODO） |
+| D31 | 清空账单说明用空字符串表达（不是 `null`） | `kotlinx.serialization` 无法在同一 DTO 区分「缺省」与「显式 null」；空串 trim 后等价于空说明，已在 `docs/api.md` §6.4 注明 |
+| D32 | 学期未配置时 `GET /dorms/current/term` 返回空串字段而不是 `data: null` | 客户端 `apiCall` 把 `data: null` 当异常；空串让「没配过」是一个正常状态，界面直接引导设置 |
 
 ## 工具链
 

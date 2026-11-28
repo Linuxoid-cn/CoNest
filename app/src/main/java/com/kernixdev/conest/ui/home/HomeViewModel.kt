@@ -17,15 +17,15 @@ import kotlinx.coroutines.launch
  * 主页 ViewModel：发起一次 `GET /me`，把结果转成 [HomeUiState]。
  *
  * 这里就是 P0 的验收点：Mock 模式下拿假数据，切真实后端时这一层一行都不用改。
+ *
+ * 刷新时机由 [com.kernixdev.conest.ui.MainScreen] 统一驱动（`LaunchedEffect(user.id)`）：
+ * ViewModel 是 Activity 作用域的，退出登录再登录会复用同一个实例，
+ * 所以不能在 `init` 里只拉一次，否则换账号后会显示上一个账号的数据。
  */
 class HomeViewModel(private val repository: MeRepository) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
-
-    init {
-        refresh()
-    }
 
     fun refresh() {
         viewModelScope.launch {

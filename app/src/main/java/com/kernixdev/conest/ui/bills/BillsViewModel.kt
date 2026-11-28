@@ -1,0 +1,315 @@
+package com.kernixdev.conest.ui.bills
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.kernixdev.conest.core.AppGraph
+import com.kernixdev.conest.core.net.ApiResult
+import com.kernixdev.conest.core.net.dto.ExpenseDto
+import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.data.model.SummaryPeriod
+import com.kernixdev.conest.data.repository.DormRepository
+import com.kernixdev.conest.data.repository.ExpenseRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.OffsetDateTime
+import java.util.UUID
+
+/**
+ * 账单 ViewModel（P5 / P6）：列表 + 分页 + 统计 + 新增 + 编辑。
+ *
+ * - 列表：进主界面拉一次首屏，实时通道推 `expense.created/edited` 时静默再拉；
+ * - 统计：按 `SummaryPeriod` 拉 `GET /expenses/summary`，列表或账目变化后跟着刷新；
+ * - 新增：付款人从 `GET /dorms/current/members` 取，金额提交时才转整数「分」；
+ * - 编辑：只把**变化过的字段** + `expectedVersion` 交给 `PATCH`，版本冲突由服务端返回 `3002`；
+ * - 成功后回调让调用方决定页面跳转（ViewModel 不碰导航）。
+ */
+class BillsViewModel(
+    private val repository: ExpenseRepository,
+    private val dormRepository: DormRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(BillsUiState())
+    val state: StateFlow<BillsUiState> = _state.asStateFlow()
+
+    private val _editor = MutableStateFlow(ExpenseEditorUiState())
+    val editor: StateFlow<ExpenseEditorUiState> = _editor.asStateFlow()
+
+    /**
+     * 幂等键：一次「填写 → 提交」期间保持不变。
+     * 弱网下重试同一个 key，服务端只会落一条账；成功后换新 key。
+     */
+    private var draftKey: String = UUID.randomUUID().toString()
+
+    /** 当前绑定（正在为其加载数据）的用户 id，用于识别换账号。 */
+    private var boundUserId: String? = null
+
+    /**
+     * 绑定当前登录用户并加载列表 + 统计。
+     *
+     * ViewModel 是 Activity 作用域的：退出登录再登录会复用同一个实例，
+     * 所以必须按 `user.id` 判断——换了账号先清空上一个账号的账（否则会串数据），
+     * 同一账号重复调用则直接返回（避免重复请求）。
+     */
+    fun bindUser(userId: String) {
+        if (boundUserId == userId) return
+        boundUserId = userId
+        _state.value = BillsUiState()
+        _editor.value = ExpenseEditorUiState()
+        draftKey = UUID.randomUUID().toString()
+        refresh()
+    }
+
+    // ------------------------------------------------------------------ 列表
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null) }
+            when (val result = repository.list()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        loading = false,
+                        items = result.data.items,
+                        nextCursor = result.data.nextCursor,
+                        error = null,
+                    )
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(loading = false, error = result.error.message)
+                }
+            }
+        }
+        loadSummary()
+    }
+
+    /** 实时推送触发的静默刷新：不闪加载态；失败保持现状，不打断浏览。 */
+    fun refreshQuietly() {
+        viewModelScope.launch {
+            when (val result = repository.list()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(items = result.data.items, nextCursor = result.data.nextCursor, error = null)
+                }
+
+                is ApiResult.Failure -> Unit
+            }
+        }
+        loadSummary()
+    }
+
+    fun loadMore() {
+        val cursor = _state.value.nextCursor ?: return
+        val current = _state.value
+        if (current.loading || current.loadingMore) return
+        viewModelScope.launch {
+            _state.update { it.copy(loadingMore = true) }
+            when (val result = repository.list(cursor = cursor)) {
+                is ApiResult.Success -> _state.update { latest ->
+                    // 翻页期间可能有实时新增，按 id 去重，避免同一账出现两次
+                    val seen = latest.items.mapTo(mutableSetOf()) { it.id }
+                    latest.copy(
+                        loadingMore = false,
+                        items = latest.items + result.data.items.filter { seen.add(it.id) },
+                        nextCursor = result.data.nextCursor,
+                        error = null,
+                    )
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(loadingMore = false, error = result.error.message)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 统计
+
+    fun selectPeriod(period: SummaryPeriod) {
+        if (_state.value.summary.period == period) return
+        _state.update { it.copy(summary = it.summary.copy(period = period)) }
+        loadSummary()
+    }
+
+    private fun loadSummary() {
+        val period = _state.value.summary.period
+        viewModelScope.launch {
+            _state.update { it.copy(summary = it.summary.copy(loading = true, error = null)) }
+            when (val result = repository.summary(period)) {
+                is ApiResult.Success -> _state.update { latest ->
+                    // 期间用户可能又切了周期：只接受当前周期对应的结果
+                    if (latest.summary.period != period) {
+                        latest
+                    } else {
+                        latest.copy(
+                            summary = latest.summary.copy(
+                                loading = false,
+                                summary = result.data,
+                                error = null,
+                            ),
+                        )
+                    }
+                }
+
+                is ApiResult.Failure -> _state.update { latest ->
+                    if (latest.summary.period != period) {
+                        latest
+                    } else {
+                        latest.copy(
+                            summary = latest.summary.copy(loading = false, error = result.error.message),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 新增 / 编辑
+
+    /** 进新增/编辑页时拉付款人候选（本宿舍成员）。 */
+    fun loadEditor(currentUserId: String) {
+        _editor.update { it.copy(formError = null, submitting = false) }
+        viewModelScope.launch {
+            _editor.update { it.copy(payersLoading = true, payersError = null) }
+            when (val result = dormRepository.members()) {
+                is ApiResult.Success -> {
+                    val members = result.data
+                    _editor.update {
+                        it.copy(
+                            payersLoading = false,
+                            payers = members,
+                            payersError = null,
+                            defaultPayerId = members.firstOrNull { member -> member.id == currentUserId }?.id
+                                ?: members.firstOrNull()?.id,
+                        )
+                    }
+                }
+
+                is ApiResult.Failure -> _editor.update {
+                    it.copy(payersLoading = false, payersError = result.error.message)
+                }
+            }
+        }
+    }
+
+    fun submit(draft: ExpenseDraft, onCreated: () -> Unit) {
+        if (_editor.value.submitting) return
+        val checked = checkDraft(draft) ?: return
+        // occurredAt 用设备时区的时间戳：用户「刚记的账」就是此刻，服务端按 tz 切分日期
+        val occurredAt = OffsetDateTime.now().toString()
+        val key = draftKey
+        viewModelScope.launch {
+            _editor.update { it.copy(submitting = true, formError = null) }
+            when (val result = repository.create(
+                amountMinor = checked.amountMinor,
+                currency = draft.currency,
+                note = checked.note,
+                payerId = checked.payerId,
+                occurredAt = occurredAt,
+                idempotencyKey = key,
+            )) {
+                is ApiResult.Success -> {
+                    draftKey = UUID.randomUUID().toString()
+                    _editor.update { it.copy(submitting = false, formError = null) }
+                    refresh()
+                    onCreated()
+                }
+
+                is ApiResult.Failure -> _editor.update {
+                    it.copy(submitting = false, formError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /**
+     * 编辑保存：只提交变化过的字段 + `expectedVersion`。
+     *
+     * 什么都没改就直接返回（服务端也不会写新 commit）；
+     * 版本冲突时服务端返回 `3002`，这里把 message 交给表单，调用方刷新详情。
+     */
+    fun updateExpense(
+        expense: ExpenseDto,
+        draft: ExpenseDraft,
+        onUpdated: () -> Unit,
+    ) {
+        if (_editor.value.submitting) return
+        val checked = checkDraft(draft) ?: return
+
+        val patchAmount = checked.amountMinor.takeIf { it != expense.amountMinor }
+        val patchCurrency = draft.currency.takeIf { it != expense.currency }
+        val patchNote = checked.note.takeIf { it != expense.note }
+        val patchPayer = checked.payerId.takeIf { it != expense.payerId }
+
+        if (patchAmount == null && patchCurrency == null && patchNote == null && patchPayer == null) {
+            onUpdated()
+            return
+        }
+
+        viewModelScope.launch {
+            _editor.update { it.copy(submitting = true, formError = null) }
+            when (val result = repository.update(
+                id = expense.id,
+                expectedVersion = expense.version,
+                amountMinor = patchAmount,
+                currency = patchCurrency,
+                note = patchNote,
+                payerId = patchPayer,
+            )) {
+                is ApiResult.Success -> {
+                    _editor.update { it.copy(submitting = false, formError = null) }
+                    refresh()
+                    onUpdated()
+                }
+
+                is ApiResult.Failure -> _editor.update {
+                    it.copy(submitting = false, formError = result.error.message)
+                }
+            }
+        }
+    }
+
+    fun clearFormError() = _editor.update { it.copy(formError = null) }
+
+    // ------------------------------------------------------------------ 内部
+
+    /** 校验通过后的落库值（金额已转分、说明已 trim、付款人已确定）。 */
+    private data class CheckedDraft(
+        val amountMinor: Long,
+        val note: String,
+        val payerId: String,
+    )
+
+    /** 表单校验：不通过就把中文原因写进 `formError` 并返回 `null`。 */
+    private fun checkDraft(draft: ExpenseDraft): CheckedDraft? {
+        val amountMinor = ExpenseValidation.parseAmountToMinor(draft.amountText)
+        if (amountMinor == null) {
+            setFormError("请输入正确的金额，最多两位小数")
+            return null
+        }
+        ExpenseValidation.amountError(amountMinor)?.let { setFormError(it); return null }
+        ExpenseValidation.currencyError(draft.currency)?.let { setFormError(it); return null }
+
+        val note = draft.note.trim()
+        ExpenseValidation.noteError(note)?.let { setFormError(it); return null }
+
+        val payerId = draft.payerId.ifBlank { _editor.value.defaultPayerId.orEmpty() }
+        if (payerId.isEmpty() || _editor.value.payers.none { it.id == payerId }) {
+            setFormError("请选择本宿舍的付款人")
+            return null
+        }
+        return CheckedDraft(amountMinor = amountMinor, note = note, payerId = payerId)
+    }
+
+    private fun setFormError(message: String) = _editor.update { it.copy(formError = message) }
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer { BillsViewModel(AppGraph.expenseRepository, AppGraph.dormRepository) }
+        }
+    }
+}

@@ -10,12 +10,14 @@ import com.kernixdev.conest.data.local.AvatarStore
 import com.kernixdev.conest.data.local.SchoolAssetSource
 import com.kernixdev.conest.data.mock.MockConestApi
 import com.kernixdev.conest.data.mock.MockDormStore
+import com.kernixdev.conest.data.mock.MockExpenseStore
 import com.kernixdev.conest.data.mock.MockProfileStore
 import com.kernixdev.conest.data.realtime.MockRealtimeClient
 import com.kernixdev.conest.data.realtime.OkHttpRealtimeClient
 import com.kernixdev.conest.data.realtime.RealtimeClient
 import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.DormRepository
+import com.kernixdev.conest.data.repository.ExpenseRepository
 import com.kernixdev.conest.data.repository.MeRepository
 import com.kernixdev.conest.data.repository.SchoolRepository
 import kotlinx.coroutines.CoroutineScope
@@ -47,12 +49,15 @@ object AppGraph {
 
     private val mockDormStore: MockDormStore by lazy { MockDormStore(appContext) }
 
+    private val mockExpenseStore: MockExpenseStore by lazy { MockExpenseStore(appContext) }
+
     private val schoolAssetSource: SchoolAssetSource by lazy { SchoolAssetSource(appContext) }
 
     private val mockApi: MockConestApi by lazy {
         MockConestApi(
             profileStore = mockProfileStore,
             dormStore = mockDormStore,
+            expenseStore = mockExpenseStore,
             schoolSource = schoolAssetSource,
             tokenProvider = { tokenStore.current?.accessToken },
         )
@@ -73,6 +78,8 @@ object AppGraph {
     val meRepository: MeRepository by lazy { MeRepository(conestApi) }
 
     val dormRepository: DormRepository by lazy { DormRepository(conestApi) }
+
+    val expenseRepository: ExpenseRepository by lazy { ExpenseRepository(conestApi) }
 
     /** 离线学校名单（assets）+ 服务端下发缓存，进程内缓存。 */
     val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext, conestApi) }

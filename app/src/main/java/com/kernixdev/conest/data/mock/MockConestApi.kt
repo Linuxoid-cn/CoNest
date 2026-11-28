@@ -9,10 +9,20 @@ import com.kernixdev.conest.core.net.dto.AuthSessionDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
+import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
+import com.kernixdev.conest.core.net.dto.CurrencyTotalDto
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.EmailCodeDto
 import com.kernixdev.conest.core.net.dto.EmailCodeRequest
+import com.kernixdev.conest.core.net.dto.ExpenseChangeDto
+import com.kernixdev.conest.core.net.dto.ExpenseCommitDto
+import com.kernixdev.conest.core.net.dto.ExpenseDto
+import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
+import com.kernixdev.conest.core.net.dto.ExpenseListDto
+import com.kernixdev.conest.core.net.dto.ExpenseSnapshotDto
+import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
+import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
@@ -20,15 +30,30 @@ import com.kernixdev.conest.core.net.dto.MemberListDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
+import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
+import com.kernixdev.conest.core.net.dto.UpdateTermRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
 import com.kernixdev.conest.core.validation.AuthValidation
+import com.kernixdev.conest.core.validation.ExpenseChain
+import com.kernixdev.conest.core.validation.ExpenseCommitEntry
+import com.kernixdev.conest.core.validation.ExpenseCommitPayload
+import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.core.validation.TermValidation
 import com.kernixdev.conest.data.local.SchoolAssetSource
 import com.kernixdev.conest.data.model.School
 import com.kernixdev.conest.data.model.SchoolType
+import com.kernixdev.conest.data.model.SummaryPeriod
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeParseException
+import java.time.temporal.TemporalAdjusters
 import java.util.Base64
 
 /**
@@ -44,6 +69,7 @@ import java.util.Base64
 class MockConestApi(
     private val profileStore: MockProfileStore,
     private val dormStore: MockDormStore,
+    private val expenseStore: MockExpenseStore,
     private val schoolSource: SchoolAssetSource,
     private val tokenProvider: () -> String? = { null },
 ) : ConestApi, AuthApi {
@@ -51,6 +77,9 @@ class MockConestApi(
     /** email → 昵称/密码（内存态，杀进程即清空）。 */
     private val nicknames = mutableMapOf<String, String>()
     private val passwords = mutableMapOf<String, String>()
+
+    /** Idempotency-Key → 账单 id（内存态；真实后端保留 24h，Mock 只保证本次进程内不重复）。 */
+    private val expenseIdempotency = mutableMapOf<String, String>()
 
     // ---------------------------------------------------------------- ConestApi
 
@@ -201,7 +230,7 @@ class MockConestApi(
         val items = dorm.memberEmails.map { email ->
             val profile = profileStore.get(email)
             DormMemberDto(
-                id = "u_mock_${email.hashCode().toUInt().toString(16)}",
+                id = userIdOf(email),
                 nickname = profile?.nickname ?: email.substringBefore('@'),
                 avatarUrl = profile?.avatarUrl,
                 joinedAt = dorm.joinedAt[email] ?: dorm.createdAt,
@@ -210,6 +239,346 @@ class MockConestApi(
 
         return ok(MemberListDto(items = items))
     }
+
+    // ------------------------------------------------------------------ 账单
+
+    override suspend fun expenses(limit: Int, cursor: String?, tz: String): ApiEnvelope<ExpenseListDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+
+        val pageSize = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val offset = cursor?.removePrefix(CURSOR_PREFIX)?.toIntOrNull() ?: 0
+        val all = expenseStore.listOf(dorm.id)
+        val page = all.drop(offset).take(pageSize)
+        val consumed = offset + page.size
+        // tz 只影响服务端按日期切分（统计用）；列表出参是带偏移量的 ISO-8601，客户端按设备时区显示
+        return ok(
+            ExpenseListDto(
+                items = page.map { it.toDto() },
+                nextCursor = if (consumed < all.size) "$CURSOR_PREFIX$consumed" else null,
+            ),
+        )
+    }
+
+    override suspend fun createExpense(
+        idempotencyKey: String,
+        body: CreateExpenseRequest,
+    ): ApiEnvelope<ExpenseDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+
+        // 幂等：同一个 key 重放（弱网重试/连点）返回首次结果，不写第二条
+        expenseIdempotency[idempotencyKey]?.let { expenseId ->
+            expenseStore.findById(expenseId)?.let { return ok(it.toDto(it.commits.size)) }
+        }
+
+        ExpenseValidation.amountError(body.amountMinor)?.let { return fail(3003, it) }
+        ExpenseValidation.currencyError(body.currency)?.let { return fail(1001, it) }
+        val note = body.note.trim()
+        ExpenseValidation.noteError(note)?.let { return fail(1001, it) }
+
+        val payerEmail = dorm.memberEmails.firstOrNull { userIdOf(it) == body.payerId }
+            ?: return fail(3004, "付款人不是本宿舍成员")
+
+        val occurredAt = if (body.occurredAt.isBlank()) {
+            OffsetDateTime.now().toString()
+        } else {
+            try {
+                OffsetDateTime.parse(body.occurredAt).toString()
+            } catch (_: DateTimeParseException) {
+                return fail(1001, "记账时间格式不正确")
+            }
+        }
+
+        val now = OffsetDateTime.now().toString()
+        val expenseId = expenseStore.nextId()
+        val payload = ExpenseCommitPayload(
+            expenseId = expenseId,
+            version = 1,
+            authorId = userIdOf(user.email),
+            createdAt = now,
+            op = "create",
+            fields = ExpenseChain.CREATE_FIELDS,
+            prevHash = ExpenseChain.GENESIS_PREV_HASH,
+            amountMinor = body.amountMinor,
+            currency = body.currency,
+            note = note,
+            occurredAt = occurredAt,
+            payerId = userIdOf(payerEmail),
+        )
+        val headHash = ExpenseChain.hash(payload)
+        val genesis = MockCommitRecord(
+            version = 1,
+            hash = headHash,
+            prevHash = payload.prevHash,
+            authorEmail = user.email,
+            createdAt = now,
+            op = "create",
+            fields = ExpenseChain.CREATE_FIELDS,
+            amountMinor = body.amountMinor,
+            currency = body.currency,
+            note = note,
+            occurredAt = occurredAt,
+            payerId = payload.payerId,
+        )
+        val record = MockExpenseRecord(
+            id = expenseId,
+            dormId = dorm.id,
+            amountMinor = body.amountMinor,
+            currency = body.currency,
+            note = note,
+            payerEmail = payerEmail,
+            occurredAt = occurredAt,
+            createdAt = now,
+            updatedAt = now,
+            version = 1,
+            headHash = headHash,
+            authorEmail = user.email,
+            commits = listOf(genesis),
+        )
+        expenseStore.add(record)
+        expenseIdempotency[idempotencyKey] = expenseId
+        return ok(record.toDto(record.commits.size))
+    }
+
+    override suspend fun expenseDetail(id: String): ApiEnvelope<ExpenseDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
+        return ok(record.toDto(record.commits.size))
+    }
+
+    override suspend fun updateExpense(
+        id: String,
+        body: UpdateExpenseRequest,
+    ): ApiEnvelope<ExpenseDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
+
+        // 乐观锁：客户端看到的版本不是当前版本 → 3002，让它拉最新再改
+        if (body.expectedVersion != record.version) {
+            return fail(3002, "账单已被修改，请刷新后重试")
+        }
+
+        val newAmount = body.amountMinor ?: record.amountMinor
+        ExpenseValidation.amountError(newAmount)?.let { return fail(3003, it) }
+        val newCurrency = body.currency ?: record.currency
+        ExpenseValidation.currencyError(newCurrency)?.let { return fail(1001, it) }
+        val newNote = (body.note ?: record.note).trim()
+        ExpenseValidation.noteError(newNote)?.let { return fail(1001, it) }
+
+        val newPayerEmail = if (body.payerId != null && body.payerId != userIdOf(record.payerEmail)) {
+            dorm.memberEmails.firstOrNull { userIdOf(it) == body.payerId }
+                ?: return fail(3004, "付款人不是本宿舍成员")
+        } else {
+            record.payerEmail
+        }
+
+        val newOccurredAt = body.occurredAt?.takeIf { it.isNotBlank() }?.let { raw ->
+            try {
+                OffsetDateTime.parse(raw).toString()
+            } catch (_: DateTimeParseException) {
+                return fail(1001, "记账时间格式不正确")
+            }
+        } ?: record.occurredAt
+
+        // change.fields：本次实际变化的字段名，按字段名升序（快照字段固定五项）
+        val fields = buildList {
+            if (newAmount != record.amountMinor) add("amountMinor")
+            if (newCurrency != record.currency) add("currency")
+            if (newNote != record.note) add("note")
+            if (newOccurredAt != record.occurredAt) add("occurredAt")
+            if (newPayerEmail != record.payerEmail) add("payerId")
+        }.sorted()
+
+        // 没有任何变化：不写 commit，直接返回当前状态
+        if (fields.isEmpty()) return ok(record.toDto(record.commits.size))
+
+        val now = OffsetDateTime.now().toString()
+        val version = record.version + 1
+        val payload = ExpenseCommitPayload(
+            expenseId = record.id,
+            version = version,
+            authorId = userIdOf(user.email),
+            createdAt = now,
+            op = "edit",
+            fields = fields,
+            prevHash = record.headHash,
+            amountMinor = newAmount,
+            currency = newCurrency,
+            note = newNote,
+            occurredAt = newOccurredAt,
+            payerId = userIdOf(newPayerEmail),
+        )
+        val chainHash = ExpenseChain.hash(payload)
+        val commit = MockCommitRecord(
+            version = version,
+            hash = chainHash,
+            prevHash = payload.prevHash,
+            authorEmail = user.email,
+            createdAt = now,
+            op = "edit",
+            fields = fields,
+            amountMinor = newAmount,
+            currency = newCurrency,
+            note = newNote,
+            occurredAt = newOccurredAt,
+            payerId = payload.payerId,
+        )
+        val updated = record.copy(
+            amountMinor = newAmount,
+            currency = newCurrency,
+            note = newNote,
+            payerEmail = newPayerEmail,
+            occurredAt = newOccurredAt,
+            updatedAt = now,
+            version = version,
+            headHash = chainHash,
+            commits = record.commits + commit,
+        )
+        if (!expenseStore.replace(updated)) return fail(3001, "账单不存在")
+        return ok(updated.toDto(updated.commits.size))
+    }
+
+    override suspend fun expenseHistory(
+        id: String,
+        limit: Int,
+        cursor: String?,
+        order: String?,
+    ): ApiEnvelope<ExpenseHistoryDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
+
+        val ascending = record.commits.sortedBy { it.version }
+        val ordered = if (order == "asc") ascending else ascending.reversed()
+        val pageSize = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val offset = cursor?.removePrefix(CURSOR_PREFIX)?.toIntOrNull() ?: 0
+        val page = ordered.drop(offset).take(pageSize)
+        val consumed = offset + page.size
+        return ok(
+            ExpenseHistoryDto(
+                items = page.map { it.toDto(record.id) },
+                nextCursor = if (consumed < ordered.size) "$CURSOR_PREFIX$consumed" else null,
+            ),
+        )
+    }
+
+    override suspend fun verifyExpense(id: String): ApiEnvelope<ExpenseVerifyDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val record = currentDormExpense(id, dorm.id) ?: return fail(3001, "账单不存在")
+        val result = ExpenseChain.verify(
+            expenseId = record.id,
+            entries = record.commits.map { ExpenseCommitEntry(it.toPayload(record.id), it.hash) },
+        )
+        return ok(
+            ExpenseVerifyDto(
+                valid = result.valid,
+                checkedVersions = result.checkedVersions,
+                brokenAtVersion = result.brokenAtVersion,
+            ),
+        )
+    }
+
+    override suspend fun expenseSummary(period: String, tz: String): ApiEnvelope<ExpenseSummaryDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val periodValue = SummaryPeriod.fromApiValue(period)
+            ?: return fail(1001, "不支持的统计周期")
+        val zone = runCatching { ZoneId.of(tz) }.getOrElse { ZoneId.systemDefault() }
+        val today = LocalDate.now(zone)
+
+        var fallback = false
+        val (start, end) = when (periodValue) {
+            SummaryPeriod.Day -> today to today
+            SummaryPeriod.Week -> {
+                val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                monday to monday.plusDays(6)
+            }
+            SummaryPeriod.Month -> today.withDayOfMonth(1) to today.with(TemporalAdjusters.lastDayOfMonth())
+            SummaryPeriod.Year -> LocalDate.of(today.year, 1, 1) to LocalDate.of(today.year, 12, 31)
+            SummaryPeriod.Term -> {
+                val term = dormStore.termOf(dorm.id)
+                val termStart = term?.startDate?.let(TermValidation::parseDate)
+                val termEnd = term?.endDate?.let(TermValidation::parseDate)
+                if (termStart != null && termEnd != null && termStart.isBefore(termEnd)) {
+                    termStart to termEnd
+                } else {
+                    // 没配置学期：回落「本月」并标 fallback（docs/api.md §6.7）
+                    fallback = true
+                    today.withDayOfMonth(1) to today.with(TemporalAdjusters.lastDayOfMonth())
+                }
+            }
+        }
+
+        val currencyOrder = ExpenseValidation.currencies
+        val totals = expenseStore.listOf(dorm.id)
+            .filter { record ->
+                val date = localDateOf(record.occurredAt, zone) ?: return@filter false
+                date in start..end
+            }
+            .groupBy { it.currency }
+            .map { (currency, list) ->
+                CurrencyTotalDto(
+                    currency = currency,
+                    totalMinor = list.sumOf { it.amountMinor },
+                    count = list.size,
+                )
+            }
+            .sortedBy { total ->
+                val index = currencyOrder.indexOf(total.currency)
+                if (index < 0) Int.MAX_VALUE else index
+            }
+
+        return ok(
+            ExpenseSummaryDto(
+                period = periodValue.apiValue,
+                start = start.toString(),
+                end = end.toString(),
+                totals = totals,
+                fallback = fallback,
+            ),
+        )
+    }
+
+    // ------------------------------------------------------------------ 学期
+
+    override suspend fun currentTerm(): ApiEnvelope<TermDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val term = dormStore.termOf(dorm.id) ?: return ok(TermDto())
+        return ok(term.toDto())
+    }
+
+    override suspend fun updateTerm(body: UpdateTermRequest): ApiEnvelope<TermDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        val name = body.name.trim().ifBlank { "本学期" }
+        if (name.length > TERM_NAME_MAX) return fail(1001, "学期名称最多 20 个字符")
+        TermValidation.rangeError(body.startDate, body.endDate)?.let { return fail(1001, it) }
+
+        val term = MockTermRecord(
+            name = name,
+            startDate = body.startDate.trim(),
+            endDate = body.endDate.trim(),
+            updatedAt = OffsetDateTime.now().toString(),
+            updatedByEmail = user.email,
+        )
+        dormStore.updateTerm(dorm.id, term) ?: return fail(2003, "还没有加入宿舍")
+        return ok(term.toDto())
+    }
+
 
     // -------------------------------------------------------------- 学校名单
     override suspend fun schoolCatalog(): ApiEnvelope<SchoolCatalogDto> {
@@ -254,6 +623,23 @@ class MockConestApi(
     /** 供 Mock 实时通道判断「当前登录的是谁」。 */
     fun currentEmail(): String? = currentUserOrNull()?.email
 
+    /**
+     * 邮箱 → 用户 id（单一映射，见 [MockUserIds]）。
+     *
+     * 登录态（会话）、成员列表、账单付款人/作者三处必须一致，
+     * 否则「付款人不是本宿舍成员（3004）」会误伤自己，版本链里的 authorId 也会对不上。
+     */
+    private fun userIdOf(email: String): String = MockUserIds.of(email)
+
+    /** 当前宿舍里的账单；id 属于别的宿舍或不存在都算「账单不存在（3001）」。 */
+    private fun currentDormExpense(id: String, dormId: String): MockExpenseRecord? =
+        expenseStore.findById(id)?.takeIf { it.dormId == dormId }
+
+    /** ISO-8601 → 指定时区的本地日历日（统计按 `tz` 切日）。 */
+    private fun localDateOf(iso: String, zone: ZoneId): LocalDate? = runCatching {
+        OffsetDateTime.parse(iso).atZoneSameInstant(zone).toLocalDate()
+    }.getOrNull()
+
     private fun MockDormRecord.toDto(): DormDto = DormDto(
         id = id,
         name = name,
@@ -263,9 +649,66 @@ class MockConestApi(
         role = null,
     )
 
+    private fun MockTermRecord.toDto(): TermDto = TermDto(
+        name = name,
+        startDate = startDate,
+        endDate = endDate,
+        updatedAt = updatedAt,
+        updatedBy = updatedByEmail?.let(::userIdOf),
+    )
+
+    private fun MockExpenseRecord.toDto(historyCount: Int = 0): ExpenseDto = ExpenseDto(
+        id = id,
+        amountMinor = amountMinor,
+        currency = currency,
+        note = note,
+        payerId = userIdOf(payerEmail),
+        payerName = profileStore.get(payerEmail)?.nickname ?: payerEmail.substringBefore('@'),
+        occurredAt = occurredAt,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        version = version,
+        headHash = headHash,
+        historyCount = historyCount,
+    )
+
+    /** Mock 里的一版 → 规范化载荷（校验/算 hash 用）。 */
+    private fun MockCommitRecord.toPayload(expenseId: String): ExpenseCommitPayload = ExpenseCommitPayload(
+        expenseId = expenseId,
+        version = version,
+        authorId = userIdOf(authorEmail),
+        createdAt = createdAt,
+        op = op,
+        fields = fields,
+        prevHash = prevHash,
+        amountMinor = amountMinor,
+        currency = currency,
+        note = note,
+        occurredAt = occurredAt,
+        payerId = payerId,
+    )
+
+    /** Mock 里的一版 → 历史接口出参。 */
+    private fun MockCommitRecord.toDto(expenseId: String): ExpenseCommitDto = ExpenseCommitDto(
+        version = version,
+        hash = hash,
+        prevHash = prevHash,
+        authorId = userIdOf(authorEmail),
+        authorName = profileStore.get(authorEmail)?.nickname ?: authorEmail.substringBefore('@'),
+        createdAt = createdAt,
+        change = ExpenseChangeDto(op = op, fields = fields),
+        snapshot = ExpenseSnapshotDto(
+            amountMinor = amountMinor,
+            currency = currency,
+            note = note,
+            occurredAt = occurredAt,
+            payerId = payerId,
+        ),
+    )
+
     private fun issueSession(email: String, nickname: String): AuthSessionDto {
         val user = MeDto(
-            id = "u_mock_${email.hashCode().toUInt().toString(16)}",
+            id = userIdOf(email),
             email = email,
             nickname = nickname,
             avatarUrl = null,
@@ -309,6 +752,11 @@ class MockConestApi(
         const val AVATAR_MAX_BYTES = 5L * 1024L * 1024L
         const val DORM_NAME_MAX = 20
         const val INVITE_LENGTH = 6
+        const val MAX_PAGE_SIZE = 100
+        const val TERM_NAME_MAX = 20
+
+        /** 账单分页游标前缀：Mock 用 `idx:<offset>`，真实后端是不透明串。 */
+        const val CURSOR_PREFIX = "idx:"
 
         /** Mock 的服务端名单版本：比内置（1）新，用来验证「下载 → 落盘 → 读缓存」整条链路。 */
         const val MOCK_CATALOG_VERSION = 2

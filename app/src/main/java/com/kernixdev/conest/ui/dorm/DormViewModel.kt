@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.core.net.ApiResult
+import com.kernixdev.conest.core.validation.TermValidation
 import com.kernixdev.conest.data.repository.DormRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,18 +16,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 宿舍 ViewModel：进入主界面即拉 `GET /dorms/current`，并提供创建 / 加入。
+ * 宿舍 ViewModel：拉 `GET /dorms/current`，并提供创建 / 加入与成员列表。
  *
  * 成功后通过回调让调用方决定跳哪个页面（详情或返回主页），ViewModel 不碰导航。
+ *
+ * 首次加载与换账号后的重载都由 [com.kernixdev.conest.ui.MainScreen] 的
+ * `LaunchedEffect(user.id)` 触发：本 ViewModel 是 Activity 作用域的，
+ * 退出登录再登录会复用实例，只有这里主动重拉才不会串账号。
  */
 class DormViewModel(private val repository: DormRepository) : ViewModel() {
 
     private val _state = MutableStateFlow(DormUiState())
     val state: StateFlow<DormUiState> = _state.asStateFlow()
-
-    init {
-        refresh()
-    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -126,6 +127,51 @@ class DormViewModel(private val repository: DormRepository) : ViewModel() {
             }
         }
     }
+
+    // ------------------------------------------------------------------ 学期
+
+    /** 进宿舍详情时拉学期配置（与成员列表一起）。 */
+    fun loadTerm() {
+        if (_state.value.dorm == null) return
+        viewModelScope.launch {
+            _state.update { it.copy(termLoading = true, termError = null) }
+            when (val result = repository.term()) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(termLoading = false, term = result.data, termError = null)
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(termLoading = false, termError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /** 保存学期区间：校验在 `TermValidation`，服务端再校验一次。 */
+    fun saveTerm(name: String, startDate: String, endDate: String, onSaved: () -> Unit) {
+        if (_state.value.termSaving) return
+        TermValidation.rangeError(startDate, endDate)?.let { message ->
+            _state.update { it.copy(termFormError = message) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(termSaving = true, termFormError = null) }
+            when (val result = repository.updateTerm(name, startDate, endDate)) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(termSaving = false, term = result.data, termError = null)
+                    }
+                    onSaved()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(termSaving = false, termFormError = result.error.message)
+                }
+            }
+        }
+    }
+
+    fun clearTermFormError() = _state.update { it.copy(termFormError = null) }
 
     companion object {
         private const val DORM_NAME_MAX = 20

@@ -201,7 +201,10 @@ fun hashOf(commit: ExpenseCommitDto) = "sha256:" + sha256Hex(canonical(commit.wi
 | 文件 | 说明 |
 | --- | --- |
 | `docs/api.md` §6.4 / §6.5 / §6.6 | 编辑、历史、校验三个接口 |
+| `core/validation/ExpenseChain.kt` | canonical + hash + 整链校验（Mock 写入、`/verify`、客户端本地校验共用） |
+| `data/mock/MockExpenseStore.kt` | Mock 的 commit 链存储与 v1 迁移 |
 | `tools/expense_chain_ref.py` | canonical + hash + verify 参考实现与测试向量生成器 |
 | `docs/expense-versions.md` | 本文件（字段、算法、写入流程、前端职责） |
 
-账单界面与接口调用在 **P5 / P6** 实现；P0 只冻结契约，不动业务代码。
+账单列表/新增在 **P5** 实现，详情、编辑、历史、链校验在 **P6** 实现；
+`ExpenseChain` 已用本文 §3.2 的三条测试向量逐字节核对，并验证过「改一版快照 → 第 X 版校验失败」。

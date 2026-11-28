@@ -16,6 +16,18 @@ data class MockDormRecord(
     val memberEmails: List<String> = emptyList(),
     /** 邮箱 → 加入时间（ISO-8601）；旧数据缺失时回退到 [createdAt]。 */
     val joinedAt: Map<String, String> = emptyMap(),
+    /** 学期区间（`GET/PUT /dorms/current/term`）；`null` = 还没配置。 */
+    val term: MockTermRecord? = null,
+)
+
+/** Mock 的学期区间（按宿舍保存，`docs/api.md` §5）。 */
+@Serializable
+data class MockTermRecord(
+    val name: String = "",
+    val startDate: String = "",
+    val endDate: String = "",
+    val updatedAt: String? = null,
+    val updatedByEmail: String? = null,
 )
 
 /** Mock 的宿舍库快照。`assignments`: 邮箱 → 宿舍 id（一个用户只能属于一个宿舍）。 */
@@ -89,6 +101,18 @@ class MockDormStore(context: Context) {
             }
             if (code !in existing) return code
         }
+    }
+
+    // ------------------------------------------------------------------ 学期
+
+    fun termOf(dormId: String): MockTermRecord? = db.dorms.firstOrNull { it.id == dormId }?.term
+
+    fun updateTerm(dormId: String, term: MockTermRecord): MockDormRecord? {
+        val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        val updated = target.copy(term = term)
+        db = db.copy(dorms = db.dorms.map { if (it.id == dormId) updated else it })
+        persist()
+        return updated
     }
 
     private fun load(): MockDormDb = runCatching {

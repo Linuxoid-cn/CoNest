@@ -58,6 +58,28 @@
 - 验收：停留 20 秒自动出现 `roommate1/2`；到 4 人停止；重启后「4 位成员」与列表一致。
 - 修复：`member.joined` 原本只刷成员列表，「N 位成员」不同步。
 
+## P5 — 记账（未提交）
+
+- 接口：`GET /expenses`（`limit` / `cursor` / `tz`，`occurredAt` 倒序）、`POST /expenses`（`Idempotency-Key`）；`docs/api.md` 补 §8.6 Mock 行为与变更记录。
+- 新增账单页：金额（最多 9 位整数 + 2 位小数，提交时才转整数「分」）、币种三选一（CNY/USD/HKD，符号跟着变）、说明（≤200）、付款人（必须本宿舍成员，默认自己）。
+- 账单列表：首屏 20 条、手动「加载更多」、翻页按 id 去重；空态 / 无宿舍引导 / 错误态分开处理；时间按设备时区展示。
+- Mock：`MockExpenseStore` 落盘 `filesDir/mock_expenses.json`；校验 3003/3004/1001；同 `Idempotency-Key` 返回首次结果；写入 `version = 1` 的创世 commit。
+- `ExpenseCommitHash`：按 `docs/expense-versions.md` §3 的 canonical JSON + SHA-256 算 `headHash`。**用 `tools/expense_chain_ref.py` 的测试向量 + 真实落盘数据双向核对过**（v1 向量 `e64d612b…` 逐字节一致）。
+- 修复（P5 验收时发现）：退出登录再登录后首页/宿舍/账单仍是上一个账号的数据 —— 原 `lastUserId` 守卫在「MainScreen 已离开组合」后失效；改为 `LaunchedEffect(user.id)` 无条件重载，账单用 `bindUser(userId)` 换账号清空并重拉（ViewModel 不再在 `init` 里只拉一次）。
+- 验收：AVD 实测 —— 记两笔（¥32.50 付款人 roommate1 / $12.00 无说明）、倒序正确、`run-as` 核对落盘 JSON 与 hash；塞 25 条后首屏 20 条 + 「加载更多」→ 25 条且按钮消失；`force-stop` 重开数据仍在；新账号进账单是「还没有宿舍」引导；切回 ame 两笔账自动回来。
+
+## P6 — 统计 + 账单详情 + 编辑历史（未提交）
+
+- 接口：`GET /expenses/{id}`、`PATCH /expenses/{id}`（`expectedVersion` 乐观锁）、`GET .../history`（`order=asc`）、`GET .../verify`、`GET /expenses/summary`、`GET/PUT /dorms/current/term`；`docs/api.md` 补 §5 空配置、§6.4 清空说明、§8.7 Mock 行为与变更记录。
+- 哈希链：`data/mock/ExpenseCommitHash` 提升为 `core/validation/ExpenseChain`（canonical + hash + 整链校验），Mock 写入、服务端校验、客户端本地校验**共用同一套规则**；P5 旧数据在加载时补 v1 创世 commit 并重算链头。
+- 统计卡：账单页顶部 `日/周/月/年/学期` 切换，分币种合计与笔数（不换算汇率）；`term` 未配置时服务端回落「本月」并标 `fallback`，界面给「去设置学期」入口。
+- 账单详情：金额/说明/付款人/时间/版本/链头 + 只读版本历史（创建/编辑、作者、变更字段、每版金额）+ **本地链校验**结论。
+- 编辑：详情页进「编辑账单」，预填后只提交变化字段；保存回到详情并重拉（版本/历史/校验同步）。
+- 学期配置：宿舍信息页新增学期卡，两个模板（09-01~次年01-31 / 02-20~07-10）填日期后可改，保存即落 `mock_dorms.json`；校验 `startDate < endDate`、跨度 ≤ 400 天（UI 与 Mock 共用 `TermValidation`）。
+- 实时：`expense.edited` 除刷列表/统计外，详情页开着时按 id 静默重拉；`dorm.updated` 同时重拉学期。
+- 修复：学期保存成功后表单不收起（`state.term` 更新时同步收起编辑态）。
+- 验收：AVD 实测 —— 月/日/周/年范围与合计正确（周为 11-23~11-29，ISO 周一）；学期卡写入 `mock_dorms.json` 后统计范围变 2026-09-01~2027-01-31；详情显示 v1 + 链校验通过（1 版）；编辑金额 32.50→35.00、说明追加后变成 v2、历史 2 版、链校验通过（2 版）；`docs/expense-versions.md` §3.2 三条测试向量 + 篡改检测用临时 `kotlinc` 跑通；`run-as` 取出 `mock_expenses.json` 后用 PowerShell 独立实现重算三版 hash **全部匹配**；手工改库里 v1 的 `amountMinor` 后重启，详情页如期显示「第 1 版校验失败」。
+
 ## 文档体系（commit 待补）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

@@ -67,18 +67,36 @@ RealtimeClient (interface)
 ```
 
 - 连接生命周期挂在 UI：`MainScreen` 的 `DisposableEffect(user.id)`，进主界面 connect、离开 disconnect。
-- 收到事件的动作：`member.joined` → 刷宿舍（成员数）+ 成员列表；`member.updated` → 只刷成员列表；`dorm.updated` → 刷宿舍。
+- 收到事件的动作：`member.joined` → 刷宿舍（成员数）+ 成员列表；`member.updated` → 只刷成员列表；`dorm.updated` → 刷宿舍；
+  `expense.created` / `expense.edited` → 账单列表静默重拉（不闪加载态，失败保持现状）。
 - 帧格式与事件表见 [docs/api.md](docs/api.md) §7。
 
-## 6. UI 与导航
+## 6. 账单（P5 / P6）
+
+- **金额只走整数「分」**：输入框里是「元」字符串，提交前用 `ExpenseValidation.parseAmountToMinor()` 转成分，展示走 `formatAmount()`（符号 + 千分位 + 两位小数），编辑预填用 `formatAmountInput()`，全程不碰浮点。
+- **校验集中在 `core/validation/ExpenseValidation.kt`**，UI 与 Mock 共用一套规则，避免「前端放过、后端拒绝」；错误码仍按接口契约（3003 金额 / 3004 付款人 / 1001 参数）。
+- **列表**：`GET /expenses?limit&cursor&tz`，首屏 20 条；超过一页显示「加载更多」（P7 再考虑触底自动加载）。翻页结果按 `id` 去重 —— 实时推来的新账会插在首屏，直接拼接会出现重复行。
+- **新增**：付款人候选来自 `GET /dorms/current/members`（默认自己，否则第一位成员），不做自由输入；`Idempotency-Key` 由 ViewModel 持有，一次「填写 → 提交」内不变、成功后换新，弱网重试不会写两条账。
+- **编辑**：只把**变化的字段** + `expectedVersion` 交给 `PATCH`；服务端版本不一致返回 `3002`，表单展示服务端文案，详情页刷新后重试。无变化时本地直接返回，不写 commit。
+- **时区**：请求带设备 `tz`；展示统一把 `occurredAt` 换算到设备时区（`BillFormat.formatOccurredAt`），今年内的账省掉年份。
+- **版本链**：新增写 `version = 1` 的创世 commit，编辑追加一版；`core/validation/ExpenseChain` 负责 canonical JSON（键序、无空格、非 ASCII 原样）+ SHA-256 + 整链校验，**Mock 写入、`/verify`、客户端本地校验共用同一套规则**。P5 旧数据在 Mock 加载时按当前快照补 v1 并重算链头。
+- **本地校验**：详情页用 `order=asc` 拉历史（单页 100），按 `ExpenseChain.verify` 重算；不一致只提示「第 X 版校验失败」，不阻断查看（`docs/expense-versions.md` §5.2）。
+- **统计**：`GET /expenses/summary?period&tz` 分币种合计（不换算汇率）；`term` 取宿舍学期区间，没配置时服务端回落本月并标 `fallback`，界面给「去设置学期」。
+
+## 7. UI 与导航
 
 - 单 Activity（`MainActivity` → `AppRoot`）：`AppRoot` 只做「会话 → 页面」路由（Splash / 认证 / 主界面）。
 - 主界面 `MainScreen`：内容区 + 液态玻璃胶囊导航（主页 / 账单 / 我的）＋ **页内页面栈**
-  `MainPage = Tabs | DormSetup | DormDetail | SchoolType | SchoolList`，`BackHandler` 逐级退回。
+  `MainPage = Tabs | DormSetup | DormDetail | SchoolType | SchoolList | ExpenseDetail | ExpenseEditor`，`BackHandler` 逐级退回。
+- 账单详情与编辑共用同一个页面栈：列表 → 详情（`selectedExpenseId`）→ 编辑（`editingExpenseId`）；
+  两个 id 都用 `rememberSaveable`，进程恢复后能回到同一页（编辑页若详情还没拉到，先显示占位并补拉，**绝不当成新增**）。
+- **换账号必重载**：`homeViewModel.refresh()` / `dormViewModel.refresh()` / `billsViewModel.bindUser(user.id)` 由
+  `LaunchedEffect(user.id)` 无条件驱动。ViewModel 是 Activity 作用域的，退出登录会让 `MainScreen` 离开组合、
+  `remember` 状态清空，所以「只在 id 变化时刷新」的写法在重新登录的那一帧会失效（P5 踩过）。
 - 玻璃着色器可用性由 `ui/theme/GlassSupport` 运行时探测，不可用则降级纯色（**不要删**）。
 - 共用组件：`ui/common/AvatarBadge`（本地图 / 昵称首字母）、`ui/common/AlphabetIndexBar`（按下即跳转的字母索引）。
 
-## 7. Mock 与真实后端切换
+## 8. Mock 与真实后端切换
 
 ```properties
 # gradle.properties
@@ -87,10 +105,11 @@ conest.apiBaseUrl=https://api.example.com/api/v1/    # 必须 / 结尾
 ```
 
 - 注入到 `BuildConfig.MOCK_API` / `API_BASE_URL`，`AppGraph` 据此选择 `MockConestApi` 或 `NetworkModule`。
-- Mock 数据落在 `filesDir`：`mock_profiles.json`（用户表）、`mock_dorms.json`（宿舍表 + 加入时间）、`schools/`（名单缓存）、`avatars/`（头像）。**重启后仍在**。
+- Mock 数据落在 `filesDir`：`mock_profiles.json`（用户表）、`mock_dorms.json`（宿舍表 + 加入时间 + 学期）、`mock_expenses.json`（账单表 + commit 链）、`schools/`（名单缓存）、`avatars/`（头像）。**重启后仍在**。
 - Mock 约定：验证码固定 `123456`；`error@conest.local` 复现「邮箱或密码错误」；令牌为 `mock.<base64(用户 JSON)>.<过期戳>`。
+- 账单 Mock 的 `Idempotency-Key` 去重是**内存态**（真实后端 24h），杀进程后同 key 会再写一条 —— 只用于联调。
 
-## 8. 构建环境与已知陷阱
+## 9. 构建环境与已知陷阱
 
 - JDK 用 Android Studio 自带 JBR；SDK 路径在 `local.properties`（不入库）；Gradle 走腾讯云镜像、Maven 走阿里云镜像。
 - **Miuix 玻璃着色器**：`const float2 kVogel[25]` 写法在部分驱动（含 Pixel 10 Pro AVD）SkSL 编译失败会崩进程 → `GlassSupport` 运行时探测 + 降级。

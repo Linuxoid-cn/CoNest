@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -11,7 +12,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -21,11 +21,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kernixdev.conest.R
 import com.kernixdev.conest.core.AppGraph
+import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.data.model.SchoolType
 import com.kernixdev.conest.data.realtime.RealtimeEventType
 import com.kernixdev.conest.ui.bills.BillsScreen
+import com.kernixdev.conest.ui.bills.BillsViewModel
+import com.kernixdev.conest.ui.bills.ExpenseDetailScreen
+import com.kernixdev.conest.ui.bills.ExpenseDetailViewModel
+import com.kernixdev.conest.ui.bills.ExpenseDraft
+import com.kernixdev.conest.ui.bills.ExpenseEditorScreen
 import com.kernixdev.conest.ui.dorm.DormDetailScreen
 import com.kernixdev.conest.ui.dorm.DormSetupScreen
 import com.kernixdev.conest.ui.dorm.DormViewModel
@@ -39,6 +47,10 @@ import com.kernixdev.conest.ui.school.SchoolTypeScreen
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.GlassSupport
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -46,13 +58,15 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 主界面内部的页面栈（宿舍 + 选校）。 */
+/** 主界面内部的页面栈（宿舍 + 选校 + 记账详情/编辑）。 */
 private enum class MainPage {
     Tabs,
     DormSetup,
     DormDetail,
     SchoolType,
     SchoolList,
+    ExpenseDetail,
+    ExpenseEditor,
 }
 
 /**
@@ -69,24 +83,34 @@ fun MainScreen(
     homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
     dormViewModel: DormViewModel = viewModel(factory = DormViewModel.Factory),
     profileViewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
+    billsViewModel: BillsViewModel = viewModel(factory = BillsViewModel.Factory),
+    detailViewModel: ExpenseDetailViewModel = viewModel(factory = ExpenseDetailViewModel.Factory),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var page by rememberSaveable { mutableStateOf(MainPage.Tabs) }
     var schoolTypeName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    /** 正在查看的账单 id（详情页）。 */
+    var selectedExpenseId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    /** 非空 = 进「编辑账单」而不是「记一笔」。 */
+    var editingExpenseId by rememberSaveable { mutableStateOf<String?>(null) }
+
     val backdrop = rememberLayerBackdrop()
     val homeState by homeViewModel.state.collectAsStateWithLifecycle()
     val dormState by dormViewModel.state.collectAsStateWithLifecycle()
+    val billsState by billsViewModel.state.collectAsStateWithLifecycle()
+    val editorState by billsViewModel.editor.collectAsStateWithLifecycle()
+    val detailState by detailViewModel.state.collectAsStateWithLifecycle()
 
-    // 换账号（退出后重新登录）时，这两个 ViewModel 是 Activity 作用域的旧实例，
-    // 必须按用户 id 重新拉一次，否则首页自检与宿舍状态会停留在上一个账号。
-    // 首帧不重复请求（ViewModel 的 init 已经拉过一次）。
-    var lastUserId by remember { mutableStateOf<String?>(null) }
+    // 换账号（退出后重新登录）时，这三个 ViewModel 是 Activity 作用域的旧实例，
+    // 必须按用户 id 重新拉一次，否则首页自检 / 宿舍 / 账单会停留在上一个账号。
+    // 不能只在「id 变了」时刷新：退出登录会让 MainScreen 离开组合，
+    // 再登录时 remember 状态已丢失，首帧就是最需要重载的时刻。
     LaunchedEffect(user.id) {
-        if (lastUserId != null && lastUserId != user.id) {
-            homeViewModel.refresh()
-            dormViewModel.refresh()
-        }
-        lastUserId = user.id
+        homeViewModel.refresh()
+        dormViewModel.refresh()
+        billsViewModel.bindUser(user.id)
     }
 
     // 实时通道：进入主界面即连接，离开（登出/销毁）断开。
@@ -105,7 +129,17 @@ fun MainScreen(
                 }
 
                 RealtimeEventType.MEMBER_UPDATED -> dormViewModel.refreshMembers()
-                RealtimeEventType.DORM_UPDATED -> dormViewModel.refresh()
+                RealtimeEventType.DORM_UPDATED -> {
+                    dormViewModel.refresh()
+                    dormViewModel.loadTerm()
+                }
+                // 别人记了账/改了账：列表与统计静默重拉；详情页开着的话也要按 id 重拉
+                RealtimeEventType.EXPENSE_CREATED,
+                RealtimeEventType.EXPENSE_EDITED,
+                -> {
+                    billsViewModel.refreshQuietly()
+                    detailViewModel.reloadCurrent()
+                }
             }
         }
     }
@@ -114,6 +148,21 @@ fun MainScreen(
         page = when (page) {
             MainPage.SchoolList -> MainPage.SchoolType
             MainPage.SchoolType -> MainPage.Tabs
+            MainPage.ExpenseDetail -> {
+                detailViewModel.clear()
+                MainPage.Tabs
+            }
+
+            MainPage.ExpenseEditor -> {
+                billsViewModel.clearFormError()
+                if (editingExpenseId != null) {
+                    editingExpenseId = null
+                    MainPage.ExpenseDetail
+                } else {
+                    MainPage.Tabs
+                }
+            }
+
             else -> MainPage.Tabs
         }
     }
@@ -135,7 +184,25 @@ fun MainScreen(
                     onRefreshDorm = dormViewModel::refresh,
                 )
 
-                MainTab.Bills -> BillsScreen()
+                MainTab.Bills -> BillsScreen(
+                    state = billsState,
+                    dormState = dormState,
+                    onRefresh = billsViewModel::refresh,
+                    onLoadMore = billsViewModel::loadMore,
+                    onAddExpense = {
+                        editingExpenseId = null
+                        page = MainPage.ExpenseEditor
+                    },
+                    onOpenDorm = {
+                        page = if (dormState.hasDorm) MainPage.DormDetail else MainPage.DormSetup
+                    },
+                    onSelectPeriod = billsViewModel::selectPeriod,
+                    onOpenExpense = { expenseId ->
+                        selectedExpenseId = expenseId
+                        page = MainPage.ExpenseDetail
+                    },
+                    onSetupTerm = { page = MainPage.DormDetail },
+                )
                 MainTab.Profile -> ProfileScreen(
                     user = user,
                     onLogout = onLogout,
@@ -160,10 +227,19 @@ fun MainScreen(
         )
 
         MainPage.DormDetail -> {
-            LaunchedEffect(Unit) { dormViewModel.loadMembers() }
+            LaunchedEffect(Unit) {
+                dormViewModel.loadMembers()
+                dormViewModel.loadTerm()
+            }
             DormDetailScreen(
                 state = dormState,
                 onBack = { page = MainPage.Tabs },
+                onSaveTerm = { name, startDate, endDate ->
+                    dormViewModel.saveTerm(name, startDate, endDate) {
+                        // 学期变了：账单页的 term 统计要重算
+                        billsViewModel.refresh()
+                    }
+                },
             )
         }
 
@@ -191,8 +267,109 @@ fun MainScreen(
                 )
             }
         }
+
+        MainPage.ExpenseDetail -> {
+            val expenseId = selectedExpenseId
+            if (expenseId == null) {
+                // 状态丢失（进程恢复）时退回账单页，避免空页面
+                LaunchedEffect(Unit) { page = MainPage.Tabs }
+            } else {
+                LaunchedEffect(Unit) { detailViewModel.load(expenseId) }
+                ExpenseDetailScreen(
+                    state = detailState,
+                    onBack = {
+                        detailViewModel.clear()
+                        page = MainPage.Tabs
+                    },
+                    onEdit = {
+                        editingExpenseId = expenseId
+                        page = MainPage.ExpenseEditor
+                    },
+                    onRefresh = { detailViewModel.load(expenseId) },
+                )
+            }
+        }
+
+        MainPage.ExpenseEditor -> {
+            // 编辑模式：详情还没加载（例如进程恢复）时先拉一次，避免误把「编辑」当「新增」
+            val editing = editingExpenseId?.let { editorId ->
+                detailState.expense?.takeIf { it.id == editorId }
+            }
+            if (editingExpenseId != null && editing == null) {
+                LaunchedEffect(editingExpenseId) {
+                    editingExpenseId?.let { detailViewModel.load(it) }
+                }
+                PageLoading(
+                    title = stringResource(R.string.expense_edit_title),
+                    onBack = {
+                        editingExpenseId = null
+                        page = MainPage.ExpenseDetail
+                    },
+                )
+            } else {
+                // 付款人候选来自本宿舍成员，进页拉一次
+                LaunchedEffect(Unit) { billsViewModel.loadEditor(user.id) }
+                ExpenseEditorScreen(
+                    state = editorState,
+                    initial = editing?.toDraft(),
+                    isEditing = editing != null,
+                    onBack = {
+                        billsViewModel.clearFormError()
+                        page = if (editing != null) {
+                            editingExpenseId = null
+                            MainPage.ExpenseDetail
+                        } else {
+                            MainPage.Tabs
+                        }
+                    },
+                    onSave = { draft ->
+                        if (editing != null) {
+                            billsViewModel.updateExpense(editing, draft) {
+                                // 回到详情：详情页的 LaunchedEffect 会按 id 重拉版本/历史/校验
+                                editingExpenseId = null
+                                page = MainPage.ExpenseDetail
+                            }
+                        } else {
+                            billsViewModel.submit(draft) {
+                                // 保存成功回到账单页（Tab 仍停在「账单」）
+                                selectedTab = MainTab.Bills.ordinal
+                                page = MainPage.Tabs
+                            }
+                        }
+                    },
+                )
+            }
+        }
     }
 }
+
+/** 编辑页的兜底占位：详情还没拉回来时用，避免把「编辑」当成「新增」。 */
+@Composable
+private fun PageLoading(title: String, onBack: () -> Unit) {
+    Scaffold(topBar = { SmallTopAppBar(title = title) }) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Text(stringResource(R.string.expense_detail_loading))
+            TextButton(
+                text = stringResource(R.string.action_back),
+                onClick = onBack,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+/** 详情 → 编辑页的初值：金额按「分 → 元」还原成两位小数。 */
+private fun ExpenseDto.toDraft(): ExpenseDraft = ExpenseDraft(
+    amountText = ExpenseValidation.formatAmountInput(amountMinor),
+    currency = currency,
+    note = note,
+    payerId = payerId,
+)
 
 /**
  * 无状态外壳：负责背景采样层与玻璃导航栏的布局，页面内容由 [content] 注入。

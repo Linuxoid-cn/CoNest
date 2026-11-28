@@ -65,6 +65,22 @@
     <string name="dorm_members_error">成员加载失败：%1$s</string>
     <string name="dorm_members_realtime">室友加入后会在这里自动出现</string>
 
+    <!-- 学期配置（P6） -->
+    <string name="dorm_term_title">学期</string>
+    <string name="dorm_term_loading">正在读取学期配置…</string>
+    <string name="dorm_term_error">学期读取失败：%1$s</string>
+    <string name="dorm_term_unset">还没设置学期区间。统计里的「学期」会先按本月算。</string>
+    <string name="dorm_term_current">%1$s · %2$s ~ %3$s</string>
+    <string name="dorm_term_set">设置学期</string>
+    <string name="dorm_term_first">第一学期</string>
+    <string name="dorm_term_second">第二学期</string>
+    <string name="dorm_term_name_label">名称</string>
+    <string name="dorm_term_start_label">开始日期</string>
+    <string name="dorm_term_end_label">结束日期</string>
+    <string name="dorm_term_date_hint">日期格式 YYYY-MM-DD，跨度不超过 400 天。</string>
+    <string name="dorm_term_save">保存</string>
+    <string name="dorm_term_saving">保存中…</string>
+
     <!-- 选校（P3.5） -->
     <string name="school_type_title">选择学校类型</string>
     <string name="school_type_middle">中学</string>
@@ -81,12 +97,71 @@
     <string name="school_source_server">在线名单 v%1$d · %2$d 所</string>
     <string name="school_back">返回</string>
 
-    <!-- 账单 -->
+    <!-- 账单（P5） -->
     <string name="bills_title">账单</string>
-    <string name="bills_summary">本月支出</string>
-    <string name="bills_summary_value">--</string>
-    <string name="bills_placeholder_title">账单列表（待接入）</string>
-    <string name="bills_placeholder_body">P5 接入新增与倒序列表；P6 接入详情与编辑历史（每次编辑生成一个版本，写入服务端哈希链）。</string>
+    <string name="bills_add">记一笔</string>
+    <string name="bills_loading">正在加载账单…</string>
+    <string name="bills_load_failed">账单加载失败：%1$s</string>
+    <string name="bills_load_more">加载更多</string>
+    <string name="bills_loading_more">正在加载…</string>
+    <string name="bills_empty_title">还没有账单</string>
+    <string name="bills_empty_body">记下第一笔，室友也能看到。金额按「分」存，不会出现小数误差。</string>
+    <string name="bills_no_dorm_title">还没有宿舍</string>
+    <string name="bills_no_dorm_body">账单是宿舍维度的：先创建宿舍或加入室友的宿舍，才能一起记账。</string>
+    <string name="bills_open_dorm">去创建 / 加入宿舍</string>
+    <string name="bills_note_empty">没写说明</string>
+    <string name="bills_row_meta">%1$s · %2$s</string>
+
+    <!-- 统计（P6） -->
+    <string name="summary_title">统计</string>
+    <string name="summary_period_day">日</string>
+    <string name="summary_period_week">周</string>
+    <string name="summary_period_month">月</string>
+    <string name="summary_period_year">年</string>
+    <string name="summary_period_term">学期</string>
+    <string name="summary_loading">正在统计…</string>
+    <string name="summary_error">统计失败：%1$s</string>
+    <string name="summary_range">%1$s ~ %2$s</string>
+    <string name="summary_empty">这段时间还没有账单</string>
+    <string name="summary_total">%1$s · %2$d 笔</string>
+    <string name="summary_term_fallback">本学期区间还没设置，先按「本月」统计。</string>
+    <string name="summary_setup_term">去设置学期</string>
+
+    <!-- 账单详情 / 历史（P6） -->
+    <string name="expense_detail_title">账单详情</string>
+    <string name="expense_detail_loading">正在加载账单…</string>
+    <string name="expense_detail_error">账单加载失败：%1$s</string>
+    <string name="expense_detail_payer">付款人：%1$s</string>
+    <string name="expense_detail_time">时间：%1$s</string>
+    <string name="expense_detail_version">版本 v%1$d · 历史 %2$d 版</string>
+    <string name="expense_detail_head_hash">链头 %1$s</string>
+    <string name="expense_detail_edit">编辑</string>
+    <string name="expense_detail_refresh">刷新</string>
+    <string name="expense_history_title">版本历史</string>
+    <string name="expense_history_loading">正在加载历史…</string>
+    <string name="expense_history_error">历史加载失败：%1$s</string>
+    <string name="expense_history_empty">还没有版本记录</string>
+    <string name="expense_history_row">v%1$d · %2$s · %3$s</string>
+    <string name="expense_history_fields">本次变更：%1$s</string>
+    <string name="expense_op_create">创建</string>
+    <string name="expense_op_edit">编辑</string>
+    <string name="expense_chain_checking">正在本地校验版本链…</string>
+    <string name="expense_chain_ok">本地链校验通过（%1$d 版）</string>
+    <string name="expense_chain_broken">第 %1$d 版校验失败，数据可能被改过</string>
+
+    <!-- 新增 / 编辑账单（P5 + P6） -->
+    <string name="expense_new_title">记一笔</string>
+    <string name="expense_edit_title">编辑账单</string>
+    <string name="expense_amount_label">金额</string>
+    <string name="expense_currency_label">币种</string>
+    <string name="expense_note_label">说明</string>
+    <string name="expense_note_hint">选填，最多 200 个字，例如「外卖」。</string>
+    <string name="expense_payer_label">付款人</string>
+    <string name="expense_payer_loading">正在加载成员…</string>
+    <string name="expense_payer_error">成员加载失败：%1$s</string>
+    <string name="expense_payer_empty">宿舍还没有成员，无法选择付款人。</string>
+    <string name="expense_save">保存</string>
+    <string name="expense_saving">保存中…</string>
 
     <!-- 我的 -->
     <string name="profile_title">我的</string>
