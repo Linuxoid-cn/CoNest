@@ -1,7 +1,7 @@
 # CoNest 交接文档（HANDOFF）
 
 > 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
-> 更新时间：2026-11-28（P0、P1、P2、P3 已完成）
+> 更新时间：2026-11-28（P0、P1、P2、P3、P3.5 已完成）
 
 ---
 
@@ -14,6 +14,7 @@
 - **P1 完成**：邮箱+密码+验证码注册/登录、60s 倒计时、token 持久化（DataStore）、401 自动刷新、登出、中文错误提示。
 - **P2 完成**：昵称修改、字母头像、相册选图（本地预览 + 直传票据链路）、头像预设接口预留、资料改动实时同步到全局会话。
 - **P3 完成**：创建宿舍（6 位邀请码）、邀请码加入、宿舍信息页（邀请码可复制）、一人一宿舍限制、宿舍数据落盘。
+- **P3.5 完成**：恢复选校（中学 25 862 / 高校 3 308 离线名单 + 首字母分组 + 右侧索引条 + 搜索），选中后写入宿舍 `school`。
 
 已推送私有仓库：`https://github.com/Linuxoid-cn/CoNest`（仓库名沿用应用名 CoNest）。
 
@@ -94,6 +95,7 @@
 | **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | ✅ **已完成**（2026-11-28） |
 | **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | ✅ **已完成**（2026-11-28） |
 | **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | ✅ **已完成**（2026-11-28） |
+| **P3.5 选校**（用户追加） | 恢复离线学校名单（中学 / 大学）、首字母分组 + 右侧索引条、搜索、选中写入宿舍 | ✅ **已完成**（2026-11-28） |
 | **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
 | **P5 记账** | 新增账单页（金额两位小数 + 币种切换 + 说明 + 付款人选择）、账单列表（倒序、时区） | 未开始 |
 | **P6 统计与详情** | 日/周/月/年/学期总额、账单详情 + **编辑（提交 commit）** + 历史只读列表（可本地校验哈希链） | 未开始 |
@@ -131,6 +133,18 @@ P3 验收记录（同一台 AVD，两个 Mock 账号）：
 - 落盘检查：`files/mock_dorms.json` 里两个邮箱都指向同一 `dorm_*`，`memberEmails` 为两条。
 - 顺带修掉一个换账号 bug：`HomeViewModel` / `DormViewModel` 是 Activity 作用域，换账号后不会自动刷新，现在按 `user.id` 变化重新拉取。
 
+P3.5 验收记录（同一台 AVD，名单来自 assets）：
+
+- 宿舍详情页新增「学校 / 未选择 / 选择」行 → 点「选择」进入类型页（中学 / 大学）。
+- 中学名单加载 25 862 条，首字母分组正常（A 组：阿巴嘎旗蒙古族中学、阿坝县藏文中学…）。
+- 右侧索引条点击 **H** → 精确跳到 H 组（Harrow International School Shanghai、哈巴河县初级中学…），不再错位；
+  拖动按手指竖直位置连续换字母。
+- 搜索：输入 `Harrow` → 命中 H 组唯一结果（上海市）；输入不存在的英文 → 「没有匹配的学校」。
+- 选中「哈巴河县初级中学」→ 回详情页，`学校` 行变为该中学（`PATCH /dorms/current`）。
+- 重启（`force-stop` + 启动）→ 学校仍是所选中学（`mock_dorms.json` 里多了 `school` 字段）。
+- 索引条踩坑：`detectVerticalDragGestures` 要等手指移动才回调，单击索引条无效；改用 `awaitEachGesture`
+  按下即选中，并让 24 个字母用 `weight(1f)` 均分整个触摸区，点击位置与字母严格对应。
+
 ## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
 
 | # | 问题 | 结论 |
@@ -157,8 +171,7 @@ P3 验收记录（同一台 AVD，两个 Mock 账号）：
 
 1. 工作目录设为 `D:\Project\APP`；
 2. 先读本文件 + `docs/api.md`（账单相关再读 `docs/expense-versions.md`）；
-3. 从 **P4（成员：成员列表 + WebSocket 实时同步，Mock 用定时器模拟推送）** 开始，一次只做一期；
-4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
+3. 从 **P4（成员：成员列表 + WebSocket 实时同步，Mock 用定时器模拟推送）** 开始，一次只做一期；4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
 
 ## 8. 交付物清单
 
@@ -176,7 +189,7 @@ app/src/main/java/com/kernixdev/conest/
 │       ├── ApiResult.kt                 Success / Failure + map/dataOrNull
 │       ├── ApiCall.kt                   apiCall {} / apiCallUnit {}：异常收敛成 ApiResult
 │       ├── AppJson.kt                   全局 Json 配置
-│       ├── ConestApi.kt                 业务接口（getMe/updateMe/presets/upload-ticket/dorms）
+│       ├── ConestApi.kt                 业务接口（me / presets / upload-ticket / dorms 含 PATCH）
 │       ├── AuthApi.kt                   认证接口（P1：code / register / login / refresh / logout）
 │       ├── TokenStore.kt                DataStore 持久化 + 内存 StateFlow（拦截器同步读）
 │       ├── AuthInterceptor.kt           附加 Authorization: Bearer
@@ -189,25 +202,34 @@ app/src/main/java/com/kernixdev/conest/
 │   ├── mock/MockProfileStore.kt         Mock 的「服务端用户表」，落盘 mock_profiles.json
 │   ├── mock/MockDormStore.kt            Mock 的「宿舍表 + 邮箱→宿舍」映射，落盘 mock_dorms.json
 │   ├── local/AvatarStore.kt             相册图复制到私有目录 + 本地 URI ↔ 路径
+│   ├── model/School.kt                  离线名单条目（name/province/city/initial）+ SchoolType
 │   ├── repository/MeRepository.kt       资料读改 / 头像预设 / 上传票据
-│   ├── repository/DormRepository.kt     当前宿舍 / 创建 / 邀请码加入（2003 → 空态）
+│   ├── repository/DormRepository.kt     当前宿舍 / 创建 / 加入 / 改学校（2003 → 空态）
+│   ├── repository/SchoolRepository.kt   assets 名单加载 + 进程内缓存（中学 25 862 / 高校 3 308）
 │   ├── repository/AuthRepository.kt     注册/登录/验证码/登出/启动恢复/会话同步
 │   └── session/SessionState.kt          Loading / LoggedOut / LoggedIn(user)
 └── ui/
     ├── AppRoot.kt                       会话 → 页面路由（Splash / 认证 / 主界面）
-    ├── MainScreen.kt                    内容区 + 玻璃胶囊导航栏 + 宿舍页面栈
+    ├── MainScreen.kt                    内容区 + 玻璃胶囊导航栏 + 宿舍/选校页面栈
     ├── navigation/MainTab.kt            主页 / 账单 / 我的
     ├── session/SessionViewModel.kt      全局会话 + 登出
     ├── auth/{AuthScreen,AuthViewModel,AuthFormState}.kt   登录/注册（60s 倒计时）
     ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt     自检卡 + 宿舍卡
     ├── dorm/{DormUiState,DormViewModel,DormSetupScreen,DormDetailScreen}.kt
+    ├── school/{SchoolTypeScreen,SchoolListScreen}.kt      类型选择 + 名单（搜索/分组/索引）
+    ├── common/AlphabetIndexBar.kt       右侧字母索引条（按下即跳转）
     ├── bills/BillsScreen.kt             占位（P5/P6）
     ├── profile/{ProfileScreen,ProfileViewModel}.kt        头像 / 昵称 / 登出
     └── theme/{Theme,Type,GlassSupport,Colors}.kt
 
+app/src/main/assets/
+├── universities.json      3 308 所高校（288 KB）
+└── schools_middle.json    25 862 所中学（2.4 MB）
+
 docs/api.md              接口契约（含错误码、学期、账单版本链、WS）
 docs/expense-versions.md 账单 commit / 哈希链规范 + 服务端写入流程 + 前端校验
 tools/expense_chain_ref.py 哈希链参考实现与测试向量
+tools/build_school_data.py 学校名单生成脚本（下载 → 清洗 → 生成 assets，需 pypinyin）
 ```
 
 启动自检方式：改 `gradle.properties` 的 `conest.mockApi=false` + `conest.apiBaseUrl=<真实地址>`，

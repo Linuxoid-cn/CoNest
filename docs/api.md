@@ -212,6 +212,7 @@ POST /auth/logout
 | POST | `/dorms` | 创建宿舍，返回 6 位邀请码 |
 | POST | `/dorms/join` | 用邀请码加入 |
 | GET | `/dorms/current` | 当前宿舍信息 |
+| PATCH | `/dorms/current` | 改宿舍名 / 学校（`school` 来自离线选校名单，`null` = 不改） |
 | GET | `/dorms/current/members` | 成员列表 |
 
 创建：
@@ -529,6 +530,7 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 | `GET /dorms/current` | 未加入 → `2003`（客户端翻译成空态）；已加入 → 宿舍信息（`memberCount` = 成员数） |
 | 存储 | `filesDir/mock_dorms.json`：`dorms[]` + `assignments{email → dormId}`，所以重启后宿舍与成员关系仍在 |
 | 成员列表 | P4 才有 `GET /dorms/current/members`；P3 只返回 `memberCount` |
+| `PATCH /dorms/current` | 支持 `name` / `school` 两个字段；`school` 是客户端从离线名单里选的校名（服务端只存字符串） |
 
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 

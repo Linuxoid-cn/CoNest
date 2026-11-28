@@ -4,7 +4,7 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0–P3 完成**（工程 + 接口层 + Mock 切换；认证与 token；个人资料；宿舍创建/加入）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0–P3.5 完成**（工程 + 接口层 + Mock 切换；认证与 token；个人资料；宿舍创建/加入；离线选校）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
 
 ---
 
@@ -57,9 +57,17 @@
         ├── CoNestApp.kt            # Application：装配 AppGraph
         ├── MainActivity.kt
         ├── core/                   # 配置 + 校验 + 接口层（含 token 存储/拦截器/自动刷新）
-        ├── data/                   # Mock 数据源 / Repository / 会话状态
-        └── ui/                     # 路由壳、认证页、导航栏、三个 Tab 页、主题
+        ├── data/                   # Mock 数据源 / Repository / 会话 / 离线名单
+        └── ui/                     # 路由壳、认证页、宿舍/选校页、导航栏、三个 Tab 页、主题
 ```
+
+离线学校名单在 `app/src/main/assets/`（`universities.json` 288 KB、`schools_middle.json` 2.4 MB），由
+`tools/build_school_data.py` 生成，详见下方「选校（P3.5）」。
+
+| 工具脚本 | 用途 |
+| --- | --- |
+| `tools/build_school_data.py` | 下载 → 清洗 → 生成两份学校名单（需 `pypinyin`） |
+| `tools/expense_chain_ref.py` | 账单哈希链参考实现与测试向量 |
 
 分层约定：
 
@@ -149,6 +157,23 @@ Mock 模式下应出现：
 
 ---
 
+## 选校（P3.5）
+
+- **入口**：宿舍信息页的「学校」行 → 「选择」→ 先选类型（中学 / 大学）→ 再进名单。
+- **离线名单**（`app/src/main/assets/`，无网络也能用）：
+  | 文件 | 条数 | 体积 | 来源 |
+  | --- | --- | --- | --- |
+  | `schools_middle.json` | 25 862 所中学 | 2.4 MB | [DaoSword/China-Education-Data](https://github.com/DaoSword/China-Education-Data) 中学宽表（14 854）+ [baisheng 学校 POI](https://github.com/baisheng/The-Location-Data-of-Schools-in-China) 筛出中学（11 008） |
+  | `universities.json` | 3 308 所高校 | 288 KB | [fjw345/Universities-in-China-Mainland](https://github.com/fjw345/Universities-in-China-Mainland)（教育部全国高校名单） |
+  每条含 `name` / `province` / `city` / `initial`（首字拼音首字母，非汉字归 `#`）。
+- **交互**：LazyColumn 首字母分组；右侧字母索引条**按下即跳转**、按住上下滑动连续换字母；顶部搜索框按校名/省/市实时过滤。
+- **保存**：选中学校 → `PATCH /dorms/current { school }` → 宿舍信息页显示学校，重启后仍保留。
+- **重新生成名单**：`python tools/build_school_data.py`（首次会下载原始数据；需要 `pip install pypinyin`），
+  生成规则（清洗、去重、排序、首字母）都写在脚本里，可复现。
+- **体积说明**：这两个 JSON 合计约 2.7 MB，会随仓库一起走；如后续要瘦身，可按使用频率裁剪或改为首次启动下载。
+
+---
+
 ## 构建与运行
 
 ```powershell
@@ -196,6 +221,13 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 - 账号 A 创建宿舍 `3hao-512` → 邀请码 `LP69BL`，`1 位成员`；点「复制邀请码」提示「已复制到剪贴板」。
 - 重启后主页宿舍卡仍显示该宿舍（`mock_dorms.json` 落盘）。
 - 账号 B 登录后输入 `LP69BL` 加入 → 宿舍信息页显示 `2 位成员`；`mock_dorms.json` 里两个邮箱指向同一 `dorm_*`。
+
+**P3.5**
+
+- 宿舍详情「学校 → 选择」→ 类型页 → 中学名单 25 862 条（A 组：阿巴嘎旗蒙古族中学…）。
+- 右侧索引条点 **H** → 精确跳到 H 组（Harrow International School Shanghai / 哈巴河县初级中学…）。
+- 搜索 `Harrow` → 命中唯一结果；搜不存在的英文 → 「没有匹配的学校」。
+- 选中「哈巴河县初级中学」→ 详情显示该中学；重启后仍在（`mock_dorms.json` 增加 `school`）。
 
 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 
