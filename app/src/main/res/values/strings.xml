@@ -60,6 +60,23 @@
     <string name="dorm_copy_invite">复制邀请码</string>
     <string name="dorm_copied">已复制到剪贴板</string>
     <string name="dorm_members_placeholder">成员列表在 P4 阶段接入。</string>
+    <string name="dorm_school_label">学校</string>
+    <string name="dorm_school_empty">未选择</string>
+    <string name="dorm_school_pick">选择</string>
+
+    <!-- 选校（P3.5） -->
+    <string name="school_type_title">选择学校类型</string>
+    <string name="school_type_middle">中学</string>
+    <string name="school_type_middle_desc">初中、高中与完全中学</string>
+    <string name="school_type_university">大学</string>
+    <string name="school_type_university_desc">本科与专科院校</string>
+    <string name="school_picker_middle">选择中学</string>
+    <string name="school_picker_university">选择大学</string>
+    <string name="school_search_hint">搜索学校名称 / 省市</string>
+    <string name="school_loading">正在加载名单…</string>
+    <string name="school_empty">没有匹配的学校</string>
+    <string name="school_load_failed">名单加载失败：%1$s</string>
+    <string name="school_back">返回</string>
 
     <!-- 账单 -->
     <string name="bills_title">账单</string>

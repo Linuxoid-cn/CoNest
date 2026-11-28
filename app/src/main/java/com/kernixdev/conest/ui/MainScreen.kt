@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.data.model.SchoolType
 import com.kernixdev.conest.ui.bills.BillsScreen
 import com.kernixdev.conest.ui.dorm.DormDetailScreen
 import com.kernixdev.conest.ui.dorm.DormSetupScreen
@@ -29,6 +30,8 @@ import com.kernixdev.conest.ui.home.HomeScreen
 import com.kernixdev.conest.ui.home.HomeViewModel
 import com.kernixdev.conest.ui.navigation.MainTab
 import com.kernixdev.conest.ui.profile.ProfileScreen
+import com.kernixdev.conest.ui.school.SchoolListScreen
+import com.kernixdev.conest.ui.school.SchoolTypeScreen
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.GlassSupport
 import top.yukonga.miuix.kmp.basic.Text
@@ -39,18 +42,20 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 主界面内部的一次性页面（P3 起：宿舍设置 / 宿舍详情）。 */
+/** 主界面内部的页面栈（P3 宿舍 + P3.5 选校）。 */
 private enum class MainPage {
     Tabs,
     DormSetup,
     DormDetail,
+    SchoolType,
+    SchoolList,
 }
 
 /**
  * 应用主界面：内容区 + 悬浮的液态玻璃胶囊导航栏。
  *
  * 内容层用 [layerBackdrop] 记录背景作为采样源，导航栏自身不参与采样，避免自采样。
- * 宿舍相关页面覆盖在 Tab 之上（不显示导航栏），返回键逐级退回。
+ * 宿舍与选校页面覆盖在 Tab 之上（不显示导航栏），返回键逐级退回。
  */
 @Composable
 fun MainScreen(
@@ -61,6 +66,7 @@ fun MainScreen(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var page by rememberSaveable { mutableStateOf(MainPage.Tabs) }
+    var schoolTypeName by rememberSaveable { mutableStateOf<String?>(null) }
     val backdrop = rememberLayerBackdrop()
     val homeState by homeViewModel.state.collectAsStateWithLifecycle()
     val dormState by dormViewModel.state.collectAsStateWithLifecycle()
@@ -78,7 +84,11 @@ fun MainScreen(
     }
 
     BackHandler(enabled = page != MainPage.Tabs) {
-        page = MainPage.Tabs
+        page = when (page) {
+            MainPage.SchoolList -> MainPage.SchoolType
+            MainPage.SchoolType -> MainPage.DormDetail
+            else -> MainPage.Tabs
+        }
     }
 
     when (page) {
@@ -122,8 +132,34 @@ fun MainScreen(
 
         MainPage.DormDetail -> DormDetailScreen(
             dorm = dormState.dorm,
+            onPickSchool = { page = MainPage.SchoolType },
             onBack = { page = MainPage.Tabs },
         )
+
+        MainPage.SchoolType -> SchoolTypeScreen(
+            onPick = { type ->
+                schoolTypeName = type.name
+                page = MainPage.SchoolList
+            },
+            onBack = { page = MainPage.DormDetail },
+        )
+
+        MainPage.SchoolList -> {
+            val type = schoolTypeName?.let { runCatching { SchoolType.valueOf(it) }.getOrNull() }
+            if (type == null) {
+                // 状态丢失（例如进程恢复）时退回上一步，避免空页面
+                LaunchedEffect(Unit) { page = MainPage.SchoolType }
+            } else {
+                SchoolListScreen(
+                    type = type,
+                    selectedName = dormState.dorm?.school,
+                    onPick = { school ->
+                        dormViewModel.setSchool(school.name) { page = MainPage.DormDetail }
+                    },
+                    onBack = { page = MainPage.SchoolType },
+                )
+            }
+        }
     }
 }
 

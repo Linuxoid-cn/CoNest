@@ -5,6 +5,7 @@ import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
@@ -50,4 +51,8 @@ interface ConestApi {
     /** `GET /dorms/current` — 当前宿舍；未加入时返回业务码 2003。 */
     @GET("dorms/current")
     suspend fun currentDorm(): ApiEnvelope<DormDto>
+
+    /** `PATCH /dorms/current` — 改宿舍名 / 学校，返回更新后的宿舍。 */
+    @PATCH("dorms/current")
+    suspend fun updateDorm(@Body body: UpdateDormRequest): ApiEnvelope<DormDto>
 }

@@ -94,6 +94,24 @@ class DormViewModel(private val repository: DormRepository) : ViewModel() {
 
     fun clearFormError() = _state.update { it.copy(formError = null) }
 
+    /** 选校页选完学校后保存。 */
+    fun setSchool(school: String, onSaved: () -> Unit) {
+        if (_state.value.submitting) return
+        viewModelScope.launch {
+            _state.update { it.copy(submitting = true, formError = null) }
+            when (val result = repository.updateSchool(school.trim())) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(submitting = false, dorm = result.data) }
+                    onSaved()
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(submitting = false, formError = result.error.message)
+                }
+            }
+        }
+    }
+
     companion object {
         private const val DORM_NAME_MAX = 20
         private const val INVITE_LENGTH = 6

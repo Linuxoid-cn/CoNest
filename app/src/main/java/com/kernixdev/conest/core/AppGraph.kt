@@ -13,6 +13,7 @@ import com.kernixdev.conest.data.mock.MockProfileStore
 import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.DormRepository
 import com.kernixdev.conest.data.repository.MeRepository
+import com.kernixdev.conest.data.repository.SchoolRepository
 
 /**
  * 手工依赖装配（P1 仍不引入 Hilt，符合「不提前上过度设计」的约束）。
@@ -62,4 +63,7 @@ object AppGraph {
     val meRepository: MeRepository by lazy { MeRepository(conestApi) }
 
     val dormRepository: DormRepository by lazy { DormRepository(conestApi) }
+
+    /** 离线学校名单（assets），只读、进程内缓存。 */
+    val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext) }
 }

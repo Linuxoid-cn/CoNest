@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -42,6 +44,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun DormDetailScreen(
     dorm: DormDto?,
+    onPickSchool: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -86,6 +89,23 @@ fun DormDetailScreen(
                         Text(
                             text = stringResource(R.string.dorm_member_count, dorm.memberCount),
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.dorm_school_label))
+                                Text(
+                                    text = dorm.school
+                                        ?: stringResource(R.string.dorm_school_empty),
+                                )
+                            }
+                            TextButton(
+                                text = stringResource(R.string.dorm_school_pick),
+                                onClick = onPickSchool,
+                            )
+                        }
                     }
                 }
 

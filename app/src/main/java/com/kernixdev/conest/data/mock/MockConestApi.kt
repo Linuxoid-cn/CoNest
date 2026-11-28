@@ -17,6 +17,7 @@ import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
+import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
@@ -185,6 +186,17 @@ class MockConestApi(
         return ok(dorm.toDto())
     }
 
+    override suspend fun updateDorm(body: UpdateDormRequest): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        if (dormStore.currentDormOf(user.email) == null) return fail(2003, "还没有加入宿舍")
+        val name = body.name?.trim()
+        if (name != null && name.length > DORM_NAME_MAX) return fail(1001, "宿舍名最多 20 个字符")
+        val updated = dormStore.update(user.email, name = name, school = body.school)
+            ?: return fail(2003, "还没有加入宿舍")
+        return ok(updated.toDto())
+    }
+
     // ------------------------------------------------------------------ 内部实现
 
     /** 从令牌还原当前用户；令牌过期/缺失返回 null。 */
@@ -196,6 +208,7 @@ class MockConestApi(
         inviteCode = inviteCode,
         memberCount = memberEmails.size,
         createdAt = createdAt,
+        school = school,
         role = null,
     )
 
