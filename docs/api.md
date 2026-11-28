@@ -171,6 +171,14 @@ POST /auth/logout
 { "nickname": "Kernix" }
 ```
 
+补充约定（P2 实现时确认）：
+
+- **没出现的字段、以及显式 `null`，一律表示「不修改」**（不是清空）。当前不支持清空昵称/头像。
+- `nickname`：1–20 个字符，首尾空白由服务端 trim。
+- `avatarUrl`：服务端只当作不透明字符串保存（不校验可访问性）；Mock 阶段客户端会传本地
+  `file://` 路径，接真实 OpenList 后应传 `POST /files/upload-ticket` 返回的 https 地址。
+- 成功返回**更新后的完整资料**（结构同 `GET /me`），客户端据此刷新本地会话，无需再拉一次。
+
 `GET /avatars/presets`：
 
 ```json
@@ -493,7 +501,6 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 | 实时推送 | P4 用定时器模拟 `member.*` 事件 |
 
 ### 8.1 认证相关的 Mock 行为（P1）
-
 | 场景 | 行为 |
 | --- | --- |
 | 验证码 | 任意 `purpose` 都返回成功，实际校验值固定 `123456` |
@@ -502,6 +509,16 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 | 令牌 | `mock.<base64(用户 JSON)>.<过期时间戳>`，`GET /me` 直接从令牌还原用户，因此杀进程重开仍是登录态 |
 | 刷新 | `POST /auth/refresh` 用令牌里的用户重新签发；令牌过期/被改 → `1005` |
 | 登出 | 返回 `code = 0`、`data = null` |
+
+### 8.2 个人资料相关的 Mock 行为（P2）
+
+| 场景 | 行为 |
+| --- | --- |
+| `PATCH /me` | 写入 `filesDir/mock_profiles.json`（键 = 邮箱），返回更新后的完整资料；`null` 字段表示不改 |
+| `GET /me` | 有落盘资料就返回它，否则从令牌还原（所以改完昵称重启仍在） |
+| 头像地址 | Mock 阶段客户端回填的是本地 `file://.../files/avatars/avatar_*.jpg`，**不是网络图片**；接 OpenList 后换成 https 地址 |
+| `GET /avatars/presets` | 返回 `preset_01..04` 四条占位地址，P2 只打通链路、界面不展示 |
+| `POST /files/upload-ticket` | `sizeBytes <= 0` 或 `> 5 MB` → `4001`；否则返回模拟的 OpenList 票据与 `fileUrl` |
 
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 

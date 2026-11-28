@@ -1,7 +1,7 @@
 # CoNest 交接文档（HANDOFF）
 
 > 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
-> 更新时间：2026-11-28（P0、P1 已完成）
+> 更新时间：2026-11-28（P0、P1、P2 已完成）
 
 ---
 
@@ -12,6 +12,7 @@
 
 - **P0 完成**：工程改造、接口层、Mock 可切换、`docs/api.md` 契约冻结。
 - **P1 完成**：邮箱+密码+验证码注册/登录、60s 倒计时、token 持久化（DataStore）、401 自动刷新、登出、中文错误提示。
+- **P2 完成**：昵称修改、字母头像、相册选图（本地预览 + 直传票据链路）、头像预设接口预留、资料改动实时同步到全局会话。
 
 已推送私有仓库：`https://github.com/Linuxoid-cn/CoNest`（仓库名沿用应用名 CoNest）。
 
@@ -90,7 +91,7 @@
 | --- | --- | --- |
 | **P0 改造与接口层** | 包名/应用名、移除演示业务、主题、单 Activity 导航壳、Retrofit+OkHttp 网络层（统一响应/错误/加载态）、Mock 可切换、`docs/api.md` | ✅ **已完成**（2026-11-28） |
 | **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | ✅ **已完成**（2026-11-28） |
-| **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | 未开始 |
+| **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | ✅ **已完成**（2026-11-28） |
 | **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | 未开始 |
 | **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
 | **P5 记账** | 新增账单页（金额两位小数 + 币种切换 + 说明 + 付款人选择）、账单列表（倒序、时区） | 未开始 |
@@ -113,6 +114,13 @@ P1 验收记录（同一台 AVD，adb 实际操作 + uiautomator dump 校验）�
 - 会话持久化：`am force-stop` 后重启 → 直接进主界面（DataStore 令牌 + `/me` 校验）。
 - 登出：「我的」→ 退出登录 → 回到登录页，表单已清空（含密码）。
 - 自动刷新：`TokenAuthenticator` 在 401 时用 refreshToken 换新会话并重放请求（Mock 不产生 401，真实后端生效）。
+
+P2 验收记录（同一台 AVD，adb 实际操作 + `run-as` 查落盘文件）：
+
+- 改昵称：`我的 → 修改 → Ame → 保存` → 页面提示「昵称已更新」，头像字母同步变 `A`；回到首页，自检卡显示「已连通：Ame」。
+- 换头像：`更换头像 → 系统 Photo Picker → 选图` → 提示「头像已更新」，圆形头像显示所选图片。
+- 重启校验：`am force-stop` + 重启 → 昵称 `Ame`、图片头像仍在（`/me` 读 `MockProfileStore`）。
+- 落盘检查：`files/mock_profiles.json` = `{"kernix@conest.local":{...,"nickname":"Ame","avatarUrl":"file://.../files/avatars/avatar_*.jpg"}}`；`files/avatars/` 只留最新一张。
 
 ## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
 
@@ -140,7 +148,7 @@ P1 验收记录（同一台 AVD，adb 实际操作 + uiautomator dump 校验）�
 
 1. 工作目录设为 `D:\Project\APP`；
 2. 先读本文件 + `docs/api.md`（账单相关再读 `docs/expense-versions.md`）；
-3. 从 **P2（个人资料：昵称修改、字母头像、相册选图 + Mock 上传）** 开始，一次只做一期；
+3. 从 **P3（宿舍：创建宿舍 / 展示并复制 6 位邀请码 / 邀请码加入 / 宿舍信息页）** 开始，一次只做一期；
 4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
 
 ## 8. 交付物清单
@@ -159,18 +167,20 @@ app/src/main/java/com/kernixdev/conest/
 │       ├── ApiResult.kt                 Success / Failure + map/dataOrNull
 │       ├── ApiCall.kt                   apiCall {} / apiCallUnit {}：异常收敛成 ApiResult
 │       ├── AppJson.kt                   全局 Json 配置
-│       ├── ConestApi.kt                 业务接口（P0：GET /me）
+│       ├── ConestApi.kt                 业务接口（getMe / updateMe / avatarPresets / upload-ticket）
 │       ├── AuthApi.kt                   认证接口（P1：code / register / login / refresh / logout）
 │       ├── TokenStore.kt                DataStore 持久化 + 内存 StateFlow（拦截器同步读）
 │       ├── AuthInterceptor.kt           附加 Authorization: Bearer
 │       ├── TokenAuthenticator.kt        401 → refreshToken 换新会话 → 重放（限一次）
 │       ├── JsonConverterFactory.kt      自定义 kotlinx.serialization 转换器
 │       ├── NetworkModule.kt             authClient / apiClient 两套 OkHttp + Retrofit
-│       └── dto/{MeDto,AuthDtos}.kt
+│       └── dto/{MeDto,AuthDtos,MeDtos}.kt
 ├── data/
 │   ├── mock/MockConestApi.kt            同时实现 ConestApi + AuthApi 的假数据源
-│   ├── repository/MeRepository.kt
-│   ├── repository/AuthRepository.kt     注册/登录/验证码/登出/启动恢复
+│   ├── mock/MockProfileStore.kt         Mock 的「服务端用户表」，落盘 mock_profiles.json
+│   ├── local/AvatarStore.kt             相册图复制到私有目录 + 本地 URI ↔ 路径
+│   ├── repository/MeRepository.kt       资料读改 / 头像预设 / 上传票据
+│   ├── repository/AuthRepository.kt     注册/登录/验证码/登出/启动恢复/会话同步
 │   └── session/SessionState.kt          Loading / LoggedOut / LoggedIn(user)
 └── ui/
     ├── AppRoot.kt                       会话 → 页面路由（Splash / 认证 / 主界面）
@@ -180,8 +190,8 @@ app/src/main/java/com/kernixdev/conest/
     ├── auth/{AuthScreen,AuthViewModel,AuthFormState}.kt   登录/注册（60s 倒计时）
     ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt
     ├── bills/BillsScreen.kt             占位（P5/P6）
-    ├── profile/ProfileScreen.kt         账号信息 + 字母头像 + 退出登录
-    └── theme/{Theme,Type,GlassSupport}.kt
+    ├── profile/{ProfileScreen,ProfileViewModel}.kt        头像 / 昵称 / 登出
+    └── theme/{Theme,Type,GlassSupport,Colors}.kt
 
 docs/api.md              接口契约（含错误码、学期、账单版本链、WS）
 docs/expense-versions.md 账单 commit / 哈希链规范 + 服务端写入流程 + 前端校验

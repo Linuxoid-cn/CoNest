@@ -4,7 +4,7 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0、P1 完成**（工程改造 + 接口层 + Mock 可切换；邮箱注册/登录 + token 持久化 + 自动刷新 + 登出）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0、P1、P2 完成**（工程改造 + 接口层 + Mock 可切换；邮箱注册/登录 + token 持久化 + 自动刷新 + 登出；昵称修改 + 头像）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
 
 ---
 
@@ -124,6 +124,18 @@ Mock 模式下应出现：
 
 ---
 
+## 个人资料（P2）
+
+- **昵称**：`我的 → 修改` 弹窗编辑，`PATCH /me` 保存；成功后同步全局会话，首页自检卡与「我的」页立即用新昵称。
+- **头像**：点头像或「更换头像」→ 系统 **Photo Picker**（无需存储权限）→ 图片复制到 `filesDir/avatars/`（相册 URI 只有临时权限，复制后重启仍可显示）。
+- **上传链路**：选图后先 `POST /files/upload-ticket` 申请 OpenList 直传票据，再 `PATCH /me` 回填头像地址。
+  Mock 阶段回填的是本地 `file://` 路径（保证离线可预览）；接真实 OpenList 后改成票据返回的 https 地址，届时需要引入图片加载库来显示网络头像。
+- **字母头像**：没有图片时显示昵称首字母（圆形、主题主色底）。
+- **预设头像**：`GET /avatars/presets` 已打通（Mock 返回 4 条占位），界面暂不展示——等后端给出真实图片地址再上。
+- **落盘**：`files/mock_profiles.json`（Mock 的「服务端用户表」）+ `files/avatars/avatar_*.jpg`（只保留最新一张）。
+
+---
+
 ## 构建与运行
 
 ```powershell
@@ -158,6 +170,13 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
   填 `123456` + 密码 + 昵称 → 注册成功并自动登录（主页昵称 = 填的昵称）。
 - `am force-stop` 后重启 → 直接进主界面（令牌持久化生效）。
 - 「我的」→ 退出登录 → 回登录页，表单（含密码）已清空。
+
+**P2**
+
+- 改昵称：`我的 → 修改 → Ame → 保存` → 提示「昵称已更新」，字母头像变 `A`，首页自检卡同步显示 `Ame`。
+- 换头像：Photo Picker 选图 → 提示「头像已更新」，圆形头像显示所选图片。
+- `am force-stop` 后重启 → 昵称与图片头像仍在。
+- `run-as` 检查：`files/mock_profiles.json` 记录了昵称与头像地址，`files/avatars/` 只留最新一张。
 
 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 
