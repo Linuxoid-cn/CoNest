@@ -80,7 +80,7 @@
 - 修复：学期保存成功后表单不收起（`state.term` 更新时同步收起编辑态）。
 - 验收：AVD 实测 —— 月/日/周/年范围与合计正确（周为 11-23~11-29，ISO 周一）；学期卡写入 `mock_dorms.json` 后统计范围变 2026-09-01~2027-01-31；详情显示 v1 + 链校验通过（1 版）；编辑金额 32.50→35.00、说明追加后变成 v2、历史 2 版、链校验通过（2 版）；`docs/expense-versions.md` §3.2 三条测试向量 + 篡改检测用临时 `kotlinc` 跑通；`run-as` 取出 `mock_expenses.json` 后用 PowerShell 独立实现重算三版 hash **全部匹配**；手工改库里 v1 的 `amountMinor` 后重启，详情页如期显示「第 1 版校验失败」。
 
-## P7 — 打磨（commit 待补）
+## P7 — 打磨（commit `3d5a2e5`）
 
 - **三态统一**：新增 `ui/common/StatusCards`（`StatusHintCard` / `StatusErrorCard` / `StatusEmptyCard`），账单、账单详情、宿舍详情、选校四处替换各写一套的提示卡片；学校名单加载失败现在有「重试」。
 - **触底自动翻页**：账单列表滚动到距底部 600px 内自动拉下一页，去掉手动「加载更多」按钮；滚动监听用 `snapshotFlow`，不把 `scrollState.value` 读在组合期（避免每像素重组整页）。
@@ -88,6 +88,6 @@
 - **性能测量**：`dumpsys gfxinfo` 采样 —— 本 AVD 的 `ro.hardware.egl=emulation`（软件渲染），宿舍详情页（无列表）滑动中位数已 ~101ms/帧，账单列表（60 行）~129ms/帧，说明这台模拟器无法代表真机帧率；只确认了「列表未引入数量级恶化」，真机帧率需要另测（记在 TODO）。
 - 剩余待用户决策项不变（跨币种、编辑权限、作废、学期历史等），见 `TODO.md`。
 
-## 文档体系（commit 待补）
+## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。
