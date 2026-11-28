@@ -1,5 +1,11 @@
 # CoNest 服务端（零第三方依赖）
 
+> **先看这里（2026-11 更新）**：本文件里 P0–P13 时代的部分描述已过时（例如「仪表盘无鉴权」「41/83 条路由」）。
+> 现在的对接事实是：**122 条路由**、后台 `/` 与 `/api/v1/admin/**` **需要账号密码登录**（初始超管 `CoNest`
+> 的密码每次启动重新生成、只打印在容器日志里），健康检查走公开的 `GET /api/v1/health`。
+> 部署、升级、备份、排障请以 **[`docs/server-deploy.md`](../docs/server-deploy.md)** 为准；
+> 接口契约以 **[`docs/api.md`](../docs/api.md)** 为准。
+
 `docs/api.md` 那套契约（P0–P9）的**可跑实现**：JDK 17 自带的 `com.sun.net.httpserver.HttpServer`
 + `kotlinx.serialization.json`，数据落本地 JSON 文件，进程重启不丢。
 
