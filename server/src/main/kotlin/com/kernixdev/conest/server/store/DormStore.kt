@@ -1,14 +1,21 @@
 package com.kernixdev.conest.server.store
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.SecureRandom
 import java.time.OffsetDateTime
 import java.util.UUID
 
-/** 学期区间（按宿舍保存；`null` = 还没配置）。 */
+/**
+ * 一份学期（一个宿舍可以有多份）。
+ *
+ * `id` = `term_<uuid8>`；老数据（单学期时代）没有 id，加载时补一个。
+ */
 @Serializable
 data class StoredTerm(
+    val id: String = "",
     val name: String = "",
     val startDate: String = "",
     val endDate: String = "",
@@ -17,6 +24,7 @@ data class StoredTerm(
 )
 
 /** 一条宿舍记录。 */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class StoredDorm(
     val id: String,
@@ -26,9 +34,22 @@ data class StoredDorm(
     val memberEmails: List<String> = emptyList(),
     /** 邮箱 → 加入时间（ISO-8601）；缺失时回退到 [createdAt]。 */
     val joinedAt: Map<String, String> = emptyMap(),
+    /** 多学期：读写都走这里；顺序不保证，出参由调用方排序。 */
+    val terms: List<StoredTerm> = emptyList(),
+    /**
+     * 旧单学期字段（P6 时代只有一份学期）。
+     *
+     * 只用于**读老数据**：`DormStore.load()` 会把它迁移进 [terms] 并清空；
+     * `@EncodeDefault(NEVER)` 保证迁移后写回时不再出现这个字段，文件里只留 `terms`。
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val term: StoredTerm? = null,
     /** 宿舍长邮箱：创建者默认是宿舍长，之后可转让。 */
     val leaderEmail: String = "",
+    /** 邀请码签发时间（ISO-8601）：改有效期时以「当前时间」重新签发，邀请码本身不变。 */
+    val inviteCodeIssuedAt: String = "",
+    /** 邀请码有效期（秒）；`null` = 永久有效（老宿舍默认也是永久）。 */
+    val inviteCodeTtlSeconds: Long? = null,
 )
 
 /** `dorms.json` 的顶层结构。`assignments`: 邮箱 → 宿舍 id（一个用户只能属于一个宿舍）。 */
@@ -43,7 +64,8 @@ data class DormDb(
  *
  * 所有方法都 `synchronized`，配合 `Main` 的单线程处理，确保并发写不会把 JSON 写坏。
  *
- * 邀请码：6 位大写字母 + 数字，永久有效；排除容易看错的 `I` / `O` / `0` / `1`。
+ * 邀请码：6 位大写字母 + 数字；默认永久有效，可设置 TTL（见 [reissueInvite]）。
+ * 排除容易看错的 `I` / `O` / `0` / `1`。
  */
 class DormStore(dataDir: File) {
 
@@ -66,6 +88,10 @@ class DormStore(dataDir: File) {
         return db.dorms.firstOrNull { it.inviteCode.equals(code, ignoreCase = true) }
     }
 
+    /** 宿舍总数（仪表盘计数用）。 */
+    @Synchronized
+    fun count(): Int = db.dorms.size
+
     @Synchronized
     fun create(leaderEmail: String, name: String): StoredDorm {
         val now = OffsetDateTime.now().toString()
@@ -78,6 +104,9 @@ class DormStore(dataDir: File) {
             memberEmails = listOf(email),
             joinedAt = mapOf(email to now),
             leaderEmail = email,
+            // 新建的宿舍默认邀请码永久有效（与 docs/api.md §4 一致）
+            inviteCodeIssuedAt = now,
+            inviteCodeTtlSeconds = null,
         )
         db = db.copy(
             dorms = db.dorms + dorm,
@@ -139,12 +168,47 @@ class DormStore(dataDir: File) {
         return updateDorm(dormId) { it.copy(leaderEmail = newLeaderEmail.trim().lowercase()) }
     }
 
-    @Synchronized
-    fun termOf(dormId: String): StoredTerm? = db.dorms.firstOrNull { it.id == dormId }?.term
+    // ------------------------------------------------------------------ 多学期
 
     @Synchronized
-    fun updateTerm(dormId: String, term: StoredTerm): StoredDorm? =
-        updateDorm(dormId) { it.copy(term = term) }
+    fun termsOf(dormId: String): List<StoredTerm> =
+        db.dorms.firstOrNull { it.id == dormId }?.terms.orEmpty()
+
+    @Synchronized
+    fun addTerm(dormId: String, term: StoredTerm): StoredDorm? =
+        updateDorm(dormId) { it.copy(terms = it.terms + term) }
+
+    /** 整份替换（按 id 匹配）；宿舍或学期不存在返回 null。 */
+    @Synchronized
+    fun replaceTerm(dormId: String, term: StoredTerm): StoredDorm? {
+        val dorm = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        if (dorm.terms.none { it.id == term.id }) return null
+        return updateDorm(dormId) { it.copy(terms = it.terms.map { old -> if (old.id == term.id) term else old }) }
+    }
+
+    /** 删除一份学期；宿舍或学期不存在返回 null。 */
+    @Synchronized
+    fun deleteTerm(dormId: String, termId: String): StoredDorm? {
+        val dorm = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        if (dorm.terms.none { it.id == termId }) return null
+        return updateDorm(dormId) { it.copy(terms = it.terms.filterNot { old -> old.id == termId }) }
+    }
+
+    // ------------------------------------------------------------------ 邀请码有效期
+
+    /**
+     * 重新签发邀请码有效期：`inviteCodeIssuedAt` 改成当前时间，**邀请码字符串不动**。
+     *
+     * `ttlSeconds = null` → 永久有效。
+     */
+    @Synchronized
+    fun reissueInvite(dormId: String, ttlSeconds: Long?): StoredDorm? =
+        updateDorm(dormId) {
+            it.copy(
+                inviteCodeIssuedAt = OffsetDateTime.now().toString(),
+                inviteCodeTtlSeconds = ttlSeconds,
+            )
+        }
 
     // ------------------------------------------------------------------ 内部
 
@@ -179,7 +243,22 @@ class DormStore(dataDir: File) {
             System.err.println("dorms.json 解析失败，按空宿舍库启动（旧文件保留未覆盖）：${file.absolutePath}")
             return DormDb()
         }
-        return decoded
+        // 老数据迁移（幂等）：单学期 term → terms 一份；缺 id 的学期补 id；缺签发时间的邀请码用建宿舍时间
+        return decoded.copy(dorms = decoded.dorms.map(::migrate))
+    }
+
+    private fun migrate(dorm: StoredDorm): StoredDorm {
+        val legacy = dorm.term
+        val terms = when {
+            dorm.terms.isNotEmpty() -> dorm.terms.map { if (it.id.isBlank()) it.copy(id = newTermId()) else it }
+            legacy != null -> listOf(legacy.copy(id = legacy.id.ifBlank { newTermId() }))
+            else -> emptyList()
+        }
+        return dorm.copy(
+            terms = terms,
+            term = null,
+            inviteCodeIssuedAt = dorm.inviteCodeIssuedAt.ifBlank { dorm.createdAt },
+        )
     }
 
     private fun persist() {
@@ -187,10 +266,29 @@ class DormStore(dataDir: File) {
         StoreFiles.writeAtomically(file, text)
     }
 
-    private companion object {
+    companion object {
         const val INVITE_LENGTH = 6
 
         /** 大写字母 + 数字，去掉易混淆的 I / O / 0 / 1。 */
         const val INVITE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+        /** 生成学期 id：`term_<uuid8>`。 */
+        fun newTermId(): String = "term_" + UUID.randomUUID().toString().replace("-", "").take(8)
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// 学期排序 / 当前学期（宿舍与账单统计共用同一套规则，避免两处口径不一致）
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * 「当前学期」= `endDate` 最晚的那一份（同 `endDate` 再比 `startDate`、`id`，保证结果稳定）。
+ *
+ * 老接口 `GET /dorms/current/term` 与统计 `period=term` 缺省 `termId` 都用它。
+ */
+fun List<StoredTerm>.currentTerm(): StoredTerm? =
+    maxWithOrNull(compareBy({ it.endDate }, { it.startDate }, { it.id }))
+
+/** `GET /dorms/current/terms` 的固定顺序：`startDate` 升序（同起点按 `endDate`、`id`）。 */
+fun List<StoredTerm>.sortedByStartDate(): List<StoredTerm> =
+    sortedWith(compareBy({ it.startDate }, { it.endDate }, { it.id }))

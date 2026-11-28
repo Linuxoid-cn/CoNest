@@ -128,6 +128,22 @@
 - **服务端骨架**：纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖，离线可构建），实现 31 条路由：认证、资料、宿舍（创建/加入/改名/移除/转让/学期）、账单（列表/新增/编辑/作废/恢复/历史/校验/统计，commit 全部落服务端）、学校名单（classpath 复用 `app/src/main/assets`）；数据 JSON 落 `server/data/`（`.tmp` + ATOMIC_MOVE），`/realtime` 暂返 501。
 - **验收**：`:app:assembleDebug`、`:app:testDebugUnitTest`（25 条）、`:shared:build`、`:server:compileKotlin` 全绿；`server/scripts/smoke.ps1` 66 项端到端断言全通过（含作废→恢复后 `verify` 仍 `valid:true`、统计排除已作废、`3002`/`3005`/`3006` 等错误路径、强杀重启后数据仍在）；客户端 AVD 实测撤销作废（列表变「改」、统计恢复 ¥192.50）、宿舍改名、移除成员（4 人 → 3 人）。
 
+## P10 — 导出 / 多学期 / 审计 / 通知 / 头像 / Docker 仪表盘（本次提交）
+
+- **账单导出 Excel**：`ui/bills/BillExporter.kt` 零依赖手写最小 XLSX（`ZipOutputStream` + `inlineStr`，无 sharedStrings/styles），列：时间/金额/币种/类别/说明/付款人/分摊人数/状态/版本；账单页顶栏新增导出图标，落 `cacheDir/exports` 并通过 `FileProvider` 分享；全量自动翻页，超过 500 条截断并提示。
+- **「改」徽标紫色化**：`ExpenseVisuals` 新增 `EditPurple`（容器 `alpha=0.16`），列表与详情「变更记录」里的「编辑」统一紫底紫字；创建蓝、作废红、恢复蓝紫。
+- **多学期历史**：`TermDto` 加 `id`，宿舍可保存多份学期（`GET/POST/PATCH/DELETE /dorms/current/terms`，旧 `/term` 兼容）；宿舍页学期卡改成列表（改/删/新增 + 两套模板），统计「学期」下新增学期胶囊，`summary?termId=` 指定区间。
+- **邀请码有效期**：`PATCH /dorms/current/invite`（`ttlSeconds`，`null`=永久；≤10 年），加入时过期返回 `2004`；宿舍页显示「永久有效 / 剩 6 天 3 小时 / 已过期」，弹窗用数字 + 分钟/小时/天/月/年/永久；`InviteTtl` 纯逻辑带单测。
+- **宿舍审计日志**：服务端 append-only `dorm_events.json`（8 种事件），`GET /dorms/current/audit` 只读、倒序、可按 type 过滤；宿舍页底部「管理日志」触底加载，**客户端没有任何写入口**。
+- **被移除提示页**：`GET /me/removed` + `RemovedNoticeCard`，宿舍空态显示「你已被移出 X（时间，操作人）」并给创建/加入入口。
+- **本地通知**：`NotificationHelper` 三渠道（新账单 / 成员变动 / 系统），实时事件 + **45s 轮询兜底**（服务端 WS 还是 501），共用 `alreadyNotified` 去重；API 33+ 一次性请求通知权限。
+- **网络头像**：引入 Coil 3（`coil-compose` + `coil-network-okhttp`，登记 `libs.versions.toml`），`AvatarBadge` 支持 https 头像，失败回退首字母；Mock 里用 DiceBear 地址验证链路。
+- **服务端升级**：41 条路由（多学期 / 邀请码 TTL / 审计 / `/me/removed` / 仪表盘），`AdminService` 出 HTML + `/api/v1/admin/overview`（计数、审计、路由表、存储文件），无鉴权仅内网；`server/scripts/smoke.ps1` 扩到 **115 项断言**。
+- **Docker 化**：`server/Dockerfile`（多阶段：jdk 构建 `installDist` → jre 运行，`USER conest`、`VOLUME /data`、healthcheck）、`docker-compose.yml`（context 仓库根、8080、`conest-data`）、`.dockerignore`、`run.ps1`；Linux 三条命令部署。
+- **客户端对接**：`conest.mockApi=false` + `http://127.0.0.1:8080/api/v1/`，模拟器 `adb reverse tcp:8080 tcp:8080`；`ApiCall` 修正为**优先解析错误响应体里的业务码**（`2003/3002/3005/3006` 才能正确分流）；manifest 打开 `usesCleartextTraffic`（本地 http 开发）。
+- **单测**：新增 `InviteTtlTest`（5）、`BillExporterTest`（7），共 **37 条**全绿。
+- **验收**：Docker 镜像本机构建成功并运行（`Up (healthy)`）；客户端登录 → 建房（`Docker－Do－rm512`）→ 记 ¥66 → 导出 xlsx（openpyxl 校验 2 行 × 9 列、金额为数字）→ 仪表盘 `users=3 dorms=3 expenses=3 commits=3 audit=5`；`GET /` 返回仪表盘 HTML（含版本、计数、审计表、41 条路由）。
+
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

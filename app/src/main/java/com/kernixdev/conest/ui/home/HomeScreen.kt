@@ -32,6 +32,7 @@ import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.Pill
+import com.kernixdev.conest.ui.common.RemovedNoticeCard
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.theme.AppTheme
@@ -94,6 +95,15 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     GreetingHeader(me = me)
+
+                    // 被移出宿舍：宿舍空态上方给红色提示卡（HomeScreen 与 DormSetupScreen 各一处，账单页不重复堆）
+                    if (dormState.showRemovedNotice) {
+                        RemovedNoticeCard(
+                            removed = dormState.removed.first(),
+                            onRecreate = onOpenDorm,
+                            onJoin = onOpenDorm,
+                        )
+                    }
 
                     DormCard(
                         state = dormState,

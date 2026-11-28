@@ -67,14 +67,19 @@ private suspend fun <T : Any> runCatchingApi(block: suspend () -> T): ApiResult<
         ApiResult.Failure(ApiError.Unexpected(e.message ?: "未知错误"))
     }
 
-/** HTTP 错误优先取响应体里的中文 `message`，取不到再按状态码兜底。 */
+/**
+ * HTTP 错误处理：先解析响应体里的统一包，**有业务码就优先按业务错误返回**
+ * （例如 `2003` 没有宿舍、`3002` 版本冲突、`3005` 不是宿舍长），
+ * 这样 Repository / UI 才能按 `code` 分支，而不是只拿到一个 HTTP 状态。
+ * 解析不出发夹包时，再按状态码兜底。
+ */
 private fun HttpException.toApiError(): ApiError {
     val status = code()
-    val serverMessage = runCatching {
+    val envelope = runCatching {
         response()?.errorBody()?.string()?.let { raw ->
-            AppJson.decodeFromString(ApiEnvelope.serializer(JsonElement.serializer()), raw).message
+            AppJson.decodeFromString(ApiEnvelope.serializer(JsonElement.serializer()), raw)
         }
-    }.getOrNull()?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     val fallback = when (status) {
         400 -> "请求参数有误"
@@ -82,9 +87,17 @@ private fun HttpException.toApiError(): ApiError {
         403 -> "没有权限执行该操作"
         404 -> "接口不存在或数据已被删除"
         409 -> "数据已被修改，请刷新后重试"
+        410 -> "数据已过期"
         429 -> "操作太频繁，请稍后再试"
         in 500..599 -> "服务器开小差了，请稍后重试"
         else -> "请求失败（HTTP $status）"
     }
-    return ApiError.Http(status, serverMessage ?: fallback)
+
+    if (envelope != null && envelope.code != 0) {
+        return ApiError.Business(
+            code = envelope.code,
+            message = envelope.message.ifBlank { fallback },
+        )
+    }
+    return ApiError.Http(status, envelope?.message?.takeIf { it.isNotBlank() } ?: fallback)
 }

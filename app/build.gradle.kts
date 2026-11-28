@@ -83,6 +83,10 @@ dependencies {
     implementation(libs.miuix.glass)
     implementation(libs.miuix.icons)
 
+    // 网络头像（P11）：Coil 3 + OkHttp 网络层；本地 file:// 头像仍走 BitmapFactory
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     // token 持久化：官方 DataStore（协程/Flow 原生，替代 SharedPreferences；P1 登录态需要）

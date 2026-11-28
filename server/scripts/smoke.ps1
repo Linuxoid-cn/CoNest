@@ -362,6 +362,293 @@ Check "登录带错验证码 -> 1003" ($badJson.Json.code -eq 1003) $badJson.Jso
 $emptyBody = Api -Method POST -Path "/auth/login" -Token $tokenA
 Check "空请求体 -> 1001/400" ($emptyBody.Json.code -eq 1001) $emptyBody.Json.code
 
+# ---------------------------------------------------------------- 9. 多学期（新增）
+Write-Host "9) 多学期（CRUD + 统计区间）"
+
+# 任意路径的原始 GET（`/` 与 `/favicon.ico` 不在 /api/v1 前缀下）
+function Raw {
+    param([string]$Path)
+    $request = [System.Net.HttpWebRequest]::Create("$BaseUrl$Path")
+    $request.Method = 'GET'
+    $request.Timeout = 30000
+    try {
+        $response = $request.GetResponse()
+    } catch [System.Net.WebException] {
+        $response = $_.Exception.Response
+    }
+    $status = [int]$response.StatusCode
+    $reader = New-Object System.IO.StreamReader($response.GetResponseStream(), $script:utf8)
+    $text = $reader.ReadToEnd()
+    $reader.Dispose()
+    $response.Dispose()
+    $json = $null
+    try { $json = $text | ConvertFrom-Json } catch { }
+    return [pscustomobject]@{ Status = $status; Text = $text; Json = $json }
+}
+
+$emailC = "smoke-c-$RunId@conest.local"
+$emailD = "smoke-d-$RunId@conest.local"
+$emailE = "smoke-e-$RunId@conest.local"
+$loginC = Api -Method POST -Path "/auth/login" -Body @{ email = $emailC; password = $password }
+$tokenC = $loginC.Json.data.accessToken
+$userC = $loginC.Json.data.user
+$loginD = Api -Method POST -Path "/auth/login" -Body @{ email = $emailD; password = $password }
+$tokenD = $loginD.Json.data.accessToken
+$userD = $loginD.Json.data.user
+$loginE = Api -Method POST -Path "/auth/login" -Body @{ email = $emailE; password = $password }
+$tokenE = $loginE.Json.data.accessToken
+
+$dormC = Api -Method POST -Path "/dorms" -Body @{ name = "学期宿舍$RunId" } -Token $tokenC
+Check "C 建宿舍 -> 邀请码默认永久（ttl/expiresAt 均 null，issuedAt 非空）" (
+    $dormC.Json.code -eq 0 -and $null -eq $dormC.Json.data.inviteCodeTtlSeconds -and
+    $null -eq $dormC.Json.data.inviteCodeExpiresAt -and $dormC.Json.data.inviteCodeIssuedAt -ne ""
+) ($dormC.Json.data | ConvertTo-Json -Compress)
+$dormCId = $dormC.Json.data.id
+$inviteC = $dormC.Json.data.inviteCode
+
+$joinD = Api -Method POST -Path "/dorms/join" -Body @{ inviteCode = $inviteC } -Token $tokenD
+Check "D 用邀请码加入 C 的宿舍" ($joinD.Json.code -eq 0 -and $joinD.Json.data.memberCount -eq 2) ($joinD.Json | ConvertTo-Json -Compress)
+
+$term1 = Api -Method POST -Path "/dorms/current/terms" -Token $tokenC -Body @{
+    name = "第一学期"; startDate = "2026-09-01"; endDate = "2027-01-31"
+}
+Check "POST terms -> 生成 term_<uuid8>" (
+    $term1.Json.code -eq 0 -and $term1.Json.data.id -match '^term_[0-9a-f]{8}$'
+) ($term1.Json.data | ConvertTo-Json -Compress)
+$term1Id = $term1.Json.data.id
+
+$term2 = Api -Method POST -Path "/dorms/current/terms" -Token $tokenC -Body @{
+    name = "第二学期"; startDate = "2027-02-20"; endDate = "2027-07-10"
+}
+Check "POST 第二份学期" ($term2.Json.code -eq 0 -and $term2.Json.data.startDate -eq "2027-02-20") ($term2.Json.data | ConvertTo-Json -Compress)
+$term2Id = $term2.Json.data.id
+
+$termList = Api -Method GET -Path "/dorms/current/terms" -Token $tokenC
+Check "GET terms 两份且按 startDate 升序" (
+    $termList.Json.data.items.Count -eq 2 -and
+    $termList.Json.data.items[0].id -eq $term1Id -and
+    $termList.Json.data.items[1].id -eq $term2Id
+) ($termList.Json.data | ConvertTo-Json -Compress)
+
+$termBadRange = Api -Method POST -Path "/dorms/current/terms" -Token $tokenC -Body @{
+    name = "倒置"; startDate = "2027-01-31"; endDate = "2026-09-01"
+}
+Check "POST terms 倒置区间 -> 1001/400" ($termBadRange.Json.code -eq 1001 -and $termBadRange.Status -eq 400) "$($termBadRange.Status) $($termBadRange.Json.code)"
+$termTooLong = Api -Method POST -Path "/dorms/current/terms" -Token $tokenC -Body @{
+    name = "跨度超限"; startDate = "2026-01-01"; endDate = "2028-01-01"
+}
+Check "POST terms 跨度 > 400 天 -> 1001" ($termTooLong.Json.code -eq 1001) "$($termTooLong.Status) $($termTooLong.Json.code)"
+$termBadName = Api -Method POST -Path "/dorms/current/terms" -Token $tokenC -Body @{
+    name = ("长" * 21); startDate = "2026-01-01"; endDate = "2026-02-01"
+}
+Check "POST terms 名称 21 字 -> 1001" ($termBadName.Json.code -eq 1001) "$($termBadName.Status) $($termBadName.Json.code)"
+$termByMember = Api -Method POST -Path "/dorms/current/terms" -Token $tokenD -Body @{
+    name = "成员不许"; startDate = "2026-01-01"; endDate = "2026-02-01"
+}
+Check "非宿舍长建学期 -> 3005/403" ($termByMember.Json.code -eq 3005 -and $termByMember.Status -eq 403) "$($termByMember.Status) $($termByMember.Json.code)"
+
+$termPatch = Api -Method PATCH -Path "/dorms/current/terms/$term1Id" -Token $tokenC -Body @{ name = "第一学期（改）" }
+Check "PATCH term 只改 name，区间不变" (
+    $termPatch.Json.code -eq 0 -and $termPatch.Json.data.name -eq "第一学期（改）" -and
+    $termPatch.Json.data.startDate -eq "2026-09-01" -and $termPatch.Json.data.id -eq $term1Id
+) ($termPatch.Json.data | ConvertTo-Json -Compress)
+$termPatchMissing = Api -Method PATCH -Path "/dorms/current/terms/term_00000000" -Token $tokenC -Body @{ name = "不存在" }
+Check "PATCH 不存在的学期 -> 1001「学期不存在」" (
+    $termPatchMissing.Json.code -eq 1001 -and $termPatchMissing.Json.message -eq "学期不存在"
+) "$($termPatchMissing.Json.code) $($termPatchMissing.Json.message)"
+
+# 两份学期各记一笔，验证 summary?termId 的区间边界
+$expTerm1 = Api -Method POST -Path "/expenses" -Token $tokenC -Body @{
+    amountMinor = 1111; currency = "CNY"; note = "第一学期的一笔"; payerId = $userC.id; occurredAt = "2026-10-15T12:00:00+08:00"
+}
+$expTerm2 = Api -Method POST -Path "/expenses" -Token $tokenC -Body @{
+    amountMinor = 2222; currency = "CNY"; note = "第二学期的一笔"; payerId = $userC.id; occurredAt = "2027-03-15T12:00:00+08:00"
+}
+Check "两份学期各记一笔账单" ($expTerm1.Json.code -eq 0 -and $expTerm2.Json.code -eq 0) "$($expTerm1.Json.code)/$($expTerm2.Json.code)"
+
+$sumT1 = Api -Method GET -Path "/expenses/summary?period=term&termId=$term1Id&tz=Asia/Shanghai" -Token $tokenC
+Check "summary termId=第一学期 -> 2026-09-01~2027-01-31 且只含 1111 分" (
+    $sumT1.Json.data.start -eq "2026-09-01" -and $sumT1.Json.data.end -eq "2027-01-31" -and
+    $sumT1.Json.data.totals.Count -eq 1 -and $sumT1.Json.data.totals[0].totalMinor -eq 1111 -and
+    $sumT1.Json.data.fallback -eq $false
+) ($sumT1.Json.data | ConvertTo-Json -Compress)
+$sumT2 = Api -Method GET -Path "/expenses/summary?period=term&termId=$term2Id&tz=Asia/Shanghai" -Token $tokenC
+Check "summary termId=第二学期 -> 2027-02-20~2027-07-10 且只含 2222 分" (
+    $sumT2.Json.data.start -eq "2027-02-20" -and $sumT2.Json.data.end -eq "2027-07-10" -and
+    $sumT2.Json.data.totals.Count -eq 1 -and $sumT2.Json.data.totals[0].totalMinor -eq 2222
+) ($sumT2.Json.data | ConvertTo-Json -Compress)
+$sumTDefault = Api -Method GET -Path "/expenses/summary?period=term&tz=Asia/Shanghai" -Token $tokenC
+Check "summary period=term 缺省用当前学期（endDate 最晚 = 第二学期）" (
+    $sumTDefault.Json.data.start -eq "2027-02-20" -and $sumTDefault.Json.data.fallback -eq $false
+) ($sumTDefault.Json.data | ConvertTo-Json -Compress)
+$sumTBad = Api -Method GET -Path "/expenses/summary?period=term&termId=term_nope&tz=Asia/Shanghai" -Token $tokenC
+Check "summary 未知 termId -> 1001「学期不存在」" (
+    $sumTBad.Json.code -eq 1001 -and $sumTBad.Status -ne 200 -and $sumTBad.Json.message -eq "学期不存在"
+) "$($sumTBad.Json.code) $($sumTBad.Json.message)"
+
+# 旧接口兼容：GET 当前学期 / PUT 更新最新一份
+$legacyTerm = Api -Method GET -Path "/dorms/current/term" -Token $tokenC
+Check "GET /dorms/current/term 返回当前学期（第二学期，带 id）" (
+    $legacyTerm.Json.data.id -eq $term2Id -and $legacyTerm.Json.data.name -eq "第二学期"
+) ($legacyTerm.Json.data | ConvertTo-Json -Compress)
+$legacyPut = Api -Method PUT -Path "/dorms/current/term" -Token $tokenC -Body @{
+    name = "第二学期（PUT）"; startDate = "2027-02-20"; endDate = "2027-07-10"
+}
+Check "PUT /dorms/current/term 更新最新一份（id 不变、不新增）" (
+    $legacyPut.Json.code -eq 0 -and $legacyPut.Json.data.id -eq $term2Id -and
+    $legacyPut.Json.data.name -eq "第二学期（PUT）"
+) ($legacyPut.Json.data | ConvertTo-Json -Compress)
+$listAfterPut = Api -Method GET -Path "/dorms/current/terms" -Token $tokenC
+Check "PUT 之后仍然是两份学期" ($listAfterPut.Json.data.items.Count -eq 2) $listAfterPut.Json.data.items.Count
+
+$termDelete = Api -Method DELETE -Path "/dorms/current/terms/$term1Id" -Token $tokenC
+Check "DELETE term -> data 为空对象 {}" (
+    $termDelete.Json.code -eq 0 -and ($termDelete.Json.data | ConvertTo-Json -Compress) -eq "{}"
+) ($termDelete.Json | ConvertTo-Json -Compress)
+$termDeleteAgain = Api -Method DELETE -Path "/dorms/current/terms/$term1Id" -Token $tokenC
+Check "DELETE 已删除的学期 -> 1001「学期不存在」" (
+    $termDeleteAgain.Json.code -eq 1001 -and $termDeleteAgain.Json.message -eq "学期不存在"
+) "$($termDeleteAgain.Json.code) $($termDeleteAgain.Json.message)"
+
+# ---------------------------------------------------------------- 10. 邀请码有效期
+Write-Host "10) 邀请码有效期（TTL / 过期 2004）"
+$inviteBefore = (Api -Method GET -Path "/dorms/current" -Token $tokenC).Json.data
+$ttlSet = Api -Method PATCH -Path "/dorms/current/invite" -Token $tokenC -Body @{ ttlSeconds = 86400 }
+$expiryDelta = $null
+try {
+    $issued = [DateTimeOffset]::Parse($ttlSet.Json.data.inviteCodeIssuedAt)
+    $expires = [DateTimeOffset]::Parse($ttlSet.Json.data.inviteCodeExpiresAt)
+    $expiryDelta = ($expires - $issued).TotalSeconds
+} catch { }
+Check "PATCH invite ttl=86400 -> expiresAt = issuedAt + 86400s，邀请码字符串不变" (
+    $ttlSet.Json.code -eq 0 -and $ttlSet.Json.data.inviteCodeTtlSeconds -eq 86400 -and
+    $ttlSet.Json.data.inviteCode -eq $inviteBefore.inviteCode -and $expiryDelta -eq 86400
+) "$($ttlSet.Json.data.inviteCodeExpiresAt) delta=$expiryDelta"
+$ttlBadZero = Api -Method PATCH -Path "/dorms/current/invite" -Token $tokenC -Body @{ ttlSeconds = 0 }
+Check "ttl=0 -> 1001/400" ($ttlBadZero.Json.code -eq 1001 -and $ttlBadZero.Status -eq 400) "$($ttlBadZero.Status) $($ttlBadZero.Json.code)"
+$ttlTooBig = Api -Method PATCH -Path "/dorms/current/invite" -Token $tokenC -Body @{ ttlSeconds = 315360001 }
+Check "ttl > 10 年（315360000）-> 1001" ($ttlTooBig.Json.code -eq 1001) "$($ttlTooBig.Status) $($ttlTooBig.Json.code)"
+$ttlByMember = Api -Method PATCH -Path "/dorms/current/invite" -Token $tokenD -Body @{ ttlSeconds = 60 }
+Check "非宿舍长改有效期 -> 3005/403" ($ttlByMember.Json.code -eq 3005 -and $ttlByMember.Status -eq 403) "$($ttlByMember.Status) $($ttlByMember.Json.code)"
+
+$ttlOne = Api -Method PATCH -Path "/dorms/current/invite" -Token $tokenC -Body @{ ttlSeconds = 1 }
+Check "ttl=1 秒已生效" ($ttlOne.Json.data.inviteCodeTtlSeconds -eq 1) ($ttlOne.Json.data | ConvertTo-Json -Compress)
+Start-Sleep -Seconds 2
+$joinExpired = Api -Method POST -Path "/dorms/join" -Body @{ inviteCode = $inviteC } -Token $tokenE
+Check "邀请码过期 -> 2004/410「邀请码已过期，请向宿舍长要新码」" (
+    $joinExpired.Json.code -eq 2004 -and $joinExpired.Status -eq 410 -and
+    $joinExpired.Json.message -eq "邀请码已过期，请向宿舍长要新码"
+) "$($joinExpired.Status) $($joinExpired.Json.code) $($joinExpired.Json.message)"
+
+$ttlNull = Api -Method PATCH -Path "/dorms/current/invite" -Token $tokenC -Body @{ ttlSeconds = $null }
+Check "ttl=null 恢复永久（ttl/expiresAt 均 null）" (
+    $ttlNull.Json.code -eq 0 -and $null -eq $ttlNull.Json.data.inviteCodeTtlSeconds -and
+    $null -eq $ttlNull.Json.data.inviteCodeExpiresAt -and $ttlNull.Json.data.inviteCode -eq $inviteC
+) ($ttlNull.Json.data | ConvertTo-Json -Compress)
+$joinE = Api -Method POST -Path "/dorms/join" -Body @{ inviteCode = $inviteC } -Token $tokenE
+Check "重新签发后同一个邀请码可用（E 加入，memberCount 3）" (
+    $joinE.Json.code -eq 0 -and $joinE.Json.data.memberCount -eq 3
+) ($joinE.Json | ConvertTo-Json -Compress)
+
+# ---------------------------------------------------------------- 11. 审计 / 被移除提示
+Write-Host "11) 宿舍审计（倒序 / type 过滤）+ /me/removed"
+$renameC = Api -Method PATCH -Path "/dorms/current" -Token $tokenC -Body @{ name = "学期宿舍B$RunId" }
+Check "C 改名成功（写一条 dorm.renamed）" ($renameC.Json.data.name -eq "学期宿舍B$RunId") $renameC.Json.data.name
+$transferToD = Api -Method POST -Path "/dorms/current/leader" -Token $tokenC -Body @{ memberId = $userD.id }
+Check "C 转让给 D（写一条 dorm.leader_transferred）" ($transferToD.Json.data.leaderId -eq $userD.id) ($transferToD.Json | ConvertTo-Json -Compress)
+$transferBackC = Api -Method POST -Path "/dorms/current/leader" -Token $tokenD -Body @{ memberId = $userC.id }
+Check "D 把宿舍长转回 C" ($transferBackC.Json.data.leaderId -eq $userC.id) $transferBackC.Json.data.leaderId
+$removeD = Api -Method DELETE -Path "/dorms/current/members/$($userD.id)" -Token $tokenC
+Check "C 移除 D（写一条 dorm.member_removed，memberCount 2）" (
+    $removeD.Json.code -eq 0 -and $removeD.Json.data.memberCount -eq 2
+) ($removeD.Json | ConvertTo-Json -Compress)
+
+$audit = Api -Method GET -Path "/dorms/current/audit?limit=50" -Token $tokenC
+$auditTypes = @($audit.Json.data.items | ForEach-Object { $_.type })
+Check "GET audit -> 8 种事件类型都有" (
+    $auditTypes -contains "dorm.created" -and $auditTypes -contains "dorm.renamed" -and
+    $auditTypes -contains "dorm.leader_transferred" -and $auditTypes -contains "dorm.member_removed" -and
+    $auditTypes -contains "dorm.invite_ttl_changed" -and $auditTypes -contains "term.created" -and
+    $auditTypes -contains "term.updated" -and $auditTypes -contains "term.deleted"
+) ($auditTypes -join ",")
+Check "audit 按 createdAt 倒序（最新一条 = 移除 D）" (
+    $audit.Json.data.items.Count -ge 2 -and
+    $audit.Json.data.items[0].type -eq "dorm.member_removed" -and
+    $audit.Json.data.items[0].createdAt -ge $audit.Json.data.items[1].createdAt -and
+    $audit.Json.data.items[0].targetId -eq $userD.id -and
+    $audit.Json.data.items[0].targetName -eq "smoke-d-$RunId"
+) ($audit.Json.data.items[0] | ConvertTo-Json -Compress)
+$renameEvent = $audit.Json.data.items | Where-Object { $_.type -eq "dorm.renamed" } | Select-Object -First 1
+Check "dorm.renamed 的 detail 是「旧名 -> 新名」" (
+    $renameEvent.detail.Contains("学期宿舍$RunId") -and $renameEvent.detail.Contains("学期宿舍B$RunId") -and
+    $renameEvent.actorId -eq $userC.id
+) $renameEvent.detail
+
+$auditFiltered = Api -Method GET -Path "/dorms/current/audit?limit=50&type=term.created" -Token $tokenC
+$otherTypes = @($auditFiltered.Json.data.items | Where-Object { $_.type -ne "term.created" }).Count
+Check "audit?type=term.created 只剩该类型且 >= 1 条" (
+    $otherTypes -eq 0 -and $auditFiltered.Json.data.items.Count -ge 1
+) "$($auditFiltered.Json.data.items.Count) 条"
+
+$auditPage1 = Api -Method GET -Path "/dorms/current/audit?limit=2" -Token $tokenC
+Check "audit limit=2 -> 2 条 + nextCursor" (
+    $auditPage1.Json.data.items.Count -eq 2 -and $null -ne $auditPage1.Json.data.nextCursor
+) $auditPage1.Json.data.nextCursor
+$auditPage2 = Api -Method GET -Path "/dorms/current/audit?limit=2&cursor=$($auditPage1.Json.data.nextCursor)" -Token $tokenC
+Check "audit 第二页与第一页不重复" (
+    $auditPage2.Json.data.items[0].id -ne $auditPage1.Json.data.items[0].id -and
+    $auditPage2.Json.data.items[0].id -ne $auditPage1.Json.data.items[1].id
+) "$($auditPage1.Json.data.items[0].id) / $($auditPage2.Json.data.items[0].id)"
+
+$auditByOutsider = Api -Method GET -Path "/dorms/current/audit" -Token $tokenB
+Check "非成员读审计 -> 2003/404" ($auditByOutsider.Json.code -eq 2003 -and $auditByOutsider.Status -eq 404) "$($auditByOutsider.Status) $($auditByOutsider.Json.code)"
+
+# /me/removed：B 在 §6 被 A 移除，D 在 §11 被 C 移除
+$meRemovedB = Api -Method GET -Path "/me/removed" -Token $tokenB
+Check "/me/removed（B）返回被移除的宿舍、时间与操作人" (
+    $meRemovedB.Json.data.items.Count -eq 1 -and
+    $meRemovedB.Json.data.items[0].dormId -eq $dormId -and
+    $meRemovedB.Json.data.items[0].dormName -eq "冒烟宿舍B座$RunId" -and
+    $meRemovedB.Json.data.items[0].removedAt -ne "" -and
+    $meRemovedB.Json.data.items[0].removedBy -ne ""
+) ($meRemovedB.Json.data | ConvertTo-Json -Compress)
+$meRemovedD = Api -Method GET -Path "/me/removed" -Token $tokenD
+Check "/me/removed（D）指向 C 的宿舍" (
+    $meRemovedD.Json.data.items.Count -eq 1 -and
+    $meRemovedD.Json.data.items[0].dormId -eq $dormCId
+) ($meRemovedD.Json.data | ConvertTo-Json -Compress)
+$meRemovedA = Api -Method GET -Path "/me/removed" -Token $tokenA
+Check "没被移除过 -> 空数组" ($meRemovedA.Json.code -eq 0 -and $meRemovedA.Json.data.items.Count -eq 0) ($meRemovedA.Json.data | ConvertTo-Json -Compress)
+
+# ---------------------------------------------------------------- 12. 仪表盘
+Write-Host "12) 仪表盘（HTML + admin overview）"
+$homePage = Raw -Path "/"
+Check "GET / -> 200 且 HTML 含 CoNest / 10 秒自动刷新" (
+    $homePage.Status -eq 200 -and $homePage.Text -match "CoNest" -and $homePage.Text -match "10 秒自动刷新"
+) "$($homePage.Status) len=$($homePage.Text.Length)"
+$overview = Raw -Path "/api/v1/admin/overview"
+$ov = $overview.Json
+Check "GET /api/v1/admin/overview -> code 0 且计数齐全" (
+    $ov.code -eq 0 -and $ov.data.version -eq "0.10.0" -and $ov.data.counts.users -ge 5 -and
+    $ov.data.counts.dorms -ge 2 -and $ov.data.counts.expenses -ge 2 -and
+    $ov.data.counts.commits -ge 2 -and $ov.data.counts.auditEvents -ge 8
+) ($ov.data.counts | ConvertTo-Json -Compress)
+Check "overview 路由表含 / 与 /api/v1/admin/overview" (
+    @($ov.data.routes | Where-Object { $_.path -eq "/" }).Count -eq 1 -and
+    @($ov.data.routes | Where-Object { $_.path -eq "/api/v1/admin/overview" }).Count -eq 1 -and
+    $ov.data.routes.Count -ge 30
+) "$($ov.data.routes.Count) 条"
+Check "overview 最近事件 <= 20 且倒序" (
+    $ov.data.recentEvents.Count -le 20 -and $ov.data.recentEvents.Count -ge 1 -and
+    $ov.data.recentEvents[0].createdAt -ge $ov.data.recentEvents[-1].createdAt
+) $ov.data.recentEvents.Count
+Check "HTML 里的用户数与 overview 同源同值" (
+    $homePage.Text.Contains("<div class=""value"">$($ov.data.counts.users)</div>")
+) "users=$($ov.data.counts.users)"
+Check "GET /favicon.ico -> 200（浏览器自动请求，不刷 404 日志）" (
+    (Raw -Path "/favicon.ico").Status -eq 200
+) ""
+
 # ---------------------------------------------------------------- 结果
 Write-Host ""
 Write-Host "== 关键响应（可直接粘进 README）" -ForegroundColor Cyan
@@ -375,6 +662,11 @@ Dump "verify" $verify5.Json.data
 Dump "summary(month)" $summary.Json.data
 Dump "summary(term)" $summaryTerm.Json.data
 Dump "schools.catalog" $catalog.Json.data
+Dump "terms" $termList.Json.data
+Dump "summary(termId=第一学期)" $sumT1.Json.data
+Dump "audit(最新一条)" $audit.Json.data.items[0]
+Dump "me/removed(B)" $meRemovedB.Json.data
+Dump "admin.overview.counts" $ov.data.counts
 Write-Host ""
 if ($script:failed -eq 0) {
     Write-Host "== 结果：$script:passed 项检查全部通过" -ForegroundColor Green

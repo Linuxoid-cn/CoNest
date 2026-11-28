@@ -1,0 +1,7 @@
+# server/ 作为构建上下文时的排除项（容器里只重新拉依赖、重新编译）
+build/
+data/
+*.log
+.gradle/
+.kotlin/
+.idea/

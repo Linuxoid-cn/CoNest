@@ -53,27 +53,33 @@ CoNest/
 | 文件 | 职责 |
 | --- | --- |
 | `server/build.gradle.kts` | Kotlin/JVM + serialization + application；resources 复用 `app/src/main/assets`（学校名单） |
+| `server/Dockerfile` | 多阶段镜像：jdk 构建 `:server:installDist` → jre 运行（`/data` 卷、healthcheck、非 root 用户） |
+| `server/docker-compose.yml` | `context: ..`（构建需要仓库根）+ 8080 端口 + `conest-data` 卷 + `restart: unless-stopped` |
+| `server/.dockerignore` / `Dockerfile.dockerignore` | 排除 `build/`、`data/`、日志 |
+| `server/run.ps1` | 本机一键 `:server:run` 并打印仪表盘地址 |
 | `server/config/application.properties` | 端口 / 绑定地址 / 数据目录 / token 有效期（`-D` 可覆盖） |
-| `server/scripts/smoke.ps1` | 66 项端到端冒烟断言（登录 → 建房 → 记账 → 改/作废/恢复 → verify → 统计 → 学校名单 → 错误码） |
-| `server/README.md` | 怎么跑、31 条路由清单、错误码、存储结构、已验证记录、已知缺口 |
+| `server/scripts/smoke.ps1` | 115 项端到端冒烟断言（认证 / 宿舍 / 账单链 / 作废恢复 / 多学期 / 邀请码 TTL / 审计 / 仪表盘 / 错误码） |
+| `server/README.md` | 怎么跑、41 条路由清单、Docker 部署、数据与备份、已验证记录、已知缺口 |
 | `src/main/kotlin/.../server/Main.kt` | 读配置 → 装配 store/service → 建路由 → 启动 HttpServer（含 shutdown hook） |
 | `src/main/kotlin/.../server/config/ServerConfig.kt` | 三层配置：properties 文件 / classpath 兜底 / `-D` 覆盖；`dataDir` 相对仓库根解析 |
 | `src/main/kotlin/.../server/auth/TokenService.kt` | 无状态 token：`a1.<b64url(MeDto)>.<exp>.<HmacSHA256>`，校验过期与签名并还原用户 |
-| `src/main/kotlin/.../server/http/ApiCodes.kt` | 错误码常量（1001…5000，与 `docs/api.md` §1.1 对齐） |
+| `src/main/kotlin/.../server/http/ApiCodes.kt` | 错误码常量（1001…5000 + 2004，与 `docs/api.md` §1.1 对齐） |
 | `src/main/kotlin/.../server/http/ApiException.kt` | 业务异常（码 + 中文文案 + HTTP 状态） |
 | `src/main/kotlin/.../server/http/ApiJson.kt` | 统一响应包写出 + 请求体解析（失败 → 1001） |
 | `src/main/kotlin/.../server/http/Dtos.kt` | 出参/入参 DTO（与客户端字段同名同义） |
 | `src/main/kotlin/.../server/http/RequestContext.kt` | 当前用户（从 Bearer 解析）+ 请求工具 |
 | `src/main/kotlin/.../server/http/Router.kt` | 极简路径匹配（method + 分段 + 路径参数） |
-| `src/main/kotlin/.../server/http/Routes.kt` | 31 条路由注册（auth / me / dorms / expenses / schools / realtime 501） |
+| `src/main/kotlin/.../server/http/Routes.kt` | 41 条路由注册（auth / me / dorms / terms / invite / audit / expenses / schools / admin / realtime 501） |
 | `src/main/kotlin/.../server/store/StoreFiles.kt` | JSON 落盘（`.tmp` + ATOMIC_MOVE）、加载与缺失兜底 |
 | `src/main/kotlin/.../server/store/UserIds.kt` | 邮箱 → 稳定用户 id（与客户端 Mock 的映射规则一致） |
 | `src/main/kotlin/.../server/store/ProfileStore.kt` | 用户资料表（昵称 / 头像 / 学校 / 密码） |
-| `src/main/kotlin/.../server/store/DormStore.kt` | 宿舍表 + 邮箱→宿舍 + 邀请码 + 学期 + 宿舍长 |
+| `src/main/kotlin/.../server/store/DormStore.kt` | 宿舍表 + 邮箱→宿舍 + 邀请码（含 TTL）+ 多学期 + 宿舍长 |
+| `src/main/kotlin/.../server/store/DormEventStore.kt` | **审计事件（append-only）**：改名/转让/移除/TTL/学期增删改 → `dorm_events.json` |
 | `src/main/kotlin/.../server/store/ExpenseStore.kt` | 账单表 + commit 链（版本、链头、状态、类别、分摊） |
 | `src/main/kotlin/.../server/store/IdempotencyStore.kt` | `Idempotency-Key` 去重（24h） |
 | `src/main/kotlin/.../server/service/AuthService.kt` | 验证码 / 注册 / 登录 / 刷新 / 登出 |
-| `src/main/kotlin/.../server/service/MeService.kt` | 资料读改、头像预设、上传票据 stub |
+| `src/main/kotlin/.../server/service/MeService.kt` | 资料读改、头像预设、上传票据 stub、`/me/removed` |
+| `src/main/kotlin/.../server/service/AdminService.kt` | 管理仪表盘 HTML + `/api/v1/admin/overview`（同源同值） |
 | `src/main/kotlin/.../server/service/DormService.kt` | 建/加入/当前/成员/改名/移除/转让/学期 |
 | `src/main/kotlin/.../server/service/ExpenseService.kt` | 列表/新增/详情/编辑/作废/恢复/历史/校验/统计（链写入全在服务端） |
 | `src/main/kotlin/.../server/service/SchoolService.kt` | 从 classpath 读学校名单 + catalog 版本 |
@@ -112,6 +118,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `core/validation/ExpenseValidation.kt` | 账单规则：金额「元↔分」解析/格式化、币种、类别、说明长度、**分摊均分 `splitShares`**、字段中文名（UI 与 Mock 共用） |
 | `core/validation/ExpenseChain.kt` | 账单版本链：canonical JSON、commit hash、整链校验（服务端/客户端共用） |
 | `core/validation/TermValidation.kt` | 学期区间校验 + 两个学期模板（UI 与 Mock 共用） |
+| `core/validation/InviteTtl.kt` | 邀请码有效期：单位换算（分钟/小时/天/月/年/永久）、10 年上限、「剩 6 天 3 小时」状态（纯 JVM，带单测） |
 | `core/net/ApiEnvelope.kt` | 统一响应包 `{code,message,data,requestId}` |
 | `core/net/ApiError.kt` | `Business / Http / Network / Unexpected`，均带中文文案 |
 | `core/net/ApiResult.kt` | `Success / Failure` + `map()` / `dataOrNull()` |
@@ -129,8 +136,9 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `core/net/dto/AuthDtos.kt` | 验证码/注册/登录/刷新/会话 DTO |
 | `core/net/dto/DormDtos.kt` | 创建/加入宿舍请求、宿舍 DTO（含 `leaderId` / `leaderName` / `role`）、转让宿舍长请求 |
 | `core/net/dto/ExpenseDtos.kt` | 账单 DTO：列表/详情（含 `status` / `lastOp` / `category` / `splits`）、新增、编辑、作废、历史 commit、校验、统计 |
-| `core/net/dto/TermDtos.kt` | 学期区间 DTO + `PUT` 请求 |
+| `core/net/dto/TermDtos.kt` | 学期 DTO（含 `id`）+ 增改请求与列表 |
 | `core/net/dto/MemberDtos.kt` | 成员与成员列表 DTO |
+| `core/net/dto/AuditDtos.kt` | `GET /dorms/current/audit` 事件出参 + 列表 |
 | `core/net/dto/SchoolDtos.kt` | 名单版本 DTO |
 
 ### data
@@ -139,7 +147,9 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | --- | --- |
 | `data/mock/MockConestApi.kt` | 同时实现 `ConestApi` + `AuthApi` 的假数据源（含限制与错误码模拟） |
 | `data/mock/MockProfileStore.kt` | Mock 用户表 → `filesDir/mock_profiles.json` |
-| `data/mock/MockDormStore.kt` | Mock 宿舍表 + 邮箱→宿舍 + `joinedAt` + 学期区间 → `mock_dorms.json` |
+| `data/mock/MockDormStore.kt` | Mock 宿舍表 + 邮箱→宿舍 + `joinedAt` + 多学期 + 邀请码 TTL → `mock_dorms.json` |
+| `data/mock/MockDormEventStore.kt` | Mock 审计事件（append-only，供宿舍管理日志与 `/me/removed`）→ `mock_dorm_events.json` |
+| `data/mock/MockAvatarSource.kt` | Mock 的稳定网络头像地址（DiceBear），用于验证 Coil 链路 |
 | `data/mock/MockExpenseStore.kt` | Mock 账单表 + commit 链（排序/迁移/追加）→ `mock_expenses.json` |
 | `data/mock/MockUserIds.kt` | 邮箱 → `u_mock_<hash>` 单一映射（会话/成员/账单共用） |
 | `data/realtime/RealtimeClient.kt` | 实时通道接口 + `RealtimeEvent` + 事件类型常量 |
@@ -151,8 +161,8 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `data/model/ExpenseCategory.kt` | 账单类别枚举（水 `water_electricity` 等五类，apiValue ↔ 文案） |
 | `data/model/SummaryPeriod.kt` | 统计周期枚举（界面顺序 `day/week/month/term/year` ↔ API 值） |
 | `data/repository/MeRepository.kt` | 资料读改（含 school）/ 头像预设 / 上传票据 |
-| `data/repository/DormRepository.kt` | 当前宿舍 / 创建 / 加入 / 成员列表 / 学期 / 转让宿舍长（2003 → 空态） |
-| `data/repository/ExpenseRepository.kt` | 账单列表（分页）/ 详情 / 新增（幂等 + 类别 + 分摊）/ 编辑 / **作废** / 历史 / 校验 / 统计 |
+| `data/repository/DormRepository.kt` | 当前宿舍 / 创建 / 加入 / 成员列表 / 多学期 / 邀请码 TTL / 转让 / 改名 / 移除 / 审计（2003 → 空态） |
+| `data/repository/ExpenseRepository.kt` | 账单列表（分页）/ 详情 / 新增（幂等 + 类别 + 分摊）/ 编辑 / **作废 + 恢复** / 历史 / 校验 / 统计（含 `termId`） |
 | `data/repository/SchoolRepository.kt` | 三级读取 + `syncIfNeeded()` 版本比对下载 |
 | `data/repository/AuthRepository.kt` | 注册/登录/验证码/登出/启动恢复/会话同步 |
 | `data/session/SessionState.kt` | `Loading / LoggedOut / LoggedIn(user)` |
@@ -162,7 +172,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | 文件 | 职责 |
 | --- | --- |
 | `ui/AppRoot.kt` | 会话 → 页面路由（Splash / 认证 / 主界面） |
-| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈（宿舍/选校/账单详情/账单编辑）+ 实时连接与事件分发 + 按 `user.id` 重载 |
+| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈 + 实时连接与事件分发 + 通知（实时 + 45s 轮询）+ 按 `user.id` 重载 |
 | `ui/navigation/MainTab.kt` | 主页 / 账单 / 我的（含图标） |
 | `ui/session/SessionViewModel.kt` | 全局会话 + 登出 |
 | `ui/auth/AuthScreen.kt` | 登录/注册一页双态、倒计时、密码可见 |
@@ -172,25 +182,28 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/home/HomeUiState.kt` | `Loading / Ready / Failed` |
 | `ui/home/HomeViewModel.kt` | 拉 `GET /me` |
 | `ui/dorm/DormSetupScreen.kt` | 创建 / 邀请码加入（同屏两卡） |
-| `ui/dorm/DormDetailScreen.kt` | 宿舍名、宿舍长徽标与转让、成员数、邀请码复制、成员列表、学期区间设置 |
-| `ui/dorm/DormUiState.kt` | 宿舍 + 成员列表 + 学期 + 宿舍长状态（`isLeader`） |
-| `ui/dorm/DormViewModel.kt` | 拉宿舍 / 创建 / 加入 / 成员加载与静默刷新 / 学期读写 / 转让宿舍长 |
+| `ui/dorm/DormDetailScreen.kt` | 宿舍名（改名）、宿舍长徽标与「管理」弹窗（转让/移除）、邀请码 + 有效期、多学期列表、**管理日志** |
+| `ui/dorm/DormUiState.kt` | 宿舍 + 成员 + 多学期 + 审计 + 宿舍长状态（`isLeader`） |
+| `ui/dorm/DormViewModel.kt` | 拉宿舍 / 成员 / 学期增删改 / 邀请码 TTL / 改名 / 转让 / 移除 / 审计加载 |
 | `ui/school/SchoolTypeScreen.kt` | 选中学 / 大学 |
 | `ui/school/SchoolListScreen.kt` | 名单：搜索 + **省份快筛胶囊** + 分组 + 索引条 + 来源提示 + 触发同步 + 加载失败重试 |
 | `ui/common/AlphabetIndexBar.kt` | 字母索引条（按下即跳转） |
 | `ui/common/StatusCards.kt` | 加载 / 空 / 错误三态的统一卡片（`StatusHintCard` / `StatusErrorCard` / `StatusEmptyCard`） |
 | `ui/common/Pieces.kt` | 设计小件：`SectionLabel` / `Pill` / `KeyValueRow` / `SettingsRow`（P8 视觉统一） |
-| `ui/common/AvatarBadge.kt` | 圆形头像（本地图 / 首字母），资料页与成员列表共用 |
+| `ui/common/AvatarBadge.kt` | 圆形头像：**Coil 加载 https 头像**，失败/本地图/无图回退首字母 |
+| `ui/common/RemovedNoticeCard.kt` | 「你已被移出 X（时间，操作人）」红色提示卡（宿舍空态用） |
+| `ui/notify/NotificationHelper.kt` | 本地通知三渠道（新账单 / 成员变动 / 系统），点击回 MainActivity |
 | `ui/profile/ProfileScreen.kt` | 头像、昵称弹窗、学校入口、退出登录 |
 | `ui/profile/ProfileViewModel.kt` | 昵称/头像/学校保存与会话同步 |
 | `ui/bills/BillsScreen.kt` | 统计卡（日/周/月/学期/学年）+ 账单列表（倒序 / 触底自动翻页 / 类别胶囊 / 「改·作废」徽标 / 空态 / 点击进详情） |
 | `ui/bills/BillsUiState.kt` | 列表 + 统计 + 新增/编辑页状态 + `ExpenseDraft`（含类别与分摊） |
-| `ui/bills/BillsViewModel.kt` | 列表分页、统计周期、静默刷新、`bindUser()`、新增提交、编辑（只传变化字段，含类别/分摊） |
+| `ui/bills/BillsViewModel.kt` | 列表分页、统计（含学期胶囊）、静默刷新、`bindUser()`、新增/编辑、**导出（全量翻页）**、通知轮询基线 |
 | `ui/bills/BillFormat.kt` | `occurredAt` → 设备时区的短格式 |
-| `ui/bills/ExpenseVisuals.kt` | 类别色点/胶囊、`StateBadge`（改·作废徽标）——P9 的账单视觉小件 |
+| `ui/bills/BillExporter.kt` | 零依赖生成 `.xlsx`（ZipOutputStream + inlineStr）、写 `cacheDir/exports`、FileProvider 分享 |
+| `ui/bills/ExpenseVisuals.kt` | 类别色点/胶囊、`StateBadge`（改·作废徽标，`EditPurple` 紫底） |
 | `ui/bills/ExpenseEditorScreen.kt` | 新增 / 编辑账单页：金额 / 币种 / 类别 / 说明 / 付款人 / 分摊（勾选 + 每人应付预览） |
 | `ui/bills/ExpenseDetailScreen.kt` | 账单详情：金额卡 + 类别/分摊 + **变更记录时间线** + 链校验 + 编辑/作废（含确认弹窗与权限门禁） |
-| `ui/bills/ExpenseDetailViewModel.kt` | 拉详情/历史 + 本地 `ExpenseChain` 校验 + 作废 + 实时静默重拉 |
+| `ui/bills/ExpenseDetailViewModel.kt` | 拉详情/历史 + 本地 `ExpenseChain` 校验 + 作废/恢复 + 实时静默重拉 |
 | `ui/theme/Theme.kt` | Miuix 主题（跟随系统深浅色） |
 | `ui/theme/Type.kt` | MiSans 字体族 |
 | `ui/theme/GlassSupport.kt` | 玻璃着色器运行时探测 + 降级（**勿删**） |
@@ -198,7 +211,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 
 ## 不存在的目录（避免误判）
 
-- 没有 `domain/` 层、没有多 module，全部在 `:app`。
+- `:app` 里没有 `domain/` 层；但仓库是**三模块**（`:app` / `:shared` / `:server`），见「模块边界」。
 - 没有 `androidTest`（设备端 UI 测试）与 `.github/workflows`（CI）；纯 JVM 用例在 `app/src/test`（见下）。
 
 ## app/src/test（纯 JVM 单元测试）
@@ -206,7 +219,9 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | 文件 | 职责 |
 | --- | --- |
 | `core/validation/ExpenseChainTest.kt` | 版本链：文档 §3.2 三条向量、整链校验、篡改与断链定位、canonical 转义、`revoke` 追加后仍合法 |
-| `core/validation/ExpenseValidationTest.kt` | 金额「元↔分」解析/格式化、金额/说明/币种/类别规则、分摊均分守恒、字段中文名 |
+| `core/validation/ExpenseValidationTest.kt` | 金额「元↔分」解析/格式化、金额/说明/币种/类别规则、分摊均分守恒、字段中文名、类别枚举对齐 |
 | `core/validation/TermValidationTest.kt` | 学期日期解析、区间校验（顺序 / 400 天）、两个学期模板 |
+| `core/validation/InviteTtlTest.kt` | 有效期单位换算、10 年上限、永久/已过期/剩余时间文案 |
+| `ui/bills/BillExporterTest.kt` | 生成 xlsx 的 zip 部件与表头/行数、金额数字单元格、落盘文件名 |
 
 跑法：`gradlew.bat :app:testDebugUnitTest`（不需要模拟器）。

@@ -9,6 +9,7 @@ import com.kernixdev.conest.core.net.TokenStore
 import com.kernixdev.conest.data.local.AvatarStore
 import com.kernixdev.conest.data.local.SchoolAssetSource
 import com.kernixdev.conest.data.mock.MockConestApi
+import com.kernixdev.conest.data.mock.MockDormEventStore
 import com.kernixdev.conest.data.mock.MockDormStore
 import com.kernixdev.conest.data.mock.MockExpenseStore
 import com.kernixdev.conest.data.mock.MockProfileStore
@@ -51,6 +52,9 @@ object AppGraph {
 
     private val mockExpenseStore: MockExpenseStore by lazy { MockExpenseStore(appContext) }
 
+    /** Mock 的宿舍审计事件表（P10）：`GET /dorms/current/audit` 与 `GET /me/removed` 共用。 */
+    private val mockDormEventStore: MockDormEventStore by lazy { MockDormEventStore(appContext) }
+
     private val schoolAssetSource: SchoolAssetSource by lazy { SchoolAssetSource(appContext) }
 
     private val mockApi: MockConestApi by lazy {
@@ -59,6 +63,7 @@ object AppGraph {
             dormStore = mockDormStore,
             expenseStore = mockExpenseStore,
             schoolSource = schoolAssetSource,
+            eventStore = mockDormEventStore,
             tokenProvider = { tokenStore.current?.accessToken },
         )
     }
@@ -94,7 +99,11 @@ object AppGraph {
         if (AppConfig.useMockApi) {
             MockRealtimeClient(
                 dormStore = mockDormStore,
+                expenseStore = mockExpenseStore,
                 emailProvider = { mockApi.currentEmail() },
+                displayNameOf = { email ->
+                    mockProfileStore.get(email)?.nickname ?: email.substringBefore('@')
+                },
                 scope = realtimeScope,
             )
         } else {

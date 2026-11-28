@@ -40,6 +40,11 @@ APP/
 | **宿舍长**：改名、管理模式（转让 / 移除成员）、只有宿舍长能改/作废账单 | ✅ P9 |
 | 打磨 / 视觉统一（三态、触底加载、设计小件、深色复核） | ✅ P7 / P8 |
 | 服务端：认证、宿舍、账单（版本链 + 作废/恢复）、统计、学校名单 | ✅ P9（JDK HttpServer） |
+| **多学期**（学期 CRUD + 统计按学期查）、**邀请码有效期**（分钟/小时/天/月/年/永久） | ✅ P10 |
+| **宿舍审计日志**（服务端 append-only，客户端只读）、被移除成员提示页 | ✅ P10 |
+| **账单导出 Excel**（`.xlsx`，零依赖手写）、**本地通知**（新账单/室友变动，含轮询兜底） | ✅ P10 |
+| **网络头像**（Coil 3）、「改」徽标改紫色底 | ✅ P10 |
+| **Docker 化 + 管理仪表盘**（`http://localhost:8080/`，41 条路由、计数与审计） | ✅ P10 |
 
 ## 技术栈
 
@@ -81,6 +86,21 @@ conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/       # 模拟器访问宿主机�
 
 Mock 约定：验证码固定 `123456`，任意合法邮箱可登录，`error@conest.local` 复现「邮箱或密码错误」。
 服务端的接口、数据目录与冒烟记录见 [`server/README.md`](server/README.md)。
+
+## 部署服务端（Docker）
+
+```bash
+cd server
+docker compose up -d --build     # 首次构建约 3–5 分钟（容器内跑 gradle）
+docker compose logs -f
+# 仪表盘：http://localhost:8080/   （数据在 docker volume conest-data）
+docker compose down
+```
+
+- 镜像也可手工构建：`docker build -f server/Dockerfile -t conest-server .`（**构建上下文必须是仓库根**）。
+- 服务端监听 `0.0.0.0:8080`，数据目录 `/data`（volume `conest-data`），健康检查打 `/api/v1/admin/overview`。
+- 客户端连本机服务端：`conest.mockApi=false` + `conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/`（模拟器；真机改局域网 IP）。
+- 仪表盘 `/` 与 `/api/v1/admin/overview` **无鉴权**，只在本机/内网使用。
 
 ## 文档导航
 

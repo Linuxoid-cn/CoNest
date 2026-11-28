@@ -57,12 +57,21 @@ data class UploadTicketDto(
 
 /**
  * 宿舍信息。`role` 是**当前登录者**的角色（`leader` / `member`）。
+ *
+ * 邀请码有效期三件套：
+ * - [inviteCodeIssuedAt] 签发时间（`PATCH /dorms/current/invite` 时以「当前时间」重新签发，
+ *   **邀请码字符串本身不变**）；
+ * - [inviteCodeTtlSeconds] 有效期秒数，`null` = 永久有效（老数据默认也是永久）；
+ * - [inviteCodeExpiresAt] = `issuedAt + ttl`，`null` 表示永久有效（客户端直接判断它即可）。
  */
 @Serializable
 data class DormDto(
     val id: String = "",
     val name: String = "",
     val inviteCode: String = "",
+    val inviteCodeIssuedAt: String = "",
+    val inviteCodeTtlSeconds: Long? = null,
+    val inviteCodeExpiresAt: String? = null,
     val memberCount: Int = 0,
     val createdAt: String = "",
     val role: String? = null,
@@ -85,14 +94,133 @@ data class MemberListDto(
     val items: List<DormMemberDto> = emptyList(),
 )
 
-/** 学期配置（未配置时字段全是空串，`data` 不为 null）。 */
+/**
+ * 一份学期（一个宿舍可以有多份）。
+ *
+ * `id` 形如 `term_<uuid8>`，由服务端生成；老数据（单学期时代）没有 id，
+ * 加载时会自动补一个（见 `DormStore` 的迁移逻辑）。
+ * 未配置任何学期时 `GET /dorms/current/term` 仍返回**全空串**的 TermDto（不是 `data:null`）。
+ */
 @Serializable
 data class TermDto(
+    val id: String = "",
     val name: String = "",
     val startDate: String = "",
     val endDate: String = "",
     val updatedAt: String? = null,
     val updatedBy: String? = null,
+)
+
+/** `GET /dorms/current/terms`：按 `startDate` 升序。 */
+@Serializable
+data class TermListDto(
+    val items: List<TermDto> = emptyList(),
+)
+
+/** `POST /dorms/current/terms`。 */
+@Serializable
+data class CreateTermBody(
+    val name: String = "",
+    val startDate: String = "",
+    val endDate: String = "",
+)
+
+/** `PATCH /dorms/current/terms/{id}`：只带要改的字段；`null` / 缺省 = 不改（不是清空）。 */
+@Serializable
+data class PatchTermBody(
+    val name: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+)
+
+/** `PATCH /dorms/current/invite`：`ttlSeconds = null`（或缺省）= 永久有效。 */
+@Serializable
+data class InviteTtlBody(
+    val ttlSeconds: Long? = null,
+)
+
+/** 一条宿舍管理审计事件（append-only，客户端只读）。 */
+@Serializable
+data class DormEventDto(
+    val id: String = "",
+    val dormId: String = "",
+    val dormName: String = "",
+    val type: String = "",
+    val actorId: String = "",
+    val actorName: String = "",
+    val targetId: String = "",
+    val targetName: String = "",
+    val detail: String = "",
+    val createdAt: String = "",
+)
+
+/** `GET /dorms/current/audit`：`createdAt` 倒序，游标 `idx:<offset>`（无更多为 `null`）。 */
+@Serializable
+data class DormAuditDto(
+    val items: List<DormEventDto> = emptyList(),
+    val nextCursor: String? = null,
+)
+
+/** `GET /me/removed` 的一项：我被哪个宿舍移除、什么时候、被谁。 */
+@Serializable
+data class RemovedDormDto(
+    val dormId: String = "",
+    val dormName: String = "",
+    val removedAt: String = "",
+    val removedBy: String = "",
+)
+
+/** `GET /me/removed`：最近 5 条，倒序；没有 → 空数组。 */
+@Serializable
+data class RemovedDormListDto(
+    val items: List<RemovedDormDto> = emptyList(),
+)
+
+// ---------------------------------------------------------------------------------------------
+// 仪表盘（`GET /` 的 HTML 与 `GET /api/v1/admin/overview` 的 JSON 同源同值）
+// ---------------------------------------------------------------------------------------------
+
+/** 计数卡片：用户 / 宿舍 / 账单 / commit 总数 / 审计事件数。 */
+@Serializable
+data class AdminCountsDto(
+    val users: Int = 0,
+    val dorms: Int = 0,
+    val expenses: Int = 0,
+    val commits: Int = 0,
+    val auditEvents: Int = 0,
+)
+
+/** 路由表的一行。 */
+@Serializable
+data class AdminRouteDto(
+    val method: String = "",
+    val path: String = "",
+)
+
+/** 一个存储文件（路径 + 大小）。 */
+@Serializable
+data class AdminStoreFileDto(
+    val name: String = "",
+    val path: String = "",
+    val sizeBytes: Long = 0L,
+    val exists: Boolean = false,
+)
+
+/** `GET /api/v1/admin/overview`（无鉴权，仅本机/内网使用）。 */
+@Serializable
+data class AdminOverviewDto(
+    val version: String = "",
+    val startedAt: String = "",
+    val now: String = "",
+    val uptimeSeconds: Long = 0,
+    val uptime: String = "",
+    val host: String = "",
+    val port: Int = 0,
+    val dataDir: String = "",
+    val counts: AdminCountsDto = AdminCountsDto(),
+    val recentEvents: List<DormEventDto> = emptyList(),
+    val routes: List<AdminRouteDto> = emptyList(),
+    val stores: List<AdminStoreFileDto> = emptyList(),
 )
 
 /** 分摊里的一行：谁、应付多少分。 */

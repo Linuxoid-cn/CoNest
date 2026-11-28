@@ -54,6 +54,7 @@
 | 2001 | 409 | 用户已在其他宿舍 | 提示 `message`（一个用户只能属于一个宿舍） |
 | 2002 | 404 | 邀请码无效 | 提示 `message` |
 | 2003 | 404 | 当前没有宿舍 | 跳创建/加入宿舍页 |
+| 2004 | 410 | 邀请码已过期 | 提示 `message`，让宿舍长重设有效期 |
 | 3001 | 404 | 账单不存在 | 返回列表并提示 |
 | 3002 | 409 | 账单已被他人修改（版本冲突） | 拉取最新 detail + history，提示「已被 X 修改」 |
 | 3003 | 400 | 金额不合法 | 金额输入框报错 |
@@ -213,6 +214,28 @@ POST /auth/logout
 
 客户端拿票直传 OpenList，成功后把 `fileUrl` 回填到 `PATCH /me`。
 
+### 3.1 我最近被移出的宿舍（P10）
+
+```http
+GET /me/removed
+```
+
+```json
+{
+  "items": [
+    {
+      "dormId": "dorm_01H...",
+      "dormName": "3 号楼 512",
+      "removedAt": "2026-11-28T17:20:00+08:00",
+      "removedBy": "Kernix"
+    }
+  ]
+}
+```
+
+- 取该用户最近 5 条 `dorm.member_removed` 审计事件（`docs/api.md` §9），倒序；没有则空数组。
+- 不要求用户当前有宿舍（被移出后 `GET /dorms/current` 返回 `2003`，客户端用这个接口显示「你已被移出 X」提示页）。
+
 ---
 
 ## 4. 宿舍
@@ -313,19 +336,44 @@ DELETE /dorms/current/members/u_02H...
 - 被移除者不再属于该宿舍（其 `GET /dorms/current` 返回 `2003`）；历史账单、付款人与全部 commit 保留。
 - 成功返回更新后的宿舍结构（`memberCount` 已减一）。
 
----
-
-## 5. 学期配置（本期新增）
-
-「本学期」不由服务端写死：前端给两个学期模板，**起止日期由用户自选**，按宿舍保存。
+邀请码有效期（宿舍长可设，P10）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/dorms/current/term` | 读取当前学期区间 |
-| PUT | `/dorms/current/term` | 保存学期区间 |
+| PATCH | `/dorms/current/invite` | 设置邀请码有效期（`ttlSeconds: Long?`，`null` = 永久） |
 
 ```json
 {
+  "id": "dorm_01H...",
+  "inviteCode": "K7M2QP",
+  "inviteCodeIssuedAt": "2026-11-28T18:00:00+08:00",
+  "inviteCodeTtlSeconds": 86400,
+  "inviteCodeExpiresAt": "2026-11-29T18:00:00+08:00"
+}
+```
+
+- 只有宿舍长可设（`3005`）；`null` = 永久；`>0` 且 ≤ 10 年（315 360 000 秒），否则 `1001`。
+- 设置后以当前时间**重新签发**（`inviteCodeIssuedAt = now`），邀请码字符串不变。
+- 加入时：码不存在 → `2002`；**已过期 → `2004`**（客户端提示「邀请码已过期，请向宿舍长要新码」）。
+
+---
+
+## 5. 学期配置（多学期，P10 起）
+
+「学期」不由服务端写死：前端给模板，**起止日期由用户自选**，每个宿舍可以保存**多份**学期（用于统计查「上学期」）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/dorms/current/terms` | 学期列表（`startDate` 升序） |
+| POST | `/dorms/current/terms` | 新增学期 |
+| PATCH | `/dorms/current/terms/{id}` | 修改学期（部分字段） |
+| DELETE | `/dorms/current/terms/{id}` | 删除学期 |
+| GET | `/dorms/current/term` | **旧接口（兼容）**：返回当前学期 |
+| PUT | `/dorms/current/term` | **旧接口（兼容）**：更新最新一份，没有则创建 |
+
+```json
+{
+  "id": "term_9f2c1a7b",
   "name": "第一学期",
   "startDate": "2026-09-01",
   "endDate": "2027-01-31",
@@ -334,11 +382,11 @@ DELETE /dorms/current/members/u_02H...
 }
 ```
 
-校验：`startDate < endDate`，跨度 ≤ 400 天，日期为 `YYYY-MM-DD`（本地日历日）。
-
-- `GET` 在**从未配置**时返回 `code = 0`、`data` 为全空串的 `TermDto`（`startDate`/`endDate` 都为 `""`），
-  客户端据此显示「还没设置」；不要返回 `data: null`，否则会被当成接口异常。
-- `PUT` 成功返回保存后的完整结构；`updatedAt` / `updatedBy` 由服务端生成。
+- 写入（POST/PATCH/DELETE）只允许宿舍长（`3005`）；校验：`startDate < endDate`、跨度 ≤ 400 天、`name` 1–20 字。
+- 删除不存在的学期 → `1001`「学期不存在」。
+- **当前学期** = `endDate` 最晚的那份；旧 `GET /dorms/current/term` 返回它；旧 `PUT` 更新它（没有则新建）。
+- 从未配置时旧 `GET` 仍返回 `code = 0` + 全空串字段（**不要返回 `data: null`**）。
+- 统计：`period=term` 时用 `termId` 指定的学期；不传则用当前学期；指定了不存在的学期 → `1001`；没有学期 → 回落本月并标 `fallback`。
 
 前端默认模板（用户可改）：
 
@@ -346,8 +394,6 @@ DELETE /dorms/current/members/u_02H...
 | --- | --- |
 | 第一学期 | 09-01 ~ 次年 01-31 |
 | 第二学期 | 02-20 ~ 同年 07-10 |
-
-统计接口 `period=term` 时，服务端按该区间（含首尾）过滤。
 
 ---
 
@@ -510,7 +556,7 @@ GET /expenses/{id}/verify
 ### 6.7 统计
 
 ```http
-GET /expenses/summary?period=day|week|month|year|term&tz=Asia/Shanghai
+GET /expenses/summary?period=day|week|month|year|term&termId=<id>&tz=Asia/Shanghai
 ```
 
 ```json
@@ -526,7 +572,7 @@ GET /expenses/summary?period=day|week|month|year|term&tz=Asia/Shanghai
 ```
 
 - **不做跨币种汇率换算**（未经确认，不擅自加）。UI 分币种展示；如果只关心一种币种，取对应项。
-- `term` 使用 §5 的学期区间；没有配置时回落到「本月」并在 `data.fallback: true` 里标记。
+- `term` 使用 §5 的学期区间；不传 `termId` 时用「当前学期」（`endDate` 最晚的一份），没有学期时回落到「本月」并在 `data.fallback: true` 里标记；`termId` 指向不存在的学期 → `1001`。
 - `week` 以周一为起点（ISO-8601）。
 - **已作废（`status = revoked`）的账不计入任何周期的合计与笔数**，但记录本身保留、历史可查。
 
@@ -723,11 +769,78 @@ Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回
 | 统计 | 已作废的账一律不进 `GET /expenses/summary` |
 | 幂等 | 同 8.6（仅进程内） |
 
-切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
+切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/`（模拟器访问宿主机），业务代码零改动。
 
 ---
 
-## 9. 变更记录
+## 9. 宿舍管理审计日志（P10）
+
+宿舍的所有管理动作都由**服务端**追加一条只读事件，客户端只能读、没有任何写接口。
+
+```http
+GET /dorms/current/audit?limit=50&cursor=<idx:0>&type=dorm.renamed
+```
+
+```json
+{
+  "items": [
+    {
+      "id": "evt_01H...",
+      "type": "dorm.renamed",
+      "actorId": "u_01H...",
+      "actorName": "Kernix",
+      "targetId": "dorm_01H...",
+      "targetName": "3 号楼 512",
+      "detail": "\"3 号楼 512\" -> \"3 号楼 512B\"",
+      "createdAt": "2026-11-28T17:20:00+08:00"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| type | 触发时机 |
+| --- | --- |
+| `dorm.created` | 创建宿舍 |
+| `dorm.renamed` | 改宿舍名 |
+| `dorm.leader_transferred` | 转让宿舍长 |
+| `dorm.member_removed` | 移除成员 |
+| `dorm.invite_ttl_changed` | 设置邀请码有效期 |
+| `term.created` / `term.updated` / `term.deleted` | 学期增 / 改 / 删 |
+
+- 仅本宿舍成员可读（否则 `2003`）；`createdAt` 倒序；`limit` 1–100，`cursor` 用 `idx:<offset>`。
+- 服务端存储为 append-only（`server/data/dorm_events.json`），**不提供修改或删除接口**；客户端界面只做展示。
+
+---
+
+## 10. 管理仪表盘（P10）
+
+```http
+GET /            → text/html（自包含页面，10s 自动刷新）
+GET /api/v1/admin/overview → JSON
+```
+
+`/api/v1/admin/overview` 返回服务状态与计数（字段示例）：
+
+```json
+{
+  "version": "0.10.0",
+  "startedAt": "2026-11-28T18:00:00+08:00",
+  "uptimeSeconds": 3600,
+  "port": 8080,
+  "counts": { "profiles": 3, "dorms": 1, "expenses": 2, "commits": 5, "auditEvents": 7 },
+  "recentEvents": [ { "type": "dorm.renamed", "actorName": "Kernix", "createdAt": "..." } ],
+  "routes": [ "GET /api/v1/me", "POST /api/v1/expenses" ],
+  "storage": [ { "file": "dorms.json", "bytes": 1024 } ]
+}
+```
+
+- **无鉴权**：只用于本机 / 内网排查，README 明确写了不要暴露到公网。
+- 仪表盘与 JSON 同源同值；浏览器打开 `http://localhost:8080/` 即可看到。
+
+---
+
+## 11. 变更记录
 
 | 日期 | 变更 |
 | --- | --- |
@@ -736,3 +849,4 @@ Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回
 | 2026-11-28 | P6 落地：`GET /expenses/{id}`、`PATCH /expenses/{id}`（`expectedVersion`）、`history` / `verify`、`GET /expenses/summary`、`GET/PUT /dorms/current/term` 已实现；补 §5 空配置约定、§6.4 清空说明约定、§8.7 Mock 行为 |
 | 2026-11-28 | P9 落地：账单**只作废不删除**（`POST /expenses/{id}/revoke`，`status` / `lastOp` / `historyCount`）、类别 `category`、分摊 `splitMemberIds` / `splits[]`；宿舍长 `leaderId` / `leaderName` / `role` 与 `POST /dorms/current/leader`；新增错误码 `3005` / `3006`；补 §8.8 Mock 行为 |
 | 2026-11-28 | P9.1：作废可撤销（`POST /expenses/{id}/restore`，`op = restore`）；宿舍管理补齐 `PATCH /dorms/current`（改名）与 `DELETE /dorms/current/members/{memberId}`（移除成员） |
+| 2026-11-28 | P10：多学期 CRUD（`/dorms/current/terms`，旧 `/term` 兼容）+ 统计 `termId`；邀请码有效期（`PATCH /dorms/current/invite`，新错误码 `2004`）；宿舍审计日志（`GET /dorms/current/audit`，只读）；`GET /me/removed`；管理仪表盘（`GET /` 与 `/api/v1/admin/overview`） |

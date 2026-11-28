@@ -5,6 +5,7 @@ import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.apiCall
 import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.core.net.dto.RemovedDormDto
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
@@ -41,4 +42,15 @@ class MeRepository(private val api: ConestApi) {
             UploadTicketRequest(purpose = purpose, contentType = contentType, sizeBytes = sizeBytes),
         )
     }
+
+    /**
+     * 我最近被移出的宿舍（`GET /me/removed`，倒序最多 5 条）。
+     *
+     * 被移出后 `GET /dorms/current` 会返回 `2003`，界面据此在宿舍空态里显示「你已被移出 X」。
+     */
+    suspend fun removedFrom(): ApiResult<List<RemovedDormDto>> =
+        when (val result = apiCall { api.removedDorms() }) {
+            is ApiResult.Success -> ApiResult.Success(result.data.items)
+            is ApiResult.Failure -> result
+        }
 }

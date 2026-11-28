@@ -118,11 +118,21 @@ class ExpenseRepository(private val api: ConestApi) {
 
     suspend fun verify(id: String): ApiResult<ExpenseVerifyDto> = apiCall { api.verifyExpense(id) }
 
+    /**
+     * 统计：`period=term` 时可指定 `termId`（不传 = 当前学期 = `endDate` 最晚的那份）。
+     */
     suspend fun summary(
         period: SummaryPeriod,
         tz: String = ZoneId.systemDefault().id,
+        termId: String? = null,
     ): ApiResult<ExpenseSummaryDto> =
-        apiCall { api.expenseSummary(period = period.apiValue, tz = tz) }
+        apiCall {
+            api.expenseSummary(
+                period = period.apiValue,
+                tz = tz,
+                termId = termId?.takeIf { it.isNotBlank() },
+            )
+        }
 
     private companion object {
         const val CODE_NO_DORM = 2003

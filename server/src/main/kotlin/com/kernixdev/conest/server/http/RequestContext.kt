@@ -27,6 +27,20 @@ class RequestContext(
 
     private var bodyCache: String? = null
 
+    /**
+     * 非 JSON 响应的内容类型；`null` = 默认 `application/json`。
+     *
+     * 目前只有仪表盘 `GET /` 用它（`text/html`）：路由层拿到 handler 的返回值后再决定响应头。
+     */
+    var responseContentType: String? = null
+        private set
+
+    /** 把 [body] 标记成 HTML 并原样返回（`GET /` 用）。 */
+    fun asHtml(body: String): String {
+        responseContentType = "text/html; charset=utf-8"
+        return body
+    }
+
     /** 路径参数（已在路由匹配阶段做过 URL 解码）。 */
     fun param(name: String): String =
         pathParams[name] ?: throw ApiException(ApiCodes.BAD_PARAM, "缺少路径参数 $name")

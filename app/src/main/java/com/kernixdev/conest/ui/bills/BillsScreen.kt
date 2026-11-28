@@ -2,6 +2,7 @@ package com.kernixdev.conest.ui.bills
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.ExpenseDto
+import com.kernixdev.conest.core.net.dto.TermDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.data.model.ExpenseCategory
 import com.kernixdev.conest.data.model.SummaryPeriod
 import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.Pill
@@ -42,7 +50,12 @@ import com.kernixdev.conest.ui.common.StatusErrorCard
 import com.kernixdev.conest.ui.common.StatusHintCard
 import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.theme.ErrorRed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -54,6 +67,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -78,8 +92,31 @@ fun BillsScreen(
     onSelectPeriod: (SummaryPeriod) -> Unit,
     onOpenExpense: (String) -> Unit,
     onSetupTerm: () -> Unit,
+    onSelectTerm: (String?) -> Unit = {},
+    onExportLoad: ((ExportPayload) -> Unit) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    /** 导出成功后的提示（例如「已导出前 500 条」），几秒后自动消失。 */
+    var exportNotice by remember { mutableStateOf<String?>(null) }
+    /** 导出失败的中文原因（读文件 / 分享失败等本地错误，接口错误走 `state.exportError`）。 */
+    var exportLocalError by remember { mutableStateOf<String?>(null) }
+
+    val exportFailedText = stringResource(R.string.bills_export_failed)
+    val exportTruncatedText = stringResource(R.string.bills_export_truncated)
+    val exportChooserText = stringResource(R.string.bills_export_chooser)
+    val statusActiveText = stringResource(R.string.bills_export_status_active)
+    val statusRevokedText = stringResource(R.string.bills_export_status_revoked)
+    val dormName = dormState.dorm?.name.orEmpty()
+
+    LaunchedEffect(exportNotice) {
+        if (exportNotice != null) {
+            delay(4_000)
+            exportNotice = null
+        }
+    }
 
     // 触底自动翻页：滚动到距底部 AUTO_LOAD_THRESHOLD_PX 以内就加载下一页。
     // 用 snapshotFlow 而不是把 scrollState.value 当 LaunchedEffect 的 key：
@@ -95,12 +132,68 @@ fun BillsScreen(
             }
     }
 
+    /** 导出：拉全量 → 生成 .xlsx → 写 cacheDir/exports → ACTION_SEND 分享。 */
+    val startExport: () -> Unit = {
+        if (!state.exporting) {
+            exportNotice = null
+            exportLocalError = null
+            onExportLoad { payload ->
+                scope.launch {
+                    val built = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val rows = payload.items.map { expense ->
+                                val category = ExpenseCategory.fromApiValue(expense.category)
+                                    ?.let { context.getString(it.labelRes) }
+                                    .orEmpty()
+                                BillExporter.rowOf(
+                                    expense = expense,
+                                    occurredAt = formatOccurredAt(expense.occurredAt),
+                                    category = category,
+                                    status = if (expense.isRevoked) statusRevokedText else statusActiveText,
+                                )
+                            }
+                            val bytes = BillExporter.buildWorkbook(rows)
+                            BillExporter.saveToCache(
+                                context = context,
+                                fileName = BillExporter.fileNameOf(dormName),
+                                bytes = bytes,
+                            )
+                        }
+                    }
+                    built.onSuccess { file ->
+                        // 分享失败（没有可接收的应用等）不算致命：文件已经落在 cacheDir/exports 里
+                        val shared = runCatching { BillExporter.share(context, file, exportChooserText) }
+                        exportLocalError = shared.exceptionOrNull()?.let { exportFailedText }
+                        if (payload.truncated) exportNotice = exportTruncatedText
+                    }.onFailure { error ->
+                        exportLocalError = exportFailedText + "：" + (error.message ?: "")
+                    }
+                }
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             SmallTopAppBar(
                 title = stringResource(R.string.bills_title),
                 actions = {
                     if (dormState.hasDorm) {
+                        // 导出放在「记一笔」左边：先导出查看，再记账
+                        if (state.exporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                size = 20.dp,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            IconButton(onClick = startExport) {
+                                Icon(
+                                    imageVector = MiuixIcons.Download,
+                                    contentDescription = stringResource(R.string.bills_export_action),
+                                )
+                            }
+                        }
                         IconButton(onClick = onAddExpense) {
                             Icon(
                                 imageVector = MiuixIcons.Add,
@@ -137,9 +230,23 @@ fun BillsScreen(
                     else -> {
                         SummaryCard(
                             summary = state.summary,
+                            terms = dormState.terms,
                             onSelectPeriod = onSelectPeriod,
+                            onSelectTerm = onSelectTerm,
                             onSetupTerm = onSetupTerm,
                         )
+
+                        // 导出结果提示：成功但被截断 / 本地写文件或分享失败
+                        exportNotice?.let { notice ->
+                            StatusHintCard(text = notice)
+                        }
+                        (exportLocalError ?: state.exportError?.let { exportFailedText + "：" + it })
+                            ?.let { message ->
+                                Text(
+                                    text = message,
+                                    color = ErrorRed,
+                                )
+                            }
 
                         when {
                             state.loading && state.items.isEmpty() -> {
@@ -201,11 +308,13 @@ fun BillsScreen(
     )
 }
 
-/** 统计卡：周期切换 + 分币种合计（不做跨币种换算）。 */
+/** 统计卡：周期切换 + 分币种合计（不做跨币种换算）；「学期」周期多一排学期胶囊。 */
 @Composable
 private fun SummaryCard(
     summary: SummaryUiState,
+    terms: List<TermDto>,
     onSelectPeriod: (SummaryPeriod) -> Unit,
+    onSelectTerm: (String?) -> Unit,
     onSetupTerm: () -> Unit,
 ) {
     Card {
@@ -225,6 +334,26 @@ private fun SummaryCard(
                         onClick = { onSelectPeriod(period) },
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+
+            // 学期胶囊：来自 GET /dorms/current/terms，默认选 endDate 最晚的那份
+            if (summary.period == SummaryPeriod.Term && terms.isNotEmpty()) {
+                val selectedId = summary.selectedTermId
+                    ?: terms.filter { it.configured }.maxByOrNull { it.endDate }?.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    terms.forEach { term ->
+                        TermPill(
+                            text = term.name.ifBlank { term.startDate },
+                            selected = term.id == selectedId,
+                            onClick = { onSelectTerm(term.id) },
+                        )
+                    }
                 }
             }
 
@@ -330,6 +459,32 @@ private fun PeriodChip(
     }
 }
 
+@Composable
+private fun TermPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) {
+            MiuixTheme.colorScheme.primaryContainer
+        } else {
+            MiuixTheme.colorScheme.surfaceContainer
+        },
+        contentColor = if (selected) {
+            MiuixTheme.colorScheme.onPrimaryContainer
+        } else {
+            MiuixTheme.colorScheme.onSurface
+        },
+        border = if (selected) null else BorderStroke(1.dp, MiuixTheme.colorScheme.outline),
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
 private fun SummaryPeriod.labelRes(): Int = when (this) {
     SummaryPeriod.Day -> R.string.summary_period_day
     SummaryPeriod.Week -> R.string.summary_period_week
@@ -420,10 +575,11 @@ private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (edited) {
+                    // 「改」用紫色容器（与「作废」同一档次：有底色、有颜色，不再灰扑扑）
                     StateBadge(
                         text = stringResource(R.string.bills_badge_edited),
-                        containerColor = MiuixTheme.colorScheme.surfaceContainer,
-                        contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        containerColor = EditPurple.copy(alpha = 0.16f),
+                        contentColor = EditPurple,
                     )
                 }
                 if (revoked) {

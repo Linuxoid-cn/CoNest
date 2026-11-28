@@ -10,7 +10,10 @@ import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
+import com.kernixdev.conest.core.net.dto.CreateTermRequest
 import com.kernixdev.conest.core.net.dto.CurrencyTotalDto
+import com.kernixdev.conest.core.net.dto.DormAuditEventDto
+import com.kernixdev.conest.core.net.dto.DormAuditListDto
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.EmailCodeDto
@@ -30,14 +33,19 @@ import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
+import com.kernixdev.conest.core.net.dto.RemovedDormDto
+import com.kernixdev.conest.core.net.dto.RemovedDormListDto
 import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
 import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
 import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.TermListDto
 import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
 import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
+import com.kernixdev.conest.core.net.dto.UpdateInviteTtlRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
+import com.kernixdev.conest.core.net.dto.UpdateTermFieldsRequest
 import com.kernixdev.conest.core.net.dto.UpdateTermRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
@@ -53,6 +61,12 @@ import com.kernixdev.conest.data.model.SchoolType
 import com.kernixdev.conest.data.model.SummaryPeriod
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -76,6 +90,7 @@ class MockConestApi(
     private val dormStore: MockDormStore,
     private val expenseStore: MockExpenseStore,
     private val schoolSource: SchoolAssetSource,
+    private val eventStore: MockDormEventStore,
     private val tokenProvider: () -> String? = { null },
 ) : ConestApi, AuthApi {
 
@@ -93,7 +108,7 @@ class MockConestApi(
         val tokenUser = tokenProvider()?.let(::decodeUser)
             ?: return fail(1005, "登录状态已失效，请重新登录")
         // 改过昵称/头像的用户以「服务端表」为准
-        return ok(profileStore.get(tokenUser.email) ?: tokenUser)
+        return ok(withMockAvatar(profileStore.get(tokenUser.email) ?: tokenUser))
     }
 
     override suspend fun updateMe(body: UpdateMeRequest): ApiEnvelope<MeDto> {
@@ -205,6 +220,13 @@ class MockConestApi(
         if (dormStore.isInDorm(user.email)) return fail(2001, "你已经在宿舍里了")
 
         val dorm = dormStore.create(user.email, name)
+        eventStore.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = MockDormEventType.DORM_CREATED,
+            actorEmail = user.email,
+            detail = "创建宿舍「${dorm.name}」",
+        )
         return ok(dorm.toDto(user.email))
     }
 
@@ -216,6 +238,10 @@ class MockConestApi(
         if (dormStore.isInDorm(user.email)) return fail(2001, "你已经在宿舍里了")
 
         val dorm = dormStore.findByCode(code) ?: return fail(2002, "邀请码无效")
+        // P10：邀请码可能设了有效期（2004 = 已过期）
+        if (dorm.inviteExpired()) {
+            return fail(2004, "邀请码已过期，请向宿舍长要新码")
+        }
         val joined = dormStore.join(user.email, dorm.id) ?: return fail(2002, "邀请码无效")
         return ok(joined.toDto(user.email))
     }
@@ -243,6 +269,14 @@ class MockConestApi(
         }
         val updated = dormStore.transferLeader(dorm.id, newLeaderEmail)
             ?: return fail(3004, "该成员不在本宿舍")
+        eventStore.append(
+            dormId = updated.id,
+            dormName = updated.name,
+            type = MockDormEventType.DORM_LEADER_TRANSFERRED,
+            actorEmail = user.email,
+            targetEmail = newLeaderEmail,
+            detail = "宿舍长转让给 ${displayName(newLeaderEmail)}",
+        )
         return ok(updated.toDto(user.email))
     }
 
@@ -257,6 +291,14 @@ class MockConestApi(
         if (name.isEmpty()) return fail(1001, "请输入宿舍名")
         if (name.length > DORM_NAME_MAX) return fail(1001, "宿舍名最多 20 个字符")
         val updated = dormStore.rename(dorm.id, name) ?: return fail(2003, "还没有加入宿舍")
+        eventStore.append(
+            dormId = updated.id,
+            dormName = updated.name,
+            type = MockDormEventType.DORM_RENAMED,
+            actorEmail = user.email,
+            targetName = updated.name,
+            detail = "\"${dorm.name}\" -> \"${updated.name}\"",
+        )
         return ok(updated.toDto(user.email))
     }
 
@@ -274,6 +316,15 @@ class MockConestApi(
         }
         val updated = dormStore.removeMember(dorm.id, targetEmail)
             ?: return fail(3004, "该成员不在本宿舍")
+        // 被移除者靠这条审计事件在 `GET /me/removed` 里看到「你已被移出 X」
+        eventStore.append(
+            dormId = updated.id,
+            dormName = updated.name,
+            type = MockDormEventType.DORM_MEMBER_REMOVED,
+            actorEmail = user.email,
+            targetEmail = targetEmail,
+            detail = "移除了 ${displayName(targetEmail)}",
+        )
         return ok(updated.toDto(user.email))
     }
 
@@ -286,8 +337,8 @@ class MockConestApi(
             val profile = profileStore.get(email)
             DormMemberDto(
                 id = userIdOf(email),
-                nickname = profile?.nickname ?: email.substringBefore('@'),
-                avatarUrl = profile?.avatarUrl,
+                nickname = displayName(email),
+                avatarUrl = profile?.avatarUrl?.takeIf { it.isNotBlank() } ?: MockAvatarSource.urlFor(email),
                 joinedAt = dorm.joinedAt[email] ?: dorm.createdAt,
             )
         }.sortedWith(compareBy({ it.joinedAt }, { it.id }))
@@ -699,7 +750,11 @@ class MockConestApi(
         )
     }
 
-    override suspend fun expenseSummary(period: String, tz: String): ApiEnvelope<ExpenseSummaryDto> {
+    override suspend fun expenseSummary(
+        period: String,
+        tz: String,
+        termId: String?,
+    ): ApiEnvelope<ExpenseSummaryDto> {
         delay(NETWORK_DELAY_MS)
         val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
         val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
@@ -718,7 +773,14 @@ class MockConestApi(
             SummaryPeriod.Month -> today.withDayOfMonth(1) to today.with(TemporalAdjusters.lastDayOfMonth())
             SummaryPeriod.Year -> LocalDate.of(today.year, 1, 1) to LocalDate.of(today.year, 12, 31)
             SummaryPeriod.Term -> {
-                val term = dormStore.termOf(dorm.id)
+                // P10：指定 termId 就用它，不传就用「当前学期」（endDate 最晚的那份）
+                val terms = dormStore.termsOf(dorm.id)
+                val term = if (termId.isNullOrBlank()) {
+                    dormStore.currentTerm(dorm.id)
+                } else {
+                    terms.firstOrNull { it.id == termId }
+                        ?: return fail(1001, "学期不存在")
+                }
                 val termStart = term?.startDate?.let(TermValidation::parseDate)
                 val termEnd = term?.endDate?.let(TermValidation::parseDate)
                 if (termStart != null && termEnd != null && termStart.isBefore(termEnd)) {
@@ -765,6 +827,11 @@ class MockConestApi(
 
     // ------------------------------------------------------------------ 学期
 
+    /**
+     * `GET /dorms/current/term` — **旧接口（兼容）**：返回当前学期（`endDate` 最晚的那份）。
+     *
+     * 从未配置时返回 `code = 0` + 全空串字段（不是 `data: null`，见 `docs/api.md` §5）。
+     */
     override suspend fun currentTerm(): ApiEnvelope<TermDto> {
         delay(NETWORK_DELAY_MS)
         val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
@@ -773,6 +840,12 @@ class MockConestApi(
         return ok(term.toDto())
     }
 
+    /**
+     * `PUT /dorms/current/term` — **旧接口（兼容）**：更新当前学期，没有则新建。
+     *
+     * P9 的行为原样保留（只有宿舍长能写、`name` 空则回落「本学期」），
+     * 内部落到新的多学期表里，因此新版页面能立刻看到这份学期。
+     */
     override suspend fun updateTerm(body: UpdateTermRequest): ApiEnvelope<TermDto> {
         delay(NETWORK_DELAY_MS)
         val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
@@ -781,15 +854,200 @@ class MockConestApi(
         if (name.length > TERM_NAME_MAX) return fail(1001, "学期名称最多 20 个字符")
         TermValidation.rangeError(body.startDate, body.endDate)?.let { return fail(1001, it) }
 
-        val term = MockTermRecord(
+        val existed = dormStore.currentTerm(dorm.id) != null
+        val term = dormStore.upsertCurrentTerm(
+            dormId = dorm.id,
             name = name,
             startDate = body.startDate.trim(),
             endDate = body.endDate.trim(),
-            updatedAt = OffsetDateTime.now().toString(),
             updatedByEmail = user.email,
+        ) ?: return fail(2003, "还没有加入宿舍")
+        eventStore.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = if (existed) MockDormEventType.TERM_UPDATED else MockDormEventType.TERM_CREATED,
+            actorEmail = user.email,
+            targetName = term.name,
+            detail = "${term.name}：${term.startDate} ~ ${term.endDate}",
         )
-        dormStore.updateTerm(dorm.id, term) ?: return fail(2003, "还没有加入宿舍")
         return ok(term.toDto())
+    }
+
+    /** `GET /dorms/current/terms` — 学期列表（`startDate` 升序）。 */
+    override suspend fun terms(): ApiEnvelope<TermListDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        return ok(TermListDto(items = dormStore.termsOf(dorm.id).map { it.toDto() }))
+    }
+
+    /** `POST /dorms/current/terms` — 新增学期（只有宿舍长可写）。 */
+    override suspend fun createTerm(body: CreateTermRequest): ApiEnvelope<TermDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以管理学期")
+        }
+        val name = body.name.trim()
+        validateTerm(name, body.startDate, body.endDate)?.let { return fail(1001, it) }
+
+        val term = dormStore.createTerm(
+            dormId = dorm.id,
+            name = name,
+            startDate = body.startDate.trim(),
+            endDate = body.endDate.trim(),
+            updatedByEmail = user.email,
+        ) ?: return fail(2003, "还没有加入宿舍")
+        eventStore.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = MockDormEventType.TERM_CREATED,
+            actorEmail = user.email,
+            targetName = term.name,
+            detail = "${term.name}：${term.startDate} ~ ${term.endDate}",
+        )
+        return ok(term.toDto())
+    }
+
+    /** `PATCH /dorms/current/terms/{id}` — 修改学期（只带要改的字段）。 */
+    override suspend fun updateTermFields(
+        id: String,
+        body: UpdateTermFieldsRequest,
+    ): ApiEnvelope<TermDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以管理学期")
+        }
+        val existing = dormStore.termsOf(dorm.id).firstOrNull { it.id == id }
+            ?: return fail(1001, "学期不存在")
+        val name = (body.name ?: existing.name).trim()
+        val startDate = (body.startDate ?: existing.startDate).trim()
+        val endDate = (body.endDate ?: existing.endDate).trim()
+        validateTerm(name, startDate, endDate)?.let { return fail(1001, it) }
+
+        val term = dormStore.updateTermFields(
+            dormId = dorm.id,
+            termId = id,
+            name = name,
+            startDate = startDate,
+            endDate = endDate,
+            updatedByEmail = user.email,
+        ) ?: return fail(1001, "学期不存在")
+        eventStore.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = MockDormEventType.TERM_UPDATED,
+            actorEmail = user.email,
+            targetName = term.name,
+            detail = "${term.name}：${term.startDate} ~ ${term.endDate}",
+        )
+        return ok(term.toDto())
+    }
+
+    /**
+     * `DELETE /dorms/current/terms/{id}` — 删除学期。
+     *
+     * 出参给删除后的学期列表（契约未规定响应体，客户端只校验 `code == 0` 后重拉列表）。
+     */
+    override suspend fun deleteTerm(id: String): ApiEnvelope<JsonElement> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以管理学期")
+        }
+        val existing = dormStore.termsOf(dorm.id).firstOrNull { it.id == id }
+            ?: return fail(1001, "学期不存在")
+        if (!dormStore.deleteTerm(dorm.id, id)) return fail(1001, "学期不存在")
+        eventStore.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = MockDormEventType.TERM_DELETED,
+            actorEmail = user.email,
+            targetName = existing.name,
+            detail = "删除了 ${existing.name}（${existing.startDate} ~ ${existing.endDate}）",
+        )
+        val items = dormStore.termsOf(dorm.id).map { it.toDto() }
+        val payload = buildJsonArray { items.forEach { add(AppJson.encodeToJsonElement(TermDto.serializer(), it)) } }
+        return ok(buildJsonObject { put("items", payload) })
+    }
+
+    // -------------------------------------------------------- 邀请码有效期（P10）
+
+    /** `PATCH /dorms/current/invite` — 设置邀请码有效期（`ttlSeconds = null` = 永久）。 */
+    override suspend fun updateInviteTtl(body: UpdateInviteTtlRequest): ApiEnvelope<DormDto> {
+        delay(NETWORK_DELAY_MS)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+        if (!dorm.leaderEmail.equals(user.email, ignoreCase = true)) {
+            return fail(3005, "只有宿舍长可以设置邀请码有效期")
+        }
+        val ttl = body.ttlSeconds
+        if (ttl != null && (ttl <= 0L || ttl > INVITE_TTL_MAX_SECONDS)) {
+            return fail(1001, "有效期最长 10 年")
+        }
+        val updated = dormStore.setInviteTtl(dorm.id, ttl) ?: return fail(2003, "还没有加入宿舍")
+        eventStore.append(
+            dormId = updated.id,
+            dormName = updated.name,
+            type = MockDormEventType.DORM_INVITE_TTL_CHANGED,
+            actorEmail = user.email,
+            detail = "邀请码有效期改为${if (ttl == null) "永久" else " " + ttlText(ttl)}",
+        )
+        return ok(updated.toDto(user.email))
+    }
+
+    /** TTL 秒数 → 中文（审计日志的 `detail` 用，别让用户看到裸秒数）。 */
+    private fun ttlText(ttlSeconds: Long): String = when {
+        ttlSeconds % DAY_SECONDS == 0L -> "${ttlSeconds / DAY_SECONDS} 天"
+        ttlSeconds % HOUR_SECONDS == 0L -> "${ttlSeconds / HOUR_SECONDS} 小时"
+        ttlSeconds % MINUTE_SECONDS == 0L -> "${ttlSeconds / MINUTE_SECONDS} 分钟"
+        else -> "$ttlSeconds 秒"
+    }
+
+    // ------------------------------------------------------------ 被移出（P10）
+
+    /** `GET /me/removed` — 我最近被移出的宿舍（倒序，最多 5 条；不需要当前有宿舍）。 */
+    override suspend fun removedDorms(): ApiEnvelope<RemovedDormListDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val items = eventStore.removalsOf(user.email).map { event ->
+            RemovedDormDto(
+                dormId = event.dormId,
+                dormName = event.dormName,
+                removedAt = event.createdAt,
+                removedBy = displayName(event.actorEmail),
+            )
+        }
+        return ok(RemovedDormListDto(items = items))
+    }
+
+    // ------------------------------------------------------------ 审计日志（P10）
+
+    /** `GET /dorms/current/audit` — 宿舍管理审计日志（只读，`createdAt` 倒序）。 */
+    override suspend fun dormAudit(
+        limit: Int,
+        cursor: String?,
+        type: String?,
+    ): ApiEnvelope<DormAuditListDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
+        val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
+
+        val all = eventStore.listOf(dorm.id, type?.takeIf { it.isNotBlank() })
+        val pageSize = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val offset = cursor?.removePrefix(CURSOR_PREFIX)?.toIntOrNull() ?: 0
+        val page = all.drop(offset).take(pageSize)
+        val consumed = offset + page.size
+        return ok(
+            DormAuditListDto(
+                items = page.map { it.toDto() },
+                nextCursor = if (consumed < all.size) "$CURSOR_PREFIX$consumed" else null,
+            ),
+        )
     }
 
 
@@ -879,19 +1137,55 @@ class MockConestApi(
                 DormDto.ROLE_MEMBER
             },
             leaderId = leader.takeIf { it.isNotBlank() }?.let(::userIdOf).orEmpty(),
-            leaderName = leader.takeIf { it.isNotBlank() }
-                ?.let { profileStore.get(it)?.nickname ?: it.substringBefore('@') }
-                .orEmpty(),
+            leaderName = leader.takeIf { it.isNotBlank() }?.let(::displayName).orEmpty(),
+            inviteCodeIssuedAt = inviteCodeIssuedAt,
+            inviteCodeTtlSeconds = inviteCodeTtlSeconds,
+            inviteCodeExpiresAt = inviteCodeExpiresAt,
         )
     }
 
     private fun MockTermRecord.toDto(): TermDto = TermDto(
+        id = id,
         name = name,
         startDate = startDate,
         endDate = endDate,
         updatedAt = updatedAt,
         updatedBy = updatedByEmail?.let(::userIdOf),
     )
+
+    /** Mock 审计事件 → 出参（`docs/api.md` §9）。 */
+    private fun MockDormEventRecord.toDto(): DormAuditEventDto {
+        val targetIsPerson = targetEmail.isNotBlank()
+        return DormAuditEventDto(
+            id = id,
+            type = type,
+            actorId = userIdOf(actorEmail),
+            actorName = displayName(actorEmail),
+            targetId = if (targetIsPerson) userIdOf(targetEmail) else dormId,
+            targetName = if (targetIsPerson) {
+                displayName(targetEmail)
+            } else {
+                targetName.ifBlank { dormName }
+            },
+            detail = detail,
+            createdAt = createdAt,
+        )
+    }
+
+    /** 邮箱 → 昵称（Mock 里没有资料时的兜底是邮箱前缀）。 */
+    private fun displayName(email: String): String =
+        profileStore.get(email)?.nickname ?: email.substringBefore('@')
+
+    /** Mock 阶段给没有头像的账号补一张稳定生成的网络头像（仅用于验证 Coil 渲染链路）。 */
+    private fun withMockAvatar(user: MeDto): MeDto =
+        if (!user.avatarUrl.isNullOrBlank()) user else user.copy(avatarUrl = MockAvatarSource.urlFor(user.email))
+
+    /** 学期写入的共用校验：`name` 1–20 字 + 区间合法（与 `TermValidation` 同一套规则）。 */
+    private fun validateTerm(name: String, startDate: String, endDate: String): String? = when {
+        name.isEmpty() -> "请输入学期名称"
+        name.length > TERM_NAME_MAX -> "学期名称最多 20 个字符"
+        else -> TermValidation.rangeError(startDate, endDate)
+    }
 
     private fun MockExpenseRecord.toDto(historyCount: Int = 0): ExpenseDto = ExpenseDto(
         id = id,
@@ -1007,6 +1301,14 @@ class MockConestApi(
         const val INVITE_LENGTH = 6
         const val MAX_PAGE_SIZE = 100
         const val TERM_NAME_MAX = 20
+
+        /** 邀请码有效期上限：10 年（`docs/api.md` §4）。 */
+        const val INVITE_TTL_MAX_SECONDS = 315_360_000L
+
+        /** TTL 的中文展示用单位（与 [com.kernixdev.conest.core.validation.InviteTtl] 一致）。 */
+        const val MINUTE_SECONDS = 60L
+        const val HOUR_SECONDS = 3_600L
+        const val DAY_SECONDS = 86_400L
 
         /** 账单分页游标前缀：Mock 用 `idx:<offset>`，真实后端是不透明串。 */
         const val CURSOR_PREFIX = "idx:"

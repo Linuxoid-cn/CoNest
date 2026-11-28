@@ -1,0 +1,38 @@
+# CoNest 服务端（Linux 部署用）
+#
+# 用 server/ 下的 Dockerfile，但**构建上下文是仓库根**：Dockerfile 需要
+# settings.gradle.kts / gradle/ / shared/ / app/src/main/assets/，只给 server/ 目录不够。
+# 等价的手工命令（仓库根执行）：
+#     docker build -f server/Dockerfile -t conest-server .
+#
+# 常用：
+#     docker compose up -d --build     # 构建并后台启动
+#     docker compose logs -f           # 看日志
+#     docker compose down              # 停止（数据卷保留）
+name: conest
+
+services:
+  conest-server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: conest-server:0.10.0
+    container_name: conest-server
+    ports:
+      - "8080:8080"
+    volumes:
+      # 命名卷 → 宿主机实际位置见 `docker volume inspect conest-data`
+      - conest-data:/data
+    environment:
+      TZ: Asia/Shanghai
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/admin/overview"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  conest-data:
+    name: conest-data

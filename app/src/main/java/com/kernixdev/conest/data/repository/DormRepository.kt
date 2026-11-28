@@ -4,13 +4,18 @@ import com.kernixdev.conest.core.net.ApiError
 import com.kernixdev.conest.core.net.ApiResult
 import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.apiCall
+import com.kernixdev.conest.core.net.apiCallUnit
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
+import com.kernixdev.conest.core.net.dto.CreateTermRequest
+import com.kernixdev.conest.core.net.dto.DormAuditListDto
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.TermDto
 import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
 import com.kernixdev.conest.core.net.dto.UpdateDormRequest
+import com.kernixdev.conest.core.net.dto.UpdateInviteTtlRequest
+import com.kernixdev.conest.core.net.dto.UpdateTermFieldsRequest
 import com.kernixdev.conest.core.net.dto.UpdateTermRequest
 
 /**
@@ -69,8 +74,87 @@ class DormRepository(private val api: ConestApi) {
             )
         }
 
+    // -------------------------------------------------------------- 多学期（P10）
+
+    /** 学期列表（`startDate` 升序）；没有宿舍时按空列表处理，让界面走空态。 */
+    suspend fun terms(): ApiResult<List<TermDto>> =
+        when (val result = apiCall { api.terms() }) {
+            is ApiResult.Success -> ApiResult.Success(result.data.items)
+            is ApiResult.Failure -> {
+                if ((result.error as? ApiError.Business)?.code == CODE_NO_DORM) {
+                    ApiResult.Success(emptyList())
+                } else {
+                    result
+                }
+            }
+        }
+
+    suspend fun createTerm(name: String, startDate: String, endDate: String): ApiResult<TermDto> =
+        apiCall {
+            api.createTerm(
+                CreateTermRequest(
+                    name = name.trim(),
+                    startDate = startDate.trim(),
+                    endDate = endDate.trim(),
+                ),
+            )
+        }
+
+    /** 修改学期：只传要改的字段（`null` = 不改），服务端按合并后的结果校验区间。 */
+    suspend fun updateTermFields(
+        id: String,
+        name: String? = null,
+        startDate: String? = null,
+        endDate: String? = null,
+    ): ApiResult<TermDto> = apiCall {
+        api.updateTermFields(
+            id = id,
+            body = UpdateTermFieldsRequest(name = name, startDate = startDate, endDate = endDate),
+        )
+    }
+
+    /**
+     * 删除学期。
+     *
+     * 契约没规定 `DELETE` 的响应体形状，这里只校验业务码（`apiCallUnit`）再重拉列表，
+     * 服务端返回剩余列表、空对象或 `data: null` 都不会影响客户端。
+     */
+    suspend fun deleteTerm(id: String): ApiResult<List<TermDto>> =
+        when (val result = apiCallUnit { api.deleteTerm(id) }) {
+            is ApiResult.Success -> terms()
+            is ApiResult.Failure -> result
+        }
+
+    // ------------------------------------------------------- 邀请码有效期（P10）
+
+    /** 设置邀请码有效期：`null` = 永久；服务端上限 10 年。 */
+    suspend fun updateInviteTtl(ttlSeconds: Long?): ApiResult<DormDto> =
+        apiCall { api.updateInviteTtl(UpdateInviteTtlRequest(ttlSeconds = ttlSeconds)) }
+
+    // ---------------------------------------------------------- 审计日志（P10）
+
+    /** 宿舍管理审计日志（只读，`createdAt` 倒序）；没有宿舍时返回空页。 */
+    suspend fun audit(
+        limit: Int = AUDIT_LIMIT,
+        cursor: String? = null,
+        type: String? = null,
+    ): ApiResult<DormAuditListDto> =
+        when (val result = apiCall { api.dormAudit(limit = limit, cursor = cursor, type = type) }) {
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                if ((result.error as? ApiError.Business)?.code == CODE_NO_DORM) {
+                    ApiResult.Success(DormAuditListDto())
+                } else {
+                    result
+                }
+            }
+        }
+
     private companion object {
         /** `docs/api.md` §1.1：2003 = 当前没有宿舍。 */
         const val CODE_NO_DORM = 2003
+
+        /** 管理日志一页 20 条：宿舍的管理动作本来就不多，触底再拉下一页。 */
+        const val AUDIT_LIMIT = 20
     }
 }

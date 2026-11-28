@@ -86,6 +86,23 @@
 | D54 | 服务端数据先用 JSON 文件（`server/data/`），不入库 | 与 Mock 阶段一致，便于对照排查；正式接用户前再上数据库（记在 TODO） |
 | D55 | `shared` 只放「契约值」，中文文案留在客户端 | `ExpenseCategory` 需要 `R.string`，放进 `:shared` 会把 Android 依赖带进服务端；用单测保证枚举与 `ExpenseValidation.categories` 一致 |
 
+## P10（导出、多学期、审计、通知、Docker）
+
+| # | 决策 | 理由 / 影响 |
+| --- | --- | --- |
+| D56 | Excel 导出**零依赖手写 XLSX**（`ZipOutputStream` + `inlineStr`） | Apache POI 太重（数十 MB、方法数爆炸），导出只是「九列表格」，手写 5 个 zip 部件足够；金额写成数字单元格，中文用 `inlineStr` 避开 sharedStrings |
+| D57 | 「改」徽标改**紫色底色**（`EditPurple` + 12% 容器），与「作废」的红、创建的蓝形成三色语义 | 用户要求「改的提示弄得像作废一样有背景框」；紫 ≠ 红（错误/危险）也不抢主色，视觉层级合适 |
+| D58 | 学期改成**多份列表**（`/dorms/current/terms`），旧 `/term` 保留兼容 | 用户要「多学期历史」；旧接口继续可用避免老客户端 403/404，同时避免一次性改坏 P6 的统计路径 |
+| D59 | 邀请码有效期由宿舍长设，加入时过期返回 **`2004`（HTTP 410）** | 「验证码可以自行设置刷新有效期…和永久」按**邀请码**实现（邮箱验证码是服务端策略，不该交给用户）；410 Gone 语义最贴「曾经有效、现在过期」 |
+| D60 | 审计日志**只在服务端写**，客户端只有读接口 | 用户要求「上传至服务端 客户端不可更改」；`DormEventStore` 只暴露 `append()`，没有 update/delete 路由，客户端界面无编辑入口 |
+| D61 | 通知用**本地通知 + 45s 轮询兜底**，不接 FCM | 服务端 WS 还没实现；轮询能让「连真实服务端」时也能收到「新账单」，零外部依赖、无需 Google 服务；FCM 等 WS 通了再说 |
+| D62 | 网络头像用 **Coil 3**（`coil-compose` + `coil-network-okhttp`） | 之前 `AvatarBadge` 只解码 `file://`；官方 Coil 与 Compose 集成最好，失败自动回退首字母，不会阻塞列表 |
+| D63 | 服务端 Docker 用**多阶段 + context 仓库根**（`docker build -f server/Dockerfile .`） | 镜像构建需要 `settings.gradle.kts` / `gradle/` / `shared/` / `app/src/main/assets`，上下文不能是 `server/`；compose 里写 `context: ..` |
+| D64 | 管理仪表盘**无鉴权**、只标「仅本机/内网」 | 它是排查工具（计数、审计、路由表）；真要暴露公网必须加网关鉴权，已写进 README 与 TODO |
+| D65 | 客户端联调默认改为连本机 Docker 服务端（`mockApi=false`），模拟器用 `adb reverse tcp:8080 tcp:8080` + `127.0.0.1` | `10.0.2.2` 在 Docker Desktop 转发端口上会 connect timeout（实测），`adb reverse` 更稳；真机同局域网时改宿主机 LAN IP 即可 |
+| D66 | `ApiCall` 改为**优先解析错误响应体里的业务码**，再退回 HTTP 状态 | 服务端按契约用 4xx/410 + `{code}`；不解析业务码的话 `2003`（没有宿舍）会被当成错误态、`3005` 权限提示也会丢，联调实测踩到 |
+| D67 | Mock 实时通道造示例账单**最多 3 笔** | 之前每 30s 造一笔会无限增长、把演示数据刷爆；限制后仍够验证「别人记账 → 通知」 |
+
 ## 工具链
 
 | # | 决策 | 理由 / 影响 |

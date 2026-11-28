@@ -4,11 +4,13 @@ import com.kernixdev.conest.server.auth.TokenService
 import com.kernixdev.conest.server.config.ServerConfig
 import com.kernixdev.conest.server.http.Routes
 import com.kernixdev.conest.server.http.Router
+import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
 import com.kernixdev.conest.server.service.MeService
 import com.kernixdev.conest.server.service.SchoolService
+import com.kernixdev.conest.server.store.DormEventStore
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
 import com.kernixdev.conest.server.store.IdempotencyStore
@@ -16,6 +18,7 @@ import com.kernixdev.conest.server.store.ProfileStore
 import com.sun.net.httpserver.HttpServer
 import java.net.BindException
 import java.net.InetSocketAddress
+import java.time.OffsetDateTime
 import java.util.concurrent.Executors
 
 /**
@@ -38,6 +41,8 @@ fun main() {
     val dorms = DormStore(config.dataDir)
     val expenses = ExpenseStore(config.dataDir)
     val idempotency = IdempotencyStore(config.dataDir)
+    // 宿舍管理审计（append-only，客户端只读）
+    val events = DormEventStore(config.dataDir)
 
     // 令牌密钥落盘：重启后旧 token 仍然有效
     val tokens = TokenService(TokenService.loadOrCreateSecret(config.dataDir), config.tokenTtlMinutes)
@@ -45,13 +50,16 @@ fun main() {
     // 业务层
     val authService = AuthService(profiles, tokens)
     val meService = MeService(profiles, config)
-    val dormService = DormService(dorms, profiles)
+    val dormService = DormService(dorms, profiles, events)
     val expenseService = ExpenseService(dorms, expenses, profiles, idempotency)
     val schoolService = SchoolService()
 
     // 路由
     val router = Router(tokens, profiles)
-    Routes.register(router, authService, meService, dormService, expenseService, schoolService)
+    // 仪表盘的启动时间 = 装配完成、即将 listen 的时刻
+    val startedAt = OffsetDateTime.now()
+    val adminService = AdminService(config, startedAt, profiles, dorms, expenses, events, router)
+    Routes.register(router, authService, meService, dormService, expenseService, schoolService, adminService)
 
     val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "conest-http").apply { isDaemon = false }
@@ -71,6 +79,7 @@ fun main() {
     val baseUrl = "http://${displayHost(config.host)}:${config.port}/api/v1"
     println("CoNest 服务端已启动")
     println("  接口前缀  $baseUrl")
+    println("  仪表盘    http://${displayHost(config.host)}:${config.port}/  （浏览器直接打开，10 秒自动刷新）")
     println("  数据目录  ${config.dataDir.absolutePath}")
     println("  配置来源  ${config.source}")
     println("  令牌有效期 ${config.tokenTtlMinutes} 分钟（refreshToken 30 天）")

@@ -1,0 +1,17 @@
+# 构建上下文是**仓库根**时生效（compose 里 context: ..），
+# Docker/BuildKit 会优先读 `<Dockerfile>.dockerignore`（即本文件）。
+# 打包只需要：settings.gradle.kts / build.gradle.kts / gradle.properties / gradle/ /
+# gradlew / shared/ / server/（排除 build、data、日志）/ app/src/main/assets/
+.git/
+.gradle/
+.kotlin/
+.idea/
+.preview/
+tools/
+docs/
+**/build/
+**/data/
+*.log
+*.apk
+*.aab
+local.properties

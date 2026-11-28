@@ -131,18 +131,33 @@ class BillsViewModel(
 
     fun selectPeriod(period: SummaryPeriod) {
         if (_state.value.summary.period == period) return
-        _state.update { it.copy(summary = it.summary.copy(period = period)) }
+        _state.update { it.copy(summary = it.summary.copy(period = period, selectedTermId = null)) }
+        loadSummary()
+    }
+
+    /**
+     * 选中某个学期（只在「学期」周期下出现）：立刻按 `period=term&termId=...` 重算。
+     *
+     * `termId == null` 表示回到「当前学期」（服务端取 `endDate` 最晚的那份）。
+     */
+    fun selectTerm(termId: String?) {
+        if (_state.value.summary.period != SummaryPeriod.Term) return
+        if (_state.value.summary.selectedTermId == termId) return
+        _state.update { it.copy(summary = it.summary.copy(selectedTermId = termId)) }
         loadSummary()
     }
 
     private fun loadSummary() {
-        val period = _state.value.summary.period
+        val current = _state.value.summary
+        val period = current.period
+        // 只有「学期」周期才带 termId；其它周期间服务端会忽略，这里也一并不传
+        val termId = current.selectedTermId.takeIf { period == SummaryPeriod.Term }
         viewModelScope.launch {
             _state.update { it.copy(summary = it.summary.copy(loading = true, error = null)) }
-            when (val result = repository.summary(period)) {
+            when (val result = repository.summary(period = period, termId = termId)) {
                 is ApiResult.Success -> _state.update { latest ->
-                    // 期间用户可能又切了周期：只接受当前周期对应的结果
-                    if (latest.summary.period != period) {
+                    // 期间用户可能又切了周期/学期：只接受当前选择对应的结果
+                    if (latest.summary.period != period || latest.summary.selectedTermId != termId) {
                         latest
                     } else {
                         latest.copy(
@@ -156,7 +171,7 @@ class BillsViewModel(
                 }
 
                 is ApiResult.Failure -> _state.update { latest ->
-                    if (latest.summary.period != period) {
+                    if (latest.summary.period != period || latest.summary.selectedTermId != termId) {
                         latest
                     } else {
                         latest.copy(
@@ -283,6 +298,51 @@ class BillsViewModel(
     }
 
     fun clearFormError() = _editor.update { it.copy(formError = null) }
+
+    // ------------------------------------------------------------------ 导出
+
+    /**
+     * 拉整宿舍的账单用于导出（`GET /expenses` 自动翻页）。
+     *
+     * - 每页 [BillExporter.PAGE_SIZE] 条（契约 `limit` 上限 100）；
+     * - 到 [BillExporter.MAX_ROWS] 条就停，并把 `truncated = true` 交给界面提示「已导出前 500 条」；
+     * - 失败时把中文原因写进 `exportError`，不抛异常给界面。
+     */
+    fun loadAllForExport(onDone: (ExportPayload) -> Unit) {
+        if (_state.value.exporting) return
+        viewModelScope.launch {
+            _state.update { it.copy(exporting = true, exportError = null) }
+            val collected = mutableListOf<ExpenseDto>()
+            val seen = mutableSetOf<String>()
+            var cursor: String? = null
+            var truncated = false
+            while (true) {
+                when (val result = repository.list(limit = BillExporter.PAGE_SIZE, cursor = cursor)) {
+                    is ApiResult.Success -> {
+                        // 翻页期间可能有实时新增，按 id 去重
+                        result.data.items.forEach { item ->
+                            if (seen.add(item.id)) collected += item
+                        }
+                        cursor = result.data.nextCursor
+                        if (collected.size >= BillExporter.MAX_ROWS) {
+                            truncated = cursor != null || result.data.items.isNotEmpty()
+                            break
+                        }
+                        if (cursor == null) break
+                    }
+
+                    is ApiResult.Failure -> {
+                        _state.update { it.copy(exporting = false, exportError = result.error.message) }
+                        return@launch
+                    }
+                }
+            }
+            _state.update { it.copy(exporting = false, exportError = null) }
+            onDone(ExportPayload(collected.take(BillExporter.MAX_ROWS), truncated))
+        }
+    }
+
+    fun clearExportError() = _state.update { it.copy(exportError = null) }
 
     // ------------------------------------------------------------------ 内部
 

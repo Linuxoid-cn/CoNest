@@ -92,6 +92,14 @@ class ExpenseStore(dataDir: File) {
     @Synchronized
     fun findById(id: String): StoredExpense? = db.expenses.firstOrNull { it.id == id }
 
+    /** 账单总数（仪表盘计数用）。 */
+    @Synchronized
+    fun count(): Int = db.expenses.size
+
+    /** 全部账单的 commit 总数（仪表盘计数用）。 */
+    @Synchronized
+    fun commitCount(): Int = db.expenses.sumOf { it.commits.size }
+
     /** 某宿舍的账单，按契约排序（最新在前）。 */
     @Synchronized
     fun listOf(dormId: String): List<StoredExpense> =

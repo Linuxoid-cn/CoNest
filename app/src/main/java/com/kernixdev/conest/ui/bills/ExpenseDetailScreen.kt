@@ -477,9 +477,10 @@ private fun ChainBadge(state: ExpenseDetailUiState) {
 }
 
 /**
- * 一版记录：动作胶囊（创建/编辑/作废）+ 操作人 + 时间，下面一行是该版的金额与变更字段。
+ * 一版记录：动作胶囊（创建/编辑/作废/恢复）+ 操作人 + 时间，下面一行是该版的金额与变更字段。
  *
- * 左侧的小圆点是状态色（编辑灰、作废红、创建主题色），让人一眼看出「这笔账被改过几次、被谁作废」。
+ * 颜色与列表徽标统一（P11）：编辑=紫、创建=蓝、作废=红、恢复=蓝紫；
+ * 左侧的小圆点用同一色，让人一眼看出「这笔账被改过几次、被谁作废」。
  */
 @Composable
 private fun HistoryRow(commit: ExpenseCommitDto) {
@@ -490,22 +491,10 @@ private fun HistoryRow(commit: ExpenseCommitDto) {
         "restore" -> stringResource(R.string.expense_op_restore)
         else -> stringResource(R.string.expense_op_edit)
     }
-    val dotColor = when (op) {
-        "create" -> MiuixTheme.colorScheme.primary
-        "revoke" -> ErrorRed
-        "restore" -> MiuixTheme.colorScheme.primary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    val badgeContainer = when (op) {
-        "revoke" -> MiuixTheme.colorScheme.errorContainer
-        "create", "restore" -> MiuixTheme.colorScheme.primaryContainer
-        else -> MiuixTheme.colorScheme.surfaceContainer
-    }
-    val badgeContent = when (op) {
-        "revoke" -> MiuixTheme.colorScheme.onErrorContainer
-        "create", "restore" -> MiuixTheme.colorScheme.onPrimaryContainer
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
+    val accent = opAccentColor(op)
+    val dotColor = accent
+    val badgeContainer = badgeContainerOf(accent)
+    val badgeContent = accent
 
     Row(
         modifier = Modifier

@@ -9,7 +9,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P9.1 完成，已提交并推送到 GitHub（`f717e5e`，`main` 与 origin 同步）。** 服务端是可运行的骨架（JDK HttpServer + JSON 落盘，零三方依赖），接口按 `docs/api.md` 落地（31 条路由，`scripts/smoke.ps1` 66 项断言）。
+**P0–P10 完成，已提交并推送（见文末最近提交）。** 客户端默认**已切到自建服务端**（`conest.mockApi=false`，`http://127.0.0.1:8080/api/v1/` + `adb reverse tcp:8080 tcp:8080`）；本机 Docker Desktop 正在跑 `conest-server`（`http://localhost:8080/` 是管理仪表盘）。服务端 41 条路由，`scripts/smoke.ps1` 115 项断言。
 
 ## 当前阶段
 
@@ -28,8 +28,9 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P8 | 视觉统一：设计小件（章节标签/胶囊/设置行）、九个页面重排、深色复核 | ✅ 完成 |
 | P9 | 账单只改/作废（改·作废徽标 + 变更记录）、分摊与类别、宿舍长权限与转让、省份快筛、学期排到学年前 | ✅ 完成 |
 | P9.1 | **撤销作废**（`restore` commit，列表回到「改」）、**宿舍改名 / 移除成员**（群主式管理）、**仓库拆成 `app/` + `server/` + `shared/`**、服务端骨架落地 | ✅ 完成 |
-| 测试 | 纯 JVM 单测：版本链向量 / 金额 / 分摊均分 / 类别对齐 / 学期（25 条） | ✅ 完成 |
-| — | 下一步待定：接服务端联调，或新功能（先问用户） | ⬜ 待定 |
+| P10 | 账单导出 Excel、多学期历史、邀请码有效期、宿舍审计日志（服务端只读）、被移除提示页、本地通知、网络头像、服务端 Docker 化 + 管理仪表盘 | ✅ 完成 |
+| 测试 | 纯 JVM 单测：版本链 / 金额 / 分摊 / 类别 / 邀请码有效期 / xlsx 导出 / 学期（37 条） | ✅ 完成 |
+| — | 下一步待定：接真实设备/局域网部署，或新功能（先问用户） | ⬜ 待定 |
 
 ### 最近提交（新会话可用 `git log --oneline` 核对）
 
@@ -50,14 +51,16 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 默认 `127.0.0.1:8080` |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 41 条路由 · Docker 部署（`server/Dockerfile` + `docker-compose.yml`） |
+| 客户端连服务端 | `gradle.properties`：`conest.mockApi=false` + `conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/`；模拟器/真机需 `adb reverse tcp:8080 tcp:8080`（局域网设备改宿主机 LAN IP） |
+| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（`--restart unless-stopped`，volume `conest-data` → `/data`），仪表盘 `http://localhost:8080/` |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
-| 单测 | `gradlew.bat :app:testDebugUnitTest`（纯 JVM，25 条，不需要模拟器） |
+| 单测 | `gradlew.bat :app:testDebugUnitTest`（纯 JVM，37 条，不需要模拟器） |
 | 验证设备 | `emulator-5554`（Pixel 10 Pro AVD / API 37）；**软件渲染**，`gfxinfo` 不能代表真机帧率 |
 | 版本 | versionName 1.0.0 / versionCode 1 |
-| 设备当前状态 | 登录 `ame@conest.local`（Mock 密码随意）；宿舍 `3hao－512`（邀请码 LP69BL，4 人，**宿舍长 ame**）；3 笔账（¥12.50 dinner、$8.00、¥180 水电费已作废 · 3 人分摊 · 3 版）；学期已配第一学期 2026-09-01~2027-01-31 |
+| 设备当前状态 | 已连真实服务端，登录 `roomie@conest.local`（密码 `conest123`）；宿舍 `Docker－Do－rm512`（邀请码 86BEWP，1 人，宿舍长 roomie）；1 笔账（¥66 其他 · 分摊 1 人）；已导出过 xlsx |
 
 ## 必守约束（用户明确要求）
 
@@ -77,12 +80,11 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 | 方向 | 需要先定的规则 |
 | --- | --- |
-| 接自建服务端 | 用 `conest.mockApi=false` + `http://10.0.2.2:8080/api/v1/`；要定 401/429/5xx、登录过期的真机联调口径 |
+| 服务端 WebSocket | 现在 `/realtime` 返 501，客户端靠 45s 轮询兜底通知；要上 WS 就得定帧格式与续传（`docs/api.md` §7） |
 | 服务端框架升级 | 现在是 JDK HttpServer；要不要换 Ktor/Spring（需要引依赖、写路由分层） |
 | 服务端持久化 | 现在 JSON 文件；要不要上 SQLite/Postgres（要定迁移与备份策略） |
-| 实时通道服务端 | 服务端 WS 还没实现（`/realtime` 返 501），客户端仍用 Mock 定时器 |
-| 账单导出 | CSV 还是图片？按时间范围还是整宿舍 |
-| 多学期历史 | 每宿舍多份学期区间，统计可查「上学期」 |
+| 服务端鉴权加固 | 仪表盘 `/` 与 `/admin/overview` 无鉴权、token 无吊销；上公网前必须补 |
+| 导出增强 | 现在整宿舍全量、上限 500 条；要不要按时间范围/CSV/图片 |
 | 跨币种换算 | 汇率来源与更新频率 |
 | 选校筛选增强 | 拼音全拼搜索 / 城市二级筛选 |
 | 类别自定义 | 允许宿舍自定义类别（当前五类固定） |

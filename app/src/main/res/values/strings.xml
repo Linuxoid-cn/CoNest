@@ -99,6 +99,84 @@
     <string name="dorm_term_save">保存</string>
     <string name="dorm_term_saving">保存中…</string>
 
+    <!-- 多学期（P10） -->
+    <string name="dorm_term_add">新增学期</string>
+    <string name="dorm_term_add_title">新增学期</string>
+    <string name="dorm_term_edit_title">修改学期</string>
+    <string name="dorm_term_edit">改</string>
+    <string name="dorm_term_delete">删</string>
+    <string name="dorm_term_delete_title">删除这份学期？</string>
+    <string name="dorm_term_delete_body">删除「%1$s」后，统计里的「学期」不会再选中它；已有账单不受影响。</string>
+    <string name="dorm_term_leader_only">只有宿舍长可以新增或修改学期。</string>
+
+    <!-- 邀请码有效期（P10） -->
+    <string name="dorm_invite_permanent">永久有效</string>
+    <string name="dorm_invite_expired">已过期</string>
+    <string name="dorm_invite_remaining_days">剩 %1$d 天 %2$d 小时</string>
+    <string name="dorm_invite_remaining_hours">剩 %1$d 小时 %2$d 分钟</string>
+    <string name="dorm_invite_remaining_minutes">剩 %1$d 分钟</string>
+    <string name="dorm_invite_ttl_action">有效期</string>
+    <string name="dorm_invite_ttl_saving">保存中…</string>
+    <string name="dorm_invite_ttl_title">设置邀请码有效期</string>
+    <string name="dorm_invite_ttl_current">当前：%1$s</string>
+    <string name="dorm_invite_ttl_amount">有效期数量</string>
+    <string name="dorm_invite_ttl_hint">过期后室友无法再用这个邀请码加入，邀请码本身不变；最长 10 年。</string>
+    <string name="dorm_invite_ttl_invalid">请输入大于 0 的数量</string>
+    <string name="dorm_invite_unit_minute">分钟</string>
+    <string name="dorm_invite_unit_hour">小时</string>
+    <string name="dorm_invite_unit_day">天</string>
+    <string name="dorm_invite_unit_month">月</string>
+    <string name="dorm_invite_unit_year">年</string>
+    <string name="dorm_invite_unit_permanent">永久</string>
+
+    <!-- 被移出宿舍（P10） -->
+    <string name="dorm_removed_title">你已被移出宿舍</string>
+    <string name="dorm_removed_body">%1$s · %2$s 被 %3$s 移出。历史账单仍保留，你可以重新创建宿舍或加入其它宿舍。</string>
+    <string name="dorm_removed_recreate">重新创建宿舍</string>
+    <string name="dorm_removed_join">加入宿舍</string>
+    <string name="dorm_removed_unknown_dorm">宿舍</string>
+
+    <!-- 宿舍管理日志（P10，只读） -->
+    <string name="dorm_audit_title">管理日志</string>
+    <string name="dorm_audit_loading">正在读取管理日志…</string>
+    <string name="dorm_audit_error">管理日志读取失败：%1$s</string>
+    <string name="dorm_audit_empty">还没有管理操作</string>
+    <string name="dorm_audit_loading_more">正在加载…</string>
+    <string name="dorm_audit_more_hint">继续上滑加载更多</string>
+    <string name="dorm_audit_unknown_actor">未知</string>
+    <string name="dorm_audit_type_created">创建宿舍</string>
+    <string name="dorm_audit_type_renamed">改名</string>
+    <string name="dorm_audit_type_transferred">转让宿舍长</string>
+    <string name="dorm_audit_type_removed">移除成员</string>
+    <string name="dorm_audit_type_invite_ttl">邀请码有效期</string>
+    <string name="dorm_audit_type_term_created">新建学期</string>
+    <string name="dorm_audit_type_term_updated">修改学期</string>
+    <string name="dorm_audit_type_term_deleted">删除学期</string>
+
+    <!-- 账单导出 Excel（P11） -->
+    <string name="bills_export_action">导出 Excel</string>
+    <string name="bills_export_failed">导出失败</string>
+    <string name="bills_export_truncated">已导出前 500 条</string>
+    <string name="bills_export_chooser">分享账单表格</string>
+    <string name="bills_export_status_active">正常</string>
+    <string name="bills_export_status_revoked">已作废</string>
+
+    <!-- 本地通知（P11） -->
+    <string name="notify_channel_expense">新账单</string>
+    <string name="notify_channel_expense_desc">室友记账时提醒你</string>
+    <string name="notify_channel_member">室友与成员</string>
+    <string name="notify_channel_member_desc">有人加入宿舍、成员资料变化</string>
+    <string name="notify_channel_system">系统消息</string>
+    <string name="notify_channel_system_desc">被移出宿舍等需要你知道的事</string>
+    <string name="notify_expense_title">新账单</string>
+    <string name="notify_expense_body">%1$s 记了一笔 %2$s</string>
+    <string name="notify_expense_body_with_note">%1$s 记了一笔 %2$s · %3$s</string>
+    <string name="notify_member_title">宿舍成员变动</string>
+    <string name="notify_member_body">宿舍成员有变动</string>
+    <string name="notify_member_body_named">%1$s 加入了宿舍</string>
+    <string name="notify_removed_title">你已被移出宿舍</string>
+    <string name="notify_removed_body">你已被移出「%1$s」，可以重新创建或加入别的宿舍。</string>
+
     <!-- 选校（P3.5） -->
     <string name="school_type_title">选择学校类型</string>
     <string name="school_type_hint">先选类型，再从离线名单里挑学校；名单可在线更新。</string>

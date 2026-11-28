@@ -42,3 +42,7 @@ fun okElement(data: JsonElement, requestId: String): String =
 
 /** 成功响应，`data = null`（`POST /auth/logout`）。 */
 fun okNull(requestId: String): String = envelope(ApiCodes.OK, "ok", requestId, JsonNull)
+
+/** 成功响应，`data = {}`（`DELETE /dorms/current/terms/{id}` 这类「没有业务数据」的写操作）。 */
+fun okEmptyObject(requestId: String): String =
+    envelope(ApiCodes.OK, "ok", requestId, buildJsonObject { })

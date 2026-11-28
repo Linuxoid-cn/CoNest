@@ -3,6 +3,8 @@ package com.kernixdev.conest.core.net
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
+import com.kernixdev.conest.core.net.dto.CreateTermRequest
+import com.kernixdev.conest.core.net.dto.DormAuditListDto
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
@@ -12,18 +14,23 @@ import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
+import com.kernixdev.conest.core.net.dto.RemovedDormListDto
 import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
 import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
 import com.kernixdev.conest.core.net.dto.TermDto
+import com.kernixdev.conest.core.net.dto.TermListDto
 import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
 import com.kernixdev.conest.core.net.dto.UpdateDormRequest
 import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
+import com.kernixdev.conest.core.net.dto.UpdateInviteTtlRequest
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
+import com.kernixdev.conest.core.net.dto.UpdateTermFieldsRequest
 import com.kernixdev.conest.core.net.dto.UpdateTermRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
 import com.kernixdev.conest.data.model.School
+import kotlinx.serialization.json.JsonElement
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -51,6 +58,10 @@ interface ConestApi {
     /** `PATCH /me` — 修改昵称 / 头像 / 学校，返回更新后的完整资料。 */
     @PATCH("me")
     suspend fun updateMe(@Body body: UpdateMeRequest): ApiEnvelope<MeDto>
+
+    /** `GET /me/removed` — 我最近被移出的宿舍（倒序，最多 5 条；不要求当前有宿舍）。 */
+    @GET("me/removed")
+    suspend fun removedDorms(): ApiEnvelope<RemovedDormListDto>
 
     /** `GET /avatars/presets` — 后端内置头像列表（预留，P2 只打通接口）。 */
     @GET("avatars/presets")
@@ -103,6 +114,46 @@ interface ConestApi {
     /** `PUT /dorms/current/term` — 保存学期区间（`startDate < endDate`，跨度 ≤ 400 天）。 */
     @PUT("dorms/current/term")
     suspend fun updateTerm(@Body body: UpdateTermRequest): ApiEnvelope<TermDto>
+
+    /** `GET /dorms/current/terms` — 多学期列表（`startDate` 升序，P10）。 */
+    @GET("dorms/current/terms")
+    suspend fun terms(): ApiEnvelope<TermListDto>
+
+    /** `POST /dorms/current/terms` — 新增学期（只有宿舍长可写）。 */
+    @POST("dorms/current/terms")
+    suspend fun createTerm(@Body body: CreateTermRequest): ApiEnvelope<TermDto>
+
+    /** `PATCH /dorms/current/terms/{id}` — 修改学期（只带要改的字段）。 */
+    @PATCH("dorms/current/terms/{id}")
+    suspend fun updateTermFields(
+        @Path("id") id: String,
+        @Body body: UpdateTermFieldsRequest,
+    ): ApiEnvelope<TermDto>
+
+    /**
+     * `DELETE /dorms/current/terms/{id}` — 删除学期。
+     *
+     * 契约没规定响应体的 `data` 形状（服务端可能返回剩余列表或空），
+     * 这里用 [JsonElement] 收下任意对象、由仓库层忽略它并重新拉一次列表。
+     */
+    @DELETE("dorms/current/terms/{id}")
+    suspend fun deleteTerm(@Path("id") id: String): ApiEnvelope<JsonElement>
+
+    /** `PATCH /dorms/current/invite` — 设置邀请码有效期（`null` = 永久；只有宿舍长可调）。 */
+    @PATCH("dorms/current/invite")
+    suspend fun updateInviteTtl(@Body body: UpdateInviteTtlRequest): ApiEnvelope<DormDto>
+
+    /**
+     * `GET /dorms/current/audit` — 宿舍管理审计日志（只读，`createdAt` 倒序）。
+     *
+     * `type` 为空时不过滤；`cursor` 为不透明串（Mock 用 `idx:<offset>`）。
+     */
+    @GET("dorms/current/audit")
+    suspend fun dormAudit(
+        @Query("limit") limit: Int,
+        @Query("cursor") cursor: String?,
+        @Query("type") type: String?,
+    ): ApiEnvelope<DormAuditListDto>
 
     /**
      * `GET /expenses` — 账单列表，固定按 `occurredAt` 倒序。
@@ -177,11 +228,17 @@ interface ConestApi {
     @GET("expenses/{id}/verify")
     suspend fun verifyExpense(@Path("id") id: String): ApiEnvelope<ExpenseVerifyDto>
 
-    /** `GET /expenses/summary` — 按币种统计（不做汇率换算）。 */
+    /**
+     * `GET /expenses/summary` — 按币种统计（不做汇率换算）。
+     *
+     * `period=term` 时用 `termId` 指定的学期；不传则用「当前学期」（`endDate` 最晚的那份），
+     * 没有学期时服务端回落到本月并标 `fallback`。
+     */
     @GET("expenses/summary")
     suspend fun expenseSummary(
         @Query("period") period: String,
         @Query("tz") tz: String,
+        @Query("termId") termId: String? = null,
     ): ApiEnvelope<ExpenseSummaryDto>
 
     /** `GET /schools/catalog` — 学校名单版本信息（客户端据此决定是否下载新名单）。 */

@@ -63,6 +63,10 @@ class ProfileStore(dataDir: File) {
     @Synchronized
     fun avatarOf(email: String): String? = byEmail(email)?.avatarUrl
 
+    /** 用户总数（仪表盘计数用）。 */
+    @Synchronized
+    fun count(): Int = users.size
+
     @Synchronized
     fun create(email: String, nickname: String, password: String): StoredUser {
         val now = OffsetDateTime.now().toString()

@@ -11,15 +11,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.kernixdev.conest.R
+import com.kernixdev.conest.ui.common.RemovedNoticeCard
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
@@ -50,6 +54,9 @@ fun DormSetupScreen(
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    // 被移出提示卡的两个按钮把焦点送到对应输入框（表单就在同一屏）
+    val nameFocus = remember { FocusRequester() }
+    val codeFocus = remember { FocusRequester() }
 
     Scaffold(
         topBar = {
@@ -81,6 +88,15 @@ fun DormSetupScreen(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
 
+                // 被移出宿舍：空态上方先解释「为什么突然没有宿舍了」，再给创建/加入两个出口
+                if (state.showRemovedNotice) {
+                    RemovedNoticeCard(
+                        removed = state.removed.first(),
+                        onRecreate = { runCatching { nameFocus.requestFocus() } },
+                        onJoin = { runCatching { codeFocus.requestFocus() } },
+                    )
+                }
+
                 Card {
                     Column(
                         modifier = Modifier
@@ -92,6 +108,7 @@ fun DormSetupScreen(
                         TextField(
                             value = name,
                             onValueChange = { name = it.take(20) },
+                            modifier = Modifier.focusRequester(nameFocus),
                             label = stringResource(R.string.dorm_name_label),
                             useLabelAsPlaceholder = true,
                             singleLine = true,
@@ -132,6 +149,7 @@ fun DormSetupScreen(
                                     .filter { it.isLetterOrDigit() }
                                     .take(6)
                             },
+                            modifier = Modifier.focusRequester(codeFocus),
                             label = stringResource(R.string.dorm_invite_label),
                             useLabelAsPlaceholder = true,
                             singleLine = true,

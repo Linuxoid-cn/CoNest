@@ -100,6 +100,76 @@ class MockExpenseStore(context: Context) {
 
     fun findById(id: String): MockExpenseRecord? = db.expenses.firstOrNull { it.id == id }
 
+    /**
+     * 供 Mock 实时通道「造一笔室友的账」用（`MockRealtimeClient`）。
+     *
+     * 与 `POST /expenses` 走同一套创世 commit（同样的 `ExpenseChain` canonical 规则），
+     * 所以造出来的账在详情页也能通过链校验，不会污染演示数据。
+     */
+    fun addGenerated(
+        dormId: String,
+        payerEmail: String,
+        authorEmail: String,
+        amountMinor: Long,
+        note: String,
+        category: String = "",
+        currency: String = "CNY",
+        splitEmails: List<String> = emptyList(),
+    ): MockExpenseRecord {
+        val now = OffsetDateTime.now().toString()
+        val id = nextId()
+        val payerId = MockUserIds.of(payerEmail)
+        val payload = ExpenseCommitPayload(
+            expenseId = id,
+            version = 1,
+            authorId = MockUserIds.of(authorEmail),
+            createdAt = now,
+            op = "create",
+            fields = ExpenseChain.CREATE_FIELDS,
+            prevHash = ExpenseChain.GENESIS_PREV_HASH,
+            amountMinor = amountMinor,
+            currency = currency,
+            note = note,
+            occurredAt = now,
+            payerId = payerId,
+        )
+        val hash = ExpenseChain.hash(payload)
+        val genesis = MockCommitRecord(
+            version = 1,
+            hash = hash,
+            prevHash = payload.prevHash,
+            authorEmail = authorEmail,
+            createdAt = now,
+            op = "create",
+            fields = ExpenseChain.CREATE_FIELDS,
+            amountMinor = amountMinor,
+            currency = currency,
+            note = note,
+            occurredAt = now,
+            payerId = payerId,
+        )
+        val record = MockExpenseRecord(
+            id = id,
+            dormId = dormId,
+            amountMinor = amountMinor,
+            currency = currency,
+            note = note,
+            payerEmail = payerEmail,
+            occurredAt = now,
+            createdAt = now,
+            updatedAt = now,
+            version = 1,
+            headHash = hash,
+            authorEmail = authorEmail,
+            commits = listOf(genesis),
+            category = category,
+            splitEmails = splitEmails,
+            lastOp = "create",
+        )
+        add(record)
+        return record
+    }
+
     /** 某宿舍的账单，按契约排序（最新在前）。 */
     fun listOf(dormId: String): List<MockExpenseRecord> =
         db.expenses.filter { it.dormId == dormId }.sortedWith(NEWEST_FIRST)

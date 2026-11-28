@@ -12,10 +12,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -23,10 +25,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.AppGraph
+import com.kernixdev.conest.core.net.ApiResult
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.data.model.SchoolType
+import com.kernixdev.conest.data.realtime.RealtimeEvent
 import com.kernixdev.conest.data.realtime.RealtimeEventType
 import com.kernixdev.conest.ui.bills.BillsScreen
 import com.kernixdev.conest.ui.bills.BillsViewModel
@@ -40,16 +44,21 @@ import com.kernixdev.conest.ui.dorm.DormViewModel
 import com.kernixdev.conest.ui.home.HomeScreen
 import com.kernixdev.conest.ui.home.HomeViewModel
 import com.kernixdev.conest.ui.navigation.MainTab
+import com.kernixdev.conest.ui.notify.NotificationHelper
 import com.kernixdev.conest.ui.profile.ProfileScreen
 import com.kernixdev.conest.ui.profile.ProfileViewModel
 import com.kernixdev.conest.ui.school.SchoolListScreen
 import com.kernixdev.conest.ui.school.SchoolTypeScreen
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.GlassSupport
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -119,6 +128,16 @@ fun MainScreen(
         realtime.connect()
         onDispose { realtime.disconnect() }
     }
+
+    // ------------------------------------------------------------------ 通知
+    // 本地通知（不接 FCM）：实时事件先到就由实时分支发；实时通道不可用（例如服务端 WS 还是 501）
+    // 时靠轮询兜底。两者共用一个「已通知过的账单 id」集合，同一笔账只会响一次。
+    val context = LocalContext.current
+    val notificationHelper = remember { NotificationHelper(context) }
+    val notifiedExpenseIds = remember { LinkedHashSet<String>() }
+
+    LaunchedEffect(user.id) { notificationHelper.ensureChannels() }
+
     LaunchedEffect(user.id) {
         realtime.events.collect { event ->
             when (event.type) {
@@ -126,12 +145,13 @@ fun MainScreen(
                 RealtimeEventType.MEMBER_JOINED -> {
                     dormViewModel.refresh()
                     dormViewModel.refreshMembers()
+                    notificationHelper.notifyMember(event.memberNickname())
                 }
 
                 RealtimeEventType.MEMBER_UPDATED -> dormViewModel.refreshMembers()
                 RealtimeEventType.DORM_UPDATED -> {
                     dormViewModel.refresh()
-                    dormViewModel.loadTerm()
+                    dormViewModel.loadTerms()
                 }
                 // 别人记了账/改了账：列表与统计静默重拉；详情页开着的话也要按 id 重拉
                 RealtimeEventType.EXPENSE_CREATED,
@@ -139,9 +159,84 @@ fun MainScreen(
                 -> {
                     billsViewModel.refreshQuietly()
                     detailViewModel.reloadCurrent()
+
+                    if (event.type == RealtimeEventType.EXPENSE_CREATED) {
+                        val expense = event.expensePayload()
+                        if (expense != null && expense.id.isNotBlank()) {
+                            // 只提醒「别人记的账」；actorId 缺失（老服务端 / Mock 之外的实现）时无法区分，
+                            // 退化为「不区分自己，前台事件也发通知」，并在代码注释里写明这个取舍。
+                            val fromOthers = expense.actorId.isBlank() || expense.actorId != user.id
+                            if (fromOthers && notifiedExpenseIds.add(expense.id)) {
+                                notificationHelper.notifyExpense(
+                                    note = expense.note,
+                                    amountText = ExpenseValidation.formatAmount(
+                                        expense.amountMinor,
+                                        expense.currency.ifBlank { "CNY" },
+                                    ),
+                                    payerName = expense.payerName,
+                                )
+                                trimNotified(notifiedExpenseIds)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * 轮询兜底：`GET /expenses?limit=20&cursor=null` 与上一次看到的最新 id 比较。
+     *
+     * 首次只记基线、不发通知；之后出现**新 id 且付款人不是自己**才通知；
+     * 拉取失败静默跳过（不打断页面）。实时通道先通知过的 id 会被
+     * [notifiedExpenseIds] 去重，所以两条通路不会重复响。
+     */
+    LaunchedEffect(user.id) {
+        var baselineCaptured = false
+        while (true) {
+            delay(POLL_INTERVAL_MS)
+            when (val result = AppGraph.expenseRepository.list(limit = POLL_PAGE_SIZE)) {
+                is ApiResult.Success -> {
+                    val items = result.data.items
+                    if (!baselineCaptured) {
+                        // 首次只记基线：进入应用不该被历史账单轰炸
+                        items.forEach { notifiedExpenseIds.add(it.id) }
+                        baselineCaptured = true
+                    } else {
+                        items.asReversed().forEach { expense ->
+                            if (notifiedExpenseIds.add(expense.id) && expense.payerId != user.id) {
+                                notificationHelper.notifyExpense(
+                                    note = expense.note,
+                                    amountText = ExpenseValidation.formatAmount(
+                                        expense.amountMinor,
+                                        expense.currency,
+                                    ),
+                                    payerName = expense.payerName,
+                                )
+                            }
+                        }
+                        trimNotified(notifiedExpenseIds)
+                    }
+                }
+
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    /**
+     * 被移出宿舍：`GET /dorms/current` 变成「没有宿舍」且 `/me/removed` 有记录时推一条系统通知。
+     *
+     * 「有宿舍 → 没宿舍」这个转变本身由 `DormViewModel.refresh` 触发的 `loadRemoved()` 提供数据，
+     * 这里只按 `removedAt` 去重（同一条移除记录只通知一次）。
+     */
+    var notifiedRemovalAt by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(dormState.hasDorm, dormState.loading, dormState.removed) {
+        val removed = dormState.removed.firstOrNull() ?: return@LaunchedEffect
+        if (dormState.hasDorm || dormState.loading) return@LaunchedEffect
+        if (removed.removedAt == notifiedRemovalAt) return@LaunchedEffect
+        notifiedRemovalAt = removed.removedAt
+        notificationHelper.notifyRemoved(removed.dormName)
     }
 
     BackHandler(enabled = page != MainPage.Tabs) {
@@ -202,6 +297,9 @@ fun MainScreen(
                         page = MainPage.ExpenseDetail
                     },
                     onSetupTerm = { page = MainPage.DormDetail },
+                    onSelectTerm = billsViewModel::selectTerm,
+                    // 导出的「拉全量」交给 ViewModel，写文件与分享留在屏幕层（那里有 Context）
+                    onExportLoad = billsViewModel::loadAllForExport,
                 )
                 MainTab.Profile -> ProfileScreen(
                     user = user,
@@ -229,17 +327,30 @@ fun MainScreen(
         MainPage.DormDetail -> {
             LaunchedEffect(Unit) {
                 dormViewModel.loadMembers()
-                dormViewModel.loadTerm()
+                dormViewModel.loadTerms()
+                dormViewModel.loadAudit()
             }
             DormDetailScreen(
                 state = dormState,
                 onBack = { page = MainPage.Tabs },
-                onSaveTerm = { name, startDate, endDate ->
-                    dormViewModel.saveTerm(name, startDate, endDate) {
-                        // 学期变了：账单页的 term 统计要重算
+                onCreateTerm = { name, startDate, endDate ->
+                    dormViewModel.createTerm(name, startDate, endDate) {
+                        // 学期变了：账单页的 term 统计要重算（当前学期可能就是这一份）
                         billsViewModel.refresh()
                     }
                 },
+                onUpdateTerm = { id, name, startDate, endDate ->
+                    dormViewModel.updateTerm(id, name, startDate, endDate) {
+                        billsViewModel.refresh()
+                    }
+                },
+                onDeleteTerm = { id ->
+                    dormViewModel.deleteTerm(id) { billsViewModel.refresh() }
+                },
+                onSetInviteTtl = { ttl ->
+                    dormViewModel.setInviteTtl(ttl)
+                },
+                onLoadMoreAudit = dormViewModel::loadMoreAudit,
                 onTransferLeader = { memberId ->
                     dormViewModel.transferLeader(memberId) {
                         // 转让后自己的改账权限消失：账单页与详情页都要按新身份重算
@@ -407,6 +518,53 @@ private fun ExpenseDto.toDraft(): ExpenseDraft = ExpenseDraft(
     category = category,
     splitMemberIds = splits.map { it.memberId },
 )
+
+/** `expense.created` 事件里的最小账单载荷（`docs/api.md` §7.2）。 */
+private data class ExpenseEventPayload(
+    val id: String,
+    val amountMinor: Long,
+    val currency: String,
+    val note: String,
+    val payerId: String,
+    val payerName: String,
+    val actorId: String,
+)
+
+/** 从实时事件里取 `data.expense`；取不到（老服务端只发 type）返回 `null`。 */
+private fun RealtimeEvent.expensePayload(): ExpenseEventPayload? {
+    val obj = data?.jsonObject?.get("expense")?.jsonObject ?: return null
+    fun text(key: String): String = obj[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+    return ExpenseEventPayload(
+        id = text("id"),
+        amountMinor = obj["amountMinor"]?.jsonPrimitive?.longOrNull ?: 0L,
+        currency = text("currency").ifBlank { "CNY" },
+        note = text("note"),
+        payerId = text("payerId"),
+        payerName = text("payerName"),
+        actorId = text("actorId"),
+    )
+}
+
+/** 从 `member.joined` 事件里取昵称（`data.member.nickname`）。 */
+private fun RealtimeEvent.memberNickname(): String? =
+    data?.jsonObject?.get("member")?.jsonObject?.get("nickname")?.jsonPrimitive?.contentOrNull
+
+/** 已通知账单 id 只保留最近 [MAX_NOTIFIED_IDS] 个：内存里的去重集合不能无限长。 */
+private fun trimNotified(ids: LinkedHashSet<String>) {
+    while (ids.size > MAX_NOTIFIED_IDS) {
+        val oldest = ids.firstOrNull() ?: return
+        ids.remove(oldest)
+    }
+}
+
+/** 通知轮询间隔（实时通道不可用时的兜底）。 */
+private const val POLL_INTERVAL_MS = 45_000L
+
+/** 轮询只拉最新 20 条：够判断「有没有新账」。 */
+private const val POLL_PAGE_SIZE = 20
+
+/** 已通知 id 的保留上限。 */
+private const val MAX_NOTIFIED_IDS = 50
 
 /**
  * 无状态外壳：负责背景采样层与玻璃导航栏的布局，页面内容由 [content] 注入。

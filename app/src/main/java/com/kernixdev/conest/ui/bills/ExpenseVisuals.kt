@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kernixdev.conest.data.model.ExpenseCategory
+import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -34,7 +35,35 @@ fun ExpenseCategory?.accentColor(): Color = when (this) {
     null -> Color(0xFF9AA0A6)
 }
 
-/** 类别胶囊：小圆角 + 色点 + 中文类别名；空类别不渲染（返回 `Unit` 占位，不影响排版）。 */
+/**
+ * 「改」徽标的紫色（P11）。
+ *
+ * 之前「改」是灰底灰字，容易被当成禁用态；现在改成**紫色容器 + 紫字**，
+ * 与「作废」的红底红字同一档次（深浅色模式共用：容器 `alpha = 0.16` 的紫，
+ * 文字用纯紫，在深色底上对比度仍然够）。
+ */
+val EditPurple: Color = Color(0xFF7C5CD6)
+
+/** 「创建」徽标的蓝（变更记录里用）。 */
+val CreateBlue: Color = Color(0xFF2E86DE)
+
+/** 「恢复」徽标的蓝紫（与创建区分，但仍属「正向」色系）。 */
+val RestoreIndigo: Color = Color(0xFF5B6BDE)
+
+/** 徽标容器：纯色压到 16% 透明度当底，深浅色模式下都不会糊住文字。 */
+fun badgeContainerOf(color: Color): Color = color.copy(alpha = 0.16f)
+
+/** 变更记录里每一版动作的强调色：编辑=紫、创建=蓝、作废=红、恢复=蓝紫。 */
+fun opAccentColor(op: String): Color = when (op) {
+    "create" -> CreateBlue
+    "revoke" -> ErrorRed
+    "restore" -> RestoreIndigo
+    else -> EditPurple
+}
+
+/**
+ * 类别胶囊：小圆角 + 色点 + 中文类别名；空类别不渲染（返回 `Unit` 占位，不影响排版）。
+ */
 @Composable
 fun CategoryPill(apiValue: String, modifier: Modifier = Modifier) {
     val category = ExpenseCategory.fromApiValue(apiValue) ?: return

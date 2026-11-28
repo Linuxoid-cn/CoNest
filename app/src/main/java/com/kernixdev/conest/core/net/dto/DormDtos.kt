@@ -15,7 +15,10 @@ data class JoinDormRequest(
 )
 
 /**
- * 宿舍信息。`inviteCode` 永久有效。
+ * 宿舍信息。
+ *
+ * `inviteCode` 的有效期由宿舍长设置（P10）：`inviteCodeIssuedAt` 是最近一次签发时间，
+ * `inviteCodeTtlSeconds` 为 `null` 表示**永久有效**，否则 `inviteCodeExpiresAt` = 签发时间 + TTL。
  *
  * `leaderId` / `leaderName` 是宿舍长：创建者默认成为宿舍长，之后可在宿舍页转让
  * （`POST /dorms/current/leader`）。`role` 是**当前登录者**的角色：`leader` / `member`，
@@ -31,6 +34,12 @@ data class DormDto(
     val role: String? = null,
     val leaderId: String = "",
     val leaderName: String = "",
+    /** 邀请码最近一次签发时间（ISO-8601）；空串 = 老数据，按「永久有效」处理。 */
+    val inviteCodeIssuedAt: String = "",
+    /** 邀请码有效期秒数；`null` = 永久有效。 */
+    val inviteCodeTtlSeconds: Long? = null,
+    /** 邀请码过期时间（ISO-8601）；`null` = 永久有效。 */
+    val inviteCodeExpiresAt: String? = null,
 ) {
     val isLeader: Boolean get() = role == ROLE_LEADER
 
@@ -39,6 +48,12 @@ data class DormDto(
         const val ROLE_MEMBER = "member"
     }
 }
+
+/** `PATCH /dorms/current/invite` 请求：`ttlSeconds = null` 表示永久有效（服务端上限 10 年）。 */
+@Serializable
+data class UpdateInviteTtlRequest(
+    val ttlSeconds: Long? = null,
+)
 
 /** `POST /dorms/current/leader` 请求：把宿舍长转让给本宿舍的某位成员（`id` 为成员 id）。 */
 @Serializable

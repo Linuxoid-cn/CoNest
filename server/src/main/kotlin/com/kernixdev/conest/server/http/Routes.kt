@@ -1,5 +1,6 @@
 package com.kernixdev.conest.server.http
 
+import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
@@ -7,10 +8,13 @@ import com.kernixdev.conest.server.service.MeService
 import com.kernixdev.conest.server.service.SchoolService
 
 /**
- * 全部路由（`docs/api.md` 的 `/api/v1` 前缀）。
+ * 全部路由（`docs/api.md` 的 `/api/v1` 前缀 + 仪表盘）。
  *
  * 这里只做「取参数 → 调 service → 包 envelope」三件事；业务校验、错误码、权限判断都在 service 层，
  * 处理器保持一屏可读，接口清单和 `docs/api.md` 对照就能检查完。
+ *
+ * 注意：仪表盘的 `GET /` 与 `GET /api/v1/admin/overview` 前缀不同，
+ * 路由是「整段匹配」（段数 + 字面量），不会被 `/api/v1` 前缀的接口吞掉。
  */
 object Routes {
 
@@ -23,6 +27,7 @@ object Routes {
         dorm: DormService,
         expense: ExpenseService,
         school: SchoolService,
+        admin: AdminService,
     ) {
         // ---------------------------------------------------------------- 认证
         router.post("$PREFIX/auth/email/code") { ctx ->
@@ -50,6 +55,10 @@ object Routes {
         router.patch("$PREFIX/me") { ctx ->
             val user = ctx.requireUser()
             okBody(me.patch(user.email, ctx.decodeBody<UpdateMeBody>()), ctx.requestId)
+        }
+        // 被移除提示：不要求用户当前有宿舍（被移除的人正好没有宿舍）
+        router.get("$PREFIX/me/removed") { ctx ->
+            okBody(dorm.removedDorms(ctx.requireUser().email), ctx.requestId)
         }
         router.get("$PREFIX/avatars/presets") { ctx ->
             ctx.requireUser()
@@ -83,11 +92,45 @@ object Routes {
         router.post("$PREFIX/dorms/current/leader") { ctx ->
             okBody(dorm.transferLeader(ctx.requireUser().email, ctx.decodeBody<TransferLeaderBody>()), ctx.requestId)
         }
+
+        // 邀请码有效期（只有宿舍长；邀请码字符串不变，只是重新签发时间）
+        router.patch("$PREFIX/dorms/current/invite") { ctx ->
+            okBody(dorm.patchInvite(ctx.requireUser().email, ctx.decodeBody<InviteTtlBody>()), ctx.requestId)
+        }
+
+        // 多学期：旧单学期接口保留（GET 当前学期 / PUT 更新最新一份）
         router.get("$PREFIX/dorms/current/term") { ctx ->
             okBody(dorm.term(ctx.requireUser().email), ctx.requestId)
         }
         router.put("$PREFIX/dorms/current/term") { ctx ->
             okBody(dorm.updateTerm(ctx.requireUser().email, ctx.decodeBody<UpdateTermBody>()), ctx.requestId)
+        }
+        router.get("$PREFIX/dorms/current/terms") { ctx ->
+            okBody(dorm.terms(ctx.requireUser().email), ctx.requestId)
+        }
+        router.post("$PREFIX/dorms/current/terms") { ctx ->
+            okBody(dorm.createTerm(ctx.requireUser().email, ctx.decodeBody<CreateTermBody>()), ctx.requestId)
+        }
+        router.patch("$PREFIX/dorms/current/terms/{id}") { ctx ->
+            okBody(dorm.patchTerm(ctx.requireUser().email, ctx.param("id"), ctx.decodeBody<PatchTermBody>()), ctx.requestId)
+        }
+        router.delete("$PREFIX/dorms/current/terms/{id}") { ctx ->
+            dorm.deleteTerm(ctx.requireUser().email, ctx.param("id"))
+            okEmptyObject(ctx.requestId)
+        }
+
+        // 宿舍管理审计（只读；没有写接口）
+        router.get("$PREFIX/dorms/current/audit") { ctx ->
+            val user = ctx.requireUser()
+            okBody(
+                dorm.audit(
+                    viewerEmail = user.email,
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                    type = ctx.query("type"),
+                ),
+                ctx.requestId,
+            )
         }
 
         // ---------------------------------------------------------------- 账单
@@ -121,6 +164,8 @@ object Routes {
                     viewerEmail = user.email,
                     period = ctx.query("period") ?: "month",
                     tz = ctx.query("tz").orEmpty(),
+                    // period=term 时可用 termId 指定某一份学期；缺省 = 当前学期
+                    termId = ctx.query("termId"),
                 ),
                 ctx.requestId,
             )
@@ -175,7 +220,15 @@ object Routes {
                 status = 501,
             )
         }
+
+        // ------------------------------------------------------------ 仪表盘（无鉴权）
+        // `/` 与 `/api/v1/...` 段数不同，这里是完整匹配，不会被前缀路由吞掉
+        router.get("/") { ctx -> ctx.asHtml(admin.html()) }
+        router.get("/api/v1/admin/overview") { ctx -> okBody(admin.overview(), ctx.requestId) }
+        // 浏览器会自动请求 favicon：回一个空响应，免得日志里每 10 秒一条 404
+        router.get("/favicon.ico") { ctx -> ctx.asHtml("") }
     }
 
     private const val DEFAULT_LIMIT = 20
+    private const val DEFAULT_AUDIT_LIMIT = 50
 }

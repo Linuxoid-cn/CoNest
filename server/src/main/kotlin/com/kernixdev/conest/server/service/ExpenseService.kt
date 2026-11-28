@@ -26,6 +26,7 @@ import com.kernixdev.conest.server.store.StoredCommit
 import com.kernixdev.conest.server.store.StoredDorm
 import com.kernixdev.conest.server.store.StoredExpense
 import com.kernixdev.conest.server.store.UserIds
+import com.kernixdev.conest.server.store.currentTerm
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -391,9 +392,11 @@ class ExpenseService(
     /**
      * `GET /expenses/summary`：按币种汇总（不做汇率换算），已作废不计入。
      *
-     * `week` 以周一为起点；`term` 用宿舍学期区间，没配置时回落本月 + `fallback = true`。
+     * `week` 以周一为起点；`term` 用宿舍学期区间（可选 `termId` 指定某一份，缺省取「当前学期」
+     * = `endDate` 最晚的一份），没有配置学期时回落本月 + `fallback = true`。
+     * `termId` 给了但本宿舍没有这份学期 → `1001`「学期不存在」。
      */
-    fun summary(viewerEmail: String, period: String, tz: String): ExpenseSummaryDto {
+    fun summary(viewerEmail: String, period: String, tz: String, termId: String? = null): ExpenseSummaryDto {
         val dorm = requireDorm(viewerEmail)
         val zone = runCatching { ZoneId.of(tz.ifBlank { "Asia/Shanghai" }) }.getOrDefault(ZoneId.systemDefault())
         val today = LocalDate.now(zone)
@@ -405,7 +408,14 @@ class ExpenseService(
             "month" -> today.withDayOfMonth(1) to today.with(TemporalAdjusters.lastDayOfMonth())
             "year" -> LocalDate.of(today.year, 1, 1) to LocalDate.of(today.year, 12, 31)
             "term" -> {
-                val term = dorms.termOf(dorm.id)
+                val terms = dorms.termsOf(dorm.id)
+                val term = if (!termId.isNullOrBlank()) {
+                    // 指定了某份学期：找不到就报错（不能悄悄回落到本月，否则统计口径会骗人）
+                    terms.firstOrNull { it.id == termId }
+                        ?: throw ApiException(ApiCodes.BAD_PARAM, "学期不存在")
+                } else {
+                    terms.currentTerm()
+                }
                 val termStart = term?.startDate?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 val termEnd = term?.endDate?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 if (termStart != null && termEnd != null && termStart.isBefore(termEnd)) {

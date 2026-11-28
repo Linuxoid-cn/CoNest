@@ -126,22 +126,42 @@ RealtimeClient (interface)
   子页面统一「顶栏返回箭头」，不再用底部文字「返回」。
 - 账单列表的翻页靠滚动位置触发（距底部 600px），监听写在 `snapshotFlow` 里而不是把 `scrollState.value`
   读进组合：后者会让整页按像素重组，列表越长越卡。
+- **导出（P10）**：`BillExporter` 纯函数生成 xlsx 字节 → 写 `cacheDir/exports` → `FileProvider` 分享；全量翻页在 `BillsViewModel.loadAllForExport`（按 id 去重、500 条截断）。
+- **学期（P10）**：宿舍页学期卡是列表（改/删/新增，仅宿舍长可写）；账单页统计选「学期」时多一排学期胶囊，切换只改 `summary(period=term, termId=…)`。
+- **审计（P10）**：宿舍页底部「管理日志」只读，`GET /dorms/current/audit` 触底加载（同列表的 `snapshotFlow` 写法）；客户端**没有任何写入口**。
+- **通知（P10）**：`NotificationHelper` 三渠道；触发点在 `MainScreen`：实时事件（带 `actorId`，跳过自己）+ 45s 轮询兜底（服务端 WS 未实现），共用 `alreadyNotified` 去重集合。
 
-## 8. Mock 与真实后端切换
+## 8. 连真实服务端（P10）
 
 ```properties
-# gradle.properties
-conest.mockApi=true                                  # true = Mock（离线可跑）
+# gradle.properties（当前仓库的默认值：已连本机 Docker 服务端）
+conest.mockApi=false
+conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/
+```
+
+- 模拟器 / USB 真机：先 `adb reverse tcp:8080 tcp:8080`，设备里的 `127.0.0.1:8080` 即宿主机；
+  同局域网设备直接写 `http://<宿主机LAN IP>:8080/api/v1/`（服务端 `host` 改 `0.0.0.0`）。
+- Android 9+ 默认禁明文 HTTP：`AndroidManifest.xml` 里 `usesCleartextTraffic="true"` 只用于本地开发，正式部署请上 TLS 并去掉。
+- **错误码优先**：`ApiCall.toApiError()` 先解析错误响应体里的 `{code,message}`，再退回 HTTP 状态 —— 这样 `2003`（没有宿舍）/`3002`/`3005`/`2004` 才能被 Repository 正确分流。
+- 服务端 Docker：`cd server && docker compose up -d --build`；仪表盘 `http://localhost:8080/`，数据在 volume `conest-data`（容器内 `/data`）。
+- 想切回离线 Mock：把 `conest.mockApi` 改回 `true` 即可（Mock 数据在 `filesDir`，与旧行为一致）。
+
+## 9. Mock 与真实后端切换（Mock 侧的约定）
+
+```properties
+# gradle.properties（离线演示）
+conest.mockApi=true
 conest.apiBaseUrl=https://api.example.com/api/v1/    # 必须 / 结尾
 ```
 
 - 注入到 `BuildConfig.MOCK_API` / `API_BASE_URL`，`AppGraph` 据此选择 `MockConestApi` 或 `NetworkModule`。
-- Mock 数据落在 `filesDir`：`mock_profiles.json`（用户表）、`mock_dorms.json`（宿舍表 + 加入时间 + 学期 + **宿舍长**）、`mock_expenses.json`（账单表 + commit 链 + **类别/分摊/作废状态**）、`schools/`（名单缓存）、`avatars/`（头像）。**重启后仍在**。
-- 老数据迁移：账单缺 `lastOp` → 取最后一版 commit 的 `op`；宿舍缺 `leaderEmail` → 取第一位成员（见 `DECISIONS.md` D44）。
+- Mock 数据落在 `filesDir`：`mock_profiles.json`（用户表）、`mock_dorms.json`（宿舍表 + 加入时间 + 多学期 + 宿舍长 + 邀请码 TTL）、`mock_expenses.json`（账单表 + commit 链 + 类别/分摊/作废状态）、`mock_dorm_events.json`（审计事件）、`schools/`、`avatars/`。**重启后仍在**。
+- 老数据迁移：账单缺 `lastOp` → 取最后一版 commit 的 `op`；宿舍缺 `leaderEmail` → 取第一位成员（`DECISIONS.md` D44）；宿舍旧 `term` → 迁成 `terms[]`。
 - Mock 约定：验证码固定 `123456`；`error@conest.local` 复现「邮箱或密码错误」；令牌为 `mock.<base64(用户 JSON)>.<过期戳>`。
+- Mock 实时通道：每 15s 加室友（上限 4）、每 30s 让室友记一笔示例账（**最多 3 笔**，避免刷爆数据）。
 - 账单 Mock 的 `Idempotency-Key` 去重是**内存态**（真实后端 24h），杀进程后同 key 会再写一条 —— 只用于联调。
 
-## 9. 构建环境与已知陷阱
+## 10. 构建环境与已知陷阱
 
 - JDK 用 Android Studio 自带 JBR；SDK 路径在 `local.properties`（不入库）；Gradle 走腾讯云镜像、Maven 走阿里云镜像。
 - **Miuix 玻璃着色器**：`const float2 kVogel[25]` 写法在部分驱动（含 Pixel 10 Pro AVD）SkSL 编译失败会崩进程 → `GlassSupport` 运行时探测 + 降级。

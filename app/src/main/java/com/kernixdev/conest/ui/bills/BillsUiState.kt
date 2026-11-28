@@ -5,15 +5,21 @@ import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
 import com.kernixdev.conest.data.model.SummaryPeriod
 
-/** 统计卡状态：周期 + 最近一次结果（`term` 未配置时服务端回落本月并标 `fallback`）。 */
+/**
+ * 统计卡状态：周期 + 最近一次结果（`term` 未配置时服务端回落本月并标 `fallback`）。
+ *
+ * P10 起「学期」周期可以指定学期：`selectedTermId == null` 表示用「当前学期」
+ * （`endDate` 最晚的那份），与不传 `termId` 时的服务端行为一致。
+ */
 data class SummaryUiState(
     val period: SummaryPeriod = SummaryPeriod.Month,
+    val selectedTermId: String? = null,
     val loading: Boolean = false,
     val summary: ExpenseSummaryDto? = null,
     val error: String? = null,
 )
 
-/** 账单列表状态：加载中 / 有数据（分页）/ 空 / 失败 + 顶部统计卡。 */
+/** 账单列表状态：加载中 / 有数据（分页）/ 空 / 失败 + 顶部统计卡 + 导出态。 */
 data class BillsUiState(
     val loading: Boolean = true,
     val items: List<ExpenseDto> = emptyList(),
@@ -21,12 +27,28 @@ data class BillsUiState(
     val loadingMore: Boolean = false,
     val error: String? = null,
     val summary: SummaryUiState = SummaryUiState(),
+    /** Excel 导出进行中（顶栏图标换成加载态，避免连点重复拉全量）。 */
+    val exporting: Boolean = false,
+    /** 导出失败的中文原因。 */
+    val exportError: String? = null,
 ) {
     val isEmpty: Boolean get() = !loading && error == null && items.isEmpty()
     val hasMore: Boolean get() = nextCursor != null
 }
 
-/** 新增/编辑账单页状态：付款人来源（本宿舍成员）+ 提交态。 */
+/**
+ * 导出的输入：整宿舍的账单（最多 [BillExporter.MAX_ROWS] 条）+ 是否被截断。
+ *
+ * ViewModel 只负责「拉全量」，写文件与分享留在界面层（那里才有 Context）。
+ */
+data class ExportPayload(
+    val items: List<ExpenseDto> = emptyList(),
+    val truncated: Boolean = false,
+)
+
+/**
+ * 新增/编辑账单页状态：付款人来源（本宿舍成员）+ 提交态。
+ */
 data class ExpenseEditorUiState(
     val payers: List<DormMemberDto> = emptyList(),
     val payersLoading: Boolean = false,

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  账单导出的分享路径（P11）：
+  导出的 .xlsx 写在 cacheDir/exports/ 下，FileProvider 只暴露这一处，不开放其它目录。
+  与 AndroidManifest.xml 里的 <provider android:name="androidx.core.content.FileProvider"> 对应。
+-->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

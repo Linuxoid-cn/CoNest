@@ -37,6 +37,9 @@ object ApiCodes {
     /** 当前没有宿舍。 */
     const val NO_DORM = 2003
 
+    /** 邀请码已过期（码本身有效，但超过宿舍长设置的有效期）。 */
+    const val INVITE_EXPIRED = 2004
+
     /** 账单不存在。 */
     const val EXPENSE_NOT_FOUND = 3001
 
@@ -74,6 +77,7 @@ object ApiCodes {
         BAD_CREDENTIALS, TOKEN_INVALID -> 401
         NOT_LEADER -> 403
         INVALID_INVITE, NO_DORM, EXPENSE_NOT_FOUND, NOT_FOUND -> 404
+        INVITE_EXPIRED -> 410
         EMAIL_TAKEN, ALREADY_IN_DORM, VERSION_CONFLICT, EXPENSE_REVOKED -> 409
         TOO_FREQUENT -> 429
         INTERNAL -> 500
