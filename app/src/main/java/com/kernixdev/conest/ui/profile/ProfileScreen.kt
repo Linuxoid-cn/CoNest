@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -36,13 +37,16 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
+import com.kernixdev.conest.core.config.AppConfig
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.Pill
+import com.kernixdev.conest.ui.common.RemoteImage
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.common.SettingsRow
 import com.kernixdev.conest.ui.theme.ErrorRed
 import coil3.compose.AsyncImage
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -71,11 +75,20 @@ fun ProfileScreen(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var showPresets by rememberSaveable { mutableStateOf(false) }
+    /** P15：收款码弹窗。 */
+    var showPayQr by rememberSaveable { mutableStateOf(false) }
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) viewModel.onAvatarPicked(uri)
+    }
+
+    // 收款码走同一套相册选择器（图片 → 直传 → 挂到资料上）
+    val pickPayQr = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) viewModel.uploadPayQr(uri)
     }
 
     val launchPicker = {
@@ -87,8 +100,8 @@ fun ProfileScreen(
         Unit
     }
 
-    Scaffold(
-        topBar = { SmallTopAppBar(title = stringResource(R.string.profile_title)) },
+    Scaffold(containerColor = Color.Transparent,
+        topBar = { SmallTopAppBar(color = Color.Transparent, title = stringResource(R.string.profile_title)) },
         content = { paddingValues ->
             Column(
                 modifier = Modifier
@@ -102,7 +115,7 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // ---------------------------------------------------- 账号头部
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -164,7 +177,7 @@ fun ProfileScreen(
                     text = stringResource(R.string.profile_account_section),
                     modifier = Modifier.padding(top = 2.dp),
                 )
-                Card {
+                AppCard {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
                         SettingsRow(
                             label = stringResource(R.string.profile_nickname_label),
@@ -198,6 +211,18 @@ fun ProfileScreen(
                                 viewModel.loadPresets()
                                 showPresets = true
                             },
+                        )
+                        HorizontalDivider()
+                        // P15：我的收款码（别人还钱时扫码给你）
+                        SettingsRow(
+                            label = stringResource(R.string.profile_pay_qr),
+                            value = when {
+                                ui.uploadingPayQr -> stringResource(R.string.profile_pay_qr_uploading)
+                                !user.payQrUrl.isNullOrBlank() -> stringResource(R.string.profile_pay_qr_set)
+                                else -> stringResource(R.string.profile_pay_qr_empty)
+                            },
+                            actionText = stringResource(R.string.profile_school_pick),
+                            onAction = { showPayQr = true },
                         )
                     }
                 }
@@ -289,7 +314,7 @@ fun ProfileScreen(
     // 预设头像：`GET /avatars/presets`（网络图，Coil 加载；点一个就 PATCH /me）
     if (showPresets) {
         Dialog(onDismissRequest = { showPresets = false }) {
-            Card {
+            AppCard {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,7 +347,7 @@ fun ProfileScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 row.forEach { preset ->
                                     AsyncImage(
-                                        model = preset.url,
+                                        model = AppConfig.absoluteUrl(preset.url),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -340,6 +365,80 @@ fun ProfileScreen(
                     TextButton(
                         text = stringResource(R.string.profile_cancel),
                         onClick = { showPresets = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+
+    // P15：我的收款码 —— 看一眼、换一张、清掉
+    if (showPayQr) {
+        Dialog(onDismissRequest = { showPayQr = false }) {
+            AppCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.profile_pay_qr_title),
+                        style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = stringResource(R.string.profile_pay_qr_hint),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    RemoteImage(
+                        url = user.payQrUrl,
+                        size = 200.dp,
+                        corner = 16.dp,
+                    )
+                    if (ui.uploadingPayQr) {
+                        Text(
+                            text = stringResource(R.string.profile_pay_qr_uploading),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    pickPayQr.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                }
+                            },
+                            enabled = !ui.uploadingPayQr,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = if (user.payQrUrl.isNullOrBlank()) {
+                                    stringResource(R.string.profile_pay_qr_upload)
+                                } else {
+                                    stringResource(R.string.profile_pay_qr_change)
+                                },
+                            )
+                        }
+                        if (!user.payQrUrl.isNullOrBlank()) {
+                            TextButton(
+                                text = stringResource(R.string.profile_pay_qr_clear),
+                                onClick = viewModel::clearPayQr,
+                                enabled = !ui.uploadingPayQr,
+                            )
+                        }
+                    }
+                    TextButton(
+                        text = stringResource(R.string.profile_cancel),
+                        onClick = { showPayQr = false },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

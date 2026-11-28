@@ -215,6 +215,20 @@
     <string name="bills_row_meta_category">%1$s · %2$s · %3$s</string>
     <string name="bills_badge_edited">改</string>
     <string name="bills_badge_revoked">作废</string>
+    <!-- P15：还款状态 -->
+    <string name="bills_badge_settled">已还</string>
+    <string name="bills_badge_pending">待确认</string>
+    <string name="bills_settle_all">全部</string>
+    <string name="bills_settle_unsettled">未还</string>
+    <string name="bills_settle_pending">待确认</string>
+    <string name="bills_settle_settled">已还</string>
+    <string name="summary_unsettled">还没还：%1$s</string>
+    <string name="bills_offline_cache">离线模式：显示的是本机缓存，联网后会自动更新</string>
+    <string name="debts_title">谁欠谁</string>
+    <string name="debts_count">%1$d 笔</string>
+    <string name="settle_remind_action">催一下</string>
+    <string name="settle_remind_done">已提醒：对方下次打开就能看到</string>
+    <string name="summary_all_settled">这个区间已经全部还清 ✓</string>
     <string name="bills_row_split">%1$d 人分摊</string>
 
     <!-- 账单类别（P9） -->
@@ -279,6 +293,10 @@
     <string name="expense_op_create">创建</string>
     <string name="expense_op_edit">编辑</string>
     <string name="expense_op_revoke">作废</string>
+    <!-- 管理后台远程操作的徽标前缀：后台作废 / 后台改 / 后台恢复 -->
+    <string name="expense_op_admin_prefix">后台</string>
+    <!-- 变更记录里后台操作的原因（例如「重复记账，后台作废」） -->
+    <string name="expense_history_reason">原因：%1$s</string>
     <string name="expense_chain_checking_short">校验中…</string>
     <string name="expense_chain_ok">链校验通过（%1$d 版）</string>
     <string name="expense_chain_broken">第 %1$d 版校验失败</string>
@@ -317,12 +335,21 @@
     <string name="profile_change_avatar">更换头像</string>
     <string name="profile_avatar_hint">点击头像从相册选图</string>
     <string name="profile_avatar_uploading">头像处理中…</string>
-    <string name="profile_avatar_presets">预设头像</string>
-    <string name="profile_avatar_presets_hint">不想从相册选？挑一个内置头像</string>
+    <string name="profile_avatar_presets">预设头像</string>    <string name="profile_avatar_presets_hint">不想从相册选？挑一个内置头像</string>
     <string name="profile_presets_title">选择预设头像</string>
     <string name="profile_presets_hint">点一个即可设为头像（网络图片，加载失败会回退字母头像）。</string>
     <string name="profile_presets_loading">正在加载预设头像…</string>
     <string name="profile_presets_empty">服务端还没有提供预设头像</string>
+    <!-- P15：我的收款码 -->
+    <string name="profile_pay_qr">我的收款码</string>
+    <string name="profile_pay_qr_empty">未设置（拍一张收款码，别人还钱时扫码）</string>
+    <string name="profile_pay_qr_set">已设置，点开可更换</string>
+    <string name="profile_pay_qr_uploading">上传中…</string>
+    <string name="profile_pay_qr_title">我的收款码</string>
+    <string name="profile_pay_qr_hint">微信 / 支付宝 / 银行收款码都行（图片 ≤5 MB）。室友在账单详情点「看收款码」就能扫。</string>
+    <string name="profile_pay_qr_upload">上传收款码</string>
+    <string name="profile_pay_qr_change">更换收款码</string>
+    <string name="profile_pay_qr_clear">清除</string>
     <string name="profile_edit_nickname_title">修改昵称</string>
     <string name="profile_save">保存</string>
     <string name="profile_saving">保存中…</string>
@@ -335,4 +362,46 @@
     <string name="action_confirm">确定</string>
     <string name="action_cancel">取消</string>
     <string name="action_back">返回</string>
+    <string name="action_close">关闭</string>
+
+    <!-- ══ P15：还款状态（已还 / 未还 / 待确认）══ -->
+    <string name="settle_title">还款</string>
+    <string name="settle_payer">垫付人</string>
+    <string name="settle_payer_leader">· 宿舍长</string>
+    <string name="settle_unsettled">未还</string>
+    <string name="settle_unsettled_hint">这笔钱由 %1$s 先垫的。转完账点「我已转账」，等对方确认即可。</string>
+    <string name="settle_pending_line">%1$s 说已经转了，等付款人确认</string>
+    <string name="settle_pending_note">留言：%1$s</string>
+    <string name="settle_wait_payer">已通知付款人，等他点「确认已收到」。</string>
+    <string name="settle_confirm_action">确认已收到</string>
+    <string name="settle_reject_action">驳回</string>
+    <string name="settle_reject_title">驳回这笔还款？</string>
+    <string name="settle_reject_reason">原因（对方能看到）</string>
+    <string name="settle_reject_submit">驳回</string>
+    <string name="settle_done_line">已还清 · %1$s · 由 %2$s 确认</string>
+    <string name="settle_revoked_hint">这笔账已作废，不用再还了。</string>
+    <string name="settle_request_action">我已转账</string>
+    <string name="settle_request_title">标记「我已转账」</string>
+    <string name="settle_request_hint">可以附一张转账截图，付款人一眼就能核对。</string>
+    <string name="settle_request_note">留言（可选，例如「微信转了 66」）</string>
+    <string name="settle_request_submit">通知付款人</string>
+    <string name="settle_attach_proof">附转账截图</string>
+    <string name="settle_proof_selected">已选：%1$s</string>
+    <string name="settle_show_qr">看收款码</string>
+    <string name="settle_qr_title">扫码转给垫付人</string>
+    <string name="settle_proof_title">转账凭据</string>
+    <string name="settle_proof_open">查看凭据</string>
+
+    <!-- ══ P15：账单凭据附件 ══ -->
+    <string name="attach_title">凭据（%1$d）</string>
+    <string name="attach_add">+ 添加</string>
+    <string name="attach_uploading">上传中…</string>
+    <string name="attach_empty">还没有凭据。可以加转账截图、小票，单个不超过 5 MB。</string>
+    <string name="attach_unnamed">未命名文件</string>
+    <string name="attach_meta">%1$s · %2$s 上传</string>
+    <string name="attach_remove">删除</string>
+    <string name="attach_clear">清除</string>
+    <string name="attach_read_failed">读不到这个文件，换一个试试</string>
+    <string name="attach_too_large">文件不能超过 5 MB（当前 %1$s）</string>
+    <string name="attach_open_failed">打不开这个文件</string>
 </resources>

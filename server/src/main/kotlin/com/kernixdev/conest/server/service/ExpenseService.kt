@@ -6,25 +6,38 @@ import com.kernixdev.conest.core.validation.ExpenseCommitPayload
 import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.server.http.ApiCodes
 import com.kernixdev.conest.server.http.ApiException
+import com.kernixdev.conest.server.http.AttachFileBody
 import com.kernixdev.conest.server.http.CreateExpenseBody
 import com.kernixdev.conest.server.http.CurrencyTotalDto
+import com.kernixdev.conest.server.http.DebtItemDto
+import com.kernixdev.conest.server.http.DebtListDto
+import com.kernixdev.conest.server.http.ExpenseAttachmentDto
 import com.kernixdev.conest.server.http.ExpenseChangeDto
 import com.kernixdev.conest.server.http.ExpenseCommitDto
 import com.kernixdev.conest.server.http.ExpenseDto
 import com.kernixdev.conest.server.http.ExpenseHistoryDto
 import com.kernixdev.conest.server.http.ExpenseListDto
+import com.kernixdev.conest.server.http.ExpenseSettlementDto
 import com.kernixdev.conest.server.http.ExpenseSnapshotDto
 import com.kernixdev.conest.server.http.ExpenseSplitDto
 import com.kernixdev.conest.server.http.ExpenseSummaryDto
 import com.kernixdev.conest.server.http.ExpenseVerifyDto
+import com.kernixdev.conest.server.http.SettleRejectBody
+import com.kernixdev.conest.server.http.SettleRequestBody
 import com.kernixdev.conest.server.http.UpdateExpenseBody
+import com.kernixdev.conest.server.store.AdminActor
+import com.kernixdev.conest.server.store.DormEventStore
+import com.kernixdev.conest.server.store.DormEventTypes
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
+import com.kernixdev.conest.server.store.FileStore
 import com.kernixdev.conest.server.store.IdempotencyStore
 import com.kernixdev.conest.server.store.ProfileStore
+import com.kernixdev.conest.server.store.StoredAttachment
 import com.kernixdev.conest.server.store.StoredCommit
 import com.kernixdev.conest.server.store.StoredDorm
 import com.kernixdev.conest.server.store.StoredExpense
+import com.kernixdev.conest.server.store.StoredSettlement
 import com.kernixdev.conest.server.store.UserIds
 import com.kernixdev.conest.server.store.currentTerm
 import kotlinx.serialization.json.JsonObject
@@ -51,14 +64,22 @@ class ExpenseService(
     private val expenses: ExpenseStore,
     private val profiles: ProfileStore,
     private val idempotency: IdempotencyStore,
+    private val files: FileStore,
+    private val events: DormEventStore,
 ) {
 
-    /** `GET /expenses`：`occurredAt` 倒序 → `createdAt` 倒序 → `id` 倒序，游标 `idx:<offset>`。 */
-    fun list(viewerEmail: String, limit: Int, cursor: String?, tz: String): ExpenseListDto {
+    /**
+     * `GET /expenses`：`occurredAt` 倒序 → `createdAt` 倒序 → `id` 倒序，游标 `idx:<offset>`
+     *
+     * `settle`（P15）可按还款状态过滤：`unsettled`（未还）/`pending`（待确认）/`settled`（已还），
+     * 空 = 不过滤。作废的账照常出现在列表里（客户端用删除线区分）。
+     */
+    fun list(viewerEmail: String, limit: Int, cursor: String?, tz: String, settle: String? = null): ExpenseListDto {
         val dorm = requireDorm(viewerEmail)
         val pageSize = limit.coerceIn(1, MAX_PAGE_SIZE)
         val offset = cursorOffset(cursor)
-        val all = expenses.listOf(dorm.id)
+        val filter = settle?.trim()?.lowercase()?.takeIf { it in SETTLE_STATUSES }
+        val all = expenses.listOf(dorm.id).filter { filter == null || it.settlement.status == filter }
         val page = all.drop(offset).take(pageSize)
         val consumed = offset + page.size
         return ExpenseListDto(
@@ -90,9 +111,13 @@ class ExpenseService(
         val note = body.note.trim()
         ExpenseValidation.noteError(note)?.let { throw ApiException(ApiCodes.BAD_PARAM, it) }
 
-        if (body.payerId.isBlank()) throw ApiException(ApiCodes.BAD_PARAM, "请选择付款人")
-        val payerEmail = memberEmailOf(dorm, body.payerId)
-            ?: throw ApiException(ApiCodes.NOT_MEMBER, "付款人不是本宿舍成员")
+        // P15：不传付款人 = 宿舍长垫付（默认垫付人就是宿舍长）；传了就必须是本宿舍成员
+        val payerEmail = if (body.payerId.isBlank()) {
+            dorm.leaderEmail
+        } else {
+            memberEmailOf(dorm, body.payerId)
+                ?: throw ApiException(ApiCodes.NOT_MEMBER, "付款人不是本宿舍成员")
+        }
         val splitEmails = resolveSplitEmails(dorm, body.splitMemberIds)
         val occurredAt = normalizeOccurredAt(body.occurredAt)
 
@@ -431,13 +456,14 @@ class ExpenseService(
         }
 
         val currencyOrder = ExpenseValidation.currencies
-        val totals = expenses.listOf(dorm.id)
-            .asSequence()
+        val inRange = expenses.listOf(dorm.id)
             .filter { it.status != STATUS_REVOKED }
             .mapNotNull { record ->
                 val date = localDateOf(record.occurredAt, zone) ?: return@mapNotNull null
                 if (date in start..end) record else null
             }
+
+        fun totalsOf(records: List<StoredExpense>): List<CurrencyTotalDto> = records
             .groupBy { it.currency }
             .map { (currency, list) ->
                 CurrencyTotalDto(
@@ -455,13 +481,283 @@ class ExpenseService(
             period = period,
             start = start.toString(),
             end = end.toString(),
-            totals = totals,
+            totals = totalsOf(inRange),
             fallback = fallback,
+            // P15：同区间内「还没还」的合计与笔数，账单页顶部直接显示「这个月还欠 ¥x」
+            unsettledTotals = totalsOf(inRange.filter { it.settlement.status == SETTLE_UNSETTLED }),
+            pendingCount = inRange.count { it.settlement.status == SETTLE_PENDING },
+            settledCount = inRange.count { it.settlement.status == SETTLE_SETTLED },
         )
     }
 
-    // ------------------------------------------------------------------ 内部：取数与校验
+    // ------------------------------------------------------------------ P15：附件（支付凭据）
 
+    /**
+     * `POST /expenses/{id}/attachments`：把已上传的文件挂到账单上。
+     *
+     * 任何宿舍成员都能挂（付钱的人、垫付的人、被分摊的人都要能上传自己的转账截图）；
+     * 只有上传者本人或宿舍长能删。附件**不写 commit**（属于展示元数据，和类别同级），
+     * 但会写一条宿舍审计事件，事后能查到「谁在什么时候挂了什么」。
+     */
+    @Synchronized
+    fun attach(viewerEmail: String, id: String, body: AttachFileBody): ExpenseDto {
+        val dorm = requireDorm(viewerEmail)
+        val record = requireExpense(id, dorm)
+        if (record.status == STATUS_REVOKED) {
+            throw ApiException(ApiCodes.EXPENSE_REVOKED, "已作废的账不能再挂附件")
+        }
+        if (record.attachments.size >= MAX_ATTACHMENTS) {
+            throw ApiException(ApiCodes.ATTACHMENT_LIMIT, "一笔账最多 $MAX_ATTACHMENTS 个附件")
+        }
+        val file = files.find(body.fileId) ?: throw ApiException(ApiCodes.BAD_PARAM, "文件不存在或已过期")
+        if (!file.uploaded) throw ApiException(ApiCodes.BAD_PARAM, "文件还没上传完成")
+        if (file.sizeBytes > FileStore.MAX_BYTES) {
+            throw ApiException(ApiCodes.FILE_TOO_LARGE, "文件不能超过 5 MB")
+        }
+        // 只能挂自己上传的文件（防止拿别人的私有文件 id 挂到自己宿舍的账上）
+        if (!file.ownerEmail.equals(viewerEmail.trim(), ignoreCase = true)) {
+            throw ApiException(ApiCodes.FORBIDDEN, "只能添加自己上传的文件")
+        }
+        val name = body.name.trim().ifBlank { file.name }
+        val attachment = StoredAttachment(
+            id = "att_" + java.util.UUID.randomUUID().toString().replace("-", "").take(10),
+            fileId = file.id,
+            name = name.take(FileStore.NAME_MAX),
+            mime = file.mime,
+            sizeBytes = file.sizeBytes,
+            uploadedByEmail = viewerEmail.trim().lowercase(),
+            createdAt = OffsetDateTime.now().toString(),
+        )
+        val updated = record.copy(
+            attachments = record.attachments + attachment,
+            updatedAt = attachment.createdAt,
+        )
+        if (!expenses.replace(updated)) throw ApiException(ApiCodes.EXPENSE_NOT_FOUND, "账单不存在")
+        events.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = DormEventTypes.EXPENSE_ATTACHMENT_ADDED,
+            actorEmail = viewerEmail,
+            actorName = profiles.displayName(viewerEmail),
+            detail = "给「${record.note.ifBlank { "未命名账单" }}」加了附件 ${attachment.name}",
+        )
+        return updated.toDto()
+    }
+
+    /** `DELETE /expenses/{id}/attachments/{attachmentId}`：上传者本人或宿舍长可删。 */
+    @Synchronized
+    fun detach(viewerEmail: String, id: String, attachmentId: String): ExpenseDto {
+        val dorm = requireDorm(viewerEmail)
+        val record = requireExpense(id, dorm)
+        val attachment = record.attachments.firstOrNull { it.id == attachmentId }
+            ?: throw ApiException(ApiCodes.NOT_FOUND, "附件不存在", status = 404)
+        val isOwner = attachment.uploadedByEmail.equals(viewerEmail.trim(), ignoreCase = true)
+        val isLeader = dorm.leaderEmail.equals(viewerEmail.trim(), ignoreCase = true)
+        if (!isOwner && !isLeader) throw ApiException(ApiCodes.FORBIDDEN, "只有上传者或宿舍长能删除附件")
+        val updated = record.copy(
+            attachments = record.attachments.filterNot { it.id == attachmentId },
+            updatedAt = OffsetDateTime.now().toString(),
+        )
+        if (!expenses.replace(updated)) throw ApiException(ApiCodes.EXPENSE_NOT_FOUND, "账单不存在")
+        files.delete(attachment.fileId)
+        events.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = DormEventTypes.EXPENSE_ATTACHMENT_REMOVED,
+            actorEmail = viewerEmail,
+            actorName = profiles.displayName(viewerEmail),
+            detail = "删除了附件 ${attachment.name}",
+        )
+        return updated.toDto()
+    }
+
+    // ------------------------------------------------------------------ P15：还款状态
+
+    /**
+     * `POST /expenses/{id}/settle/request`：欠款人点「我已转账」。
+     *
+     * 任何宿舍成员都能发起（垫付人也可能自己标记「已收到转账」→ 那应该走 confirm）；
+     * 已经还清的不允许再发起，待确认状态可以重复发起（换一张凭据）。
+     */
+    @Synchronized
+    fun requestSettle(viewerEmail: String, id: String, body: SettleRequestBody): ExpenseDto {
+        val dorm = requireDorm(viewerEmail)
+        val record = requireExpense(id, dorm)
+        if (record.status == STATUS_REVOKED) throw ApiException(ApiCodes.EXPENSE_REVOKED, "已作废的账不用还款")
+        if (record.settlement.status == SETTLE_SETTLED) {
+            throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账已经还清了")
+        }
+        val proof = body.proofFileId.trim().takeIf { it.isNotEmpty() }?.let { fileId ->
+            val file = files.find(fileId) ?: throw ApiException(ApiCodes.BAD_PARAM, "凭据文件不存在或已过期")
+            if (!file.uploaded) throw ApiException(ApiCodes.BAD_PARAM, "凭据还没上传完成")
+            if (!file.ownerEmail.equals(viewerEmail.trim(), ignoreCase = true)) {
+                throw ApiException(ApiCodes.FORBIDDEN, "只能上传自己的凭据")
+            }
+            file
+        }
+        val now = OffsetDateTime.now().toString()
+        val settlement = record.settlement.copy(
+            status = SETTLE_PENDING,
+            requestedAt = now,
+            requestedByEmail = viewerEmail.trim().lowercase(),
+            requestNote = body.note.trim().take(NOTE_MAX),
+            proofFileId = proof?.id.orEmpty(),
+            proofName = proof?.name.orEmpty(),
+            rejectReason = "",
+            rejectedAt = null,
+        )
+        val updated = record.copy(settlement = settlement, updatedAt = now)
+        if (!expenses.replace(updated)) throw ApiException(ApiCodes.EXPENSE_NOT_FOUND, "账单不存在")
+        events.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = DormEventTypes.EXPENSE_SETTLE_REQUESTED,
+            actorEmail = viewerEmail,
+            actorName = profiles.displayName(viewerEmail),
+            detail = "标记「已转账」，等待 ${profiles.displayName(record.payerEmail)} 确认",
+        )
+        return updated.toDto()
+    }
+
+    /** `POST /expenses/{id}/settle/confirm`：付款人（或宿舍长）确认收到钱。 */
+    @Synchronized
+    fun confirmSettle(viewerEmail: String, id: String): ExpenseDto {
+        val dorm = requireDorm(viewerEmail)
+        val record = requireExpense(id, dorm)
+        if (record.status == STATUS_REVOKED) throw ApiException(ApiCodes.EXPENSE_REVOKED, "已作废的账不用还款")
+        val isPayer = record.payerEmail.equals(viewerEmail.trim(), ignoreCase = true)
+        val isLeader = dorm.leaderEmail.equals(viewerEmail.trim(), ignoreCase = true)
+        if (!isPayer && !isLeader) throw ApiException(ApiCodes.FORBIDDEN, "只有付款人或宿舍长能确认收款")
+        if (record.settlement.status == SETTLE_SETTLED) {
+            throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账已经还清了")
+        }
+        val now = OffsetDateTime.now().toString()
+        val settlement = record.settlement.copy(
+            status = SETTLE_SETTLED,
+            settledAt = now,
+            settledByEmail = viewerEmail.trim().lowercase(),
+            rejectReason = "",
+            rejectedAt = null,
+        )
+        val updated = record.copy(settlement = settlement, updatedAt = now)
+        if (!expenses.replace(updated)) throw ApiException(ApiCodes.EXPENSE_NOT_FOUND, "账单不存在")
+        events.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = DormEventTypes.EXPENSE_SETTLE_CONFIRMED,
+            actorEmail = viewerEmail,
+            actorName = profiles.displayName(viewerEmail),
+            detail = "确认收款，账单标记已还清",
+        )
+        return updated.toDto()
+    }
+
+    /** `POST /expenses/{id}/settle/reject`：付款人否认收到钱（附原因），回到未还。 */
+    @Synchronized
+    fun rejectSettle(viewerEmail: String, id: String, body: SettleRejectBody): ExpenseDto {
+        val dorm = requireDorm(viewerEmail)
+        val record = requireExpense(id, dorm)
+        val isPayer = record.payerEmail.equals(viewerEmail.trim(), ignoreCase = true)
+        val isLeader = dorm.leaderEmail.equals(viewerEmail.trim(), ignoreCase = true)
+        if (!isPayer && !isLeader) throw ApiException(ApiCodes.FORBIDDEN, "只有付款人或宿舍长能驳回")
+        if (record.settlement.status != SETTLE_PENDING) {
+            throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账现在没有待确认的还款")
+        }
+        val now = OffsetDateTime.now().toString()
+        val settlement = record.settlement.copy(
+            status = SETTLE_UNSETTLED,
+            rejectReason = body.reason.trim().take(NOTE_MAX).ifBlank { "没有收到这笔转账" },
+            rejectedAt = now,
+        )
+        val updated = record.copy(settlement = settlement, updatedAt = now)
+        if (!expenses.replace(updated)) throw ApiException(ApiCodes.EXPENSE_NOT_FOUND, "账单不存在")
+        events.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = DormEventTypes.EXPENSE_SETTLE_REJECTED,
+            actorEmail = viewerEmail,
+            actorName = profiles.displayName(viewerEmail),
+            detail = "驳回了还款确认：${settlement.rejectReason}",
+        )
+        return updated.toDto()
+    }
+
+    // ------------------------------------------------------------------ P16：谁欠谁 / 催收
+
+    /**
+     * `GET /expenses/debts`：把**未还**的账单按分摊人头拆成「谁欠谁多少」。
+     *
+     * 口径与账单页一致：有分摊就按分摊人头，没分摊就按「宿舍其余成员」人均分；
+     * 付款人自己那一份不算欠款。已还清（`settled`）和已作废的不计入。
+     */
+    fun debts(viewerEmail: String): DebtListDto {
+        val dorm = requireDorm(viewerEmail)
+        val unpaid = expenses.listOf(dorm.id).filter {
+            it.status != STATUS_REVOKED && it.settlement.status != SETTLE_SETTLED
+        }
+        data class Key(val from: String, val to: String, val currency: String)
+        val totals = LinkedHashMap<Key, LongArray>() // [amountMinor, count]
+
+        unpaid.forEach { bill ->
+            val participants = bill.splitEmails.ifEmpty {
+                dorm.memberEmails.filterNot { it.equals(bill.payerEmail, ignoreCase = true) }
+            }
+            if (participants.isEmpty()) return@forEach
+            val shares = ExpenseValidation.splitShares(bill.amountMinor, participants.size)
+            participants.forEachIndexed { index, email ->
+                if (email.equals(bill.payerEmail, ignoreCase = true)) return@forEachIndexed
+                val key = Key(from = email.lowercase(), to = bill.payerEmail.lowercase(), currency = bill.currency)
+                val slot = totals.getOrPut(key) { LongArray(2) }
+                slot[0] += shares.getOrElse(index) { 0L }
+                slot[1] += 1
+            }
+        }
+
+        return DebtListDto(
+            items = totals.map { (key, value) ->
+                DebtItemDto(
+                    fromMemberId = UserIds.of(key.from),
+                    fromName = profiles.displayName(key.from),
+                    toMemberId = UserIds.of(key.to),
+                    toName = profiles.displayName(key.to),
+                    currency = key.currency,
+                    amountMinor = value[0],
+                    count = value[1].toInt(),
+                )
+            }.sortedByDescending { it.amountMinor },
+        )
+    }
+
+    /**
+     * `POST /expenses/{id}/remind`：一键催收。
+     *
+     * 服务端没有推送通道，所以这里做的是「留痕 + 让对方下次打开能看到」：
+     * 写一条宿舍审计（`expense.reminded`），返回最新账单。
+     */
+    @Synchronized
+    fun remind(viewerEmail: String, id: String): ExpenseDto {
+        val dorm = requireDorm(viewerEmail)
+        val record = requireExpense(id, dorm)
+        if (record.status == STATUS_REVOKED) throw ApiException(ApiCodes.EXPENSE_REVOKED, "已作废的账不用催收")
+        if (record.settlement.status == SETTLE_SETTLED) {
+            throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账已经还清了")
+        }
+        if (record.payerEmail.equals(viewerEmail.trim(), ignoreCase = true)) {
+            throw ApiException(ApiCodes.BAD_PARAM, "自己垫付的账不用催自己")
+        }
+        events.append(
+            dormId = dorm.id,
+            dormName = dorm.name,
+            type = DormEventTypes.EXPENSE_REMINDED,
+            actorEmail = viewerEmail,
+            actorName = profiles.displayName(viewerEmail),
+            detail = "催收「${record.note.ifBlank { "未命名账单" }}」：" +
+                "请还给 ${profiles.displayName(record.payerEmail)}",
+        )
+        return record.toDto()
+    }
+
+    // ------------------------------------------------------------------ 内部：取数与校验
     private fun requireDorm(viewerEmail: String): StoredDorm =
         dorms.currentDormOf(viewerEmail) ?: throw ApiException(ApiCodes.NO_DORM, "还没有加入宿舍")
 
@@ -586,6 +882,36 @@ class ExpenseService(
         lastOp = lastOp,
         category = category,
         splits = splitDtos(),
+        settlement = settlement.toDto(),
+        attachments = attachments.map { it.toDto() },
+    )
+
+    /** 还款状态出参：邮箱转成 id + 昵称，附件的文件 id 换成带签名的相对路径。 */
+    private fun StoredSettlement.toDto(): ExpenseSettlementDto = ExpenseSettlementDto(
+        status = status,
+        settledAt = settledAt,
+        settledByEmail = settledByEmail,
+        settledByName = settledByEmail.takeIf { it.isNotBlank() }?.let(profiles::displayName).orEmpty(),
+        requestedAt = requestedAt,
+        requestedByEmail = requestedByEmail,
+        requestedByName = requestedByEmail.takeIf { it.isNotBlank() }?.let(profiles::displayName).orEmpty(),
+        requestNote = requestNote,
+        proofUrl = proofFileId.takeIf { it.isNotBlank() }?.let(files::publicPath),
+        proofName = proofName,
+        rejectReason = rejectReason,
+        rejectedAt = rejectedAt,
+    )
+
+    private fun StoredAttachment.toDto(): ExpenseAttachmentDto = ExpenseAttachmentDto(
+        id = id,
+        name = name,
+        mime = mime,
+        sizeBytes = sizeBytes,
+        url = files.publicPath(fileId),
+        uploadedByEmail = uploadedByEmail,
+        uploadedByName = profiles.displayName(uploadedByEmail),
+        createdAt = createdAt,
+        isImage = FileStore.isImage(mime),
     )
 
     /** 分摊出参：按 `splitEmails` 顺序均分，余数从前往后各 +1 分（[ExpenseValidation.splitShares]）。 */
@@ -601,13 +927,23 @@ class ExpenseService(
         }
     }
 
+    /**
+     * 版本历史出参：`origin` 区分「用户自己操作」与「管理后台远程操作」，
+     * 后台写的那一版作者固定显示「系统管理员」（不落到 `admin@conest.local` 的前缀）。
+     */
     private fun StoredCommit.toHistoryDto(expenseId: String): ExpenseCommitDto = ExpenseCommitDto(
         version = version,
         hash = hash,
         prevHash = prevHash,
         authorId = UserIds.of(authorEmail),
-        authorName = profiles.displayName(authorEmail),
+        authorName = if (authorEmail.equals(AdminActor.EMAIL, ignoreCase = true)) {
+            AdminActor.NAME
+        } else {
+            profiles.displayName(authorEmail)
+        },
         createdAt = createdAt,
+        origin = origin.ifBlank { "user" },
+        reason = reason,
         change = ExpenseChangeDto(op = op, fields = fields),
         snapshot = ExpenseSnapshotDto(
             amountMinor = amountMinor,
@@ -627,6 +963,18 @@ class ExpenseService(
         const val OP_EDIT = "edit"
         const val OP_REVOKE = "revoke"
         const val OP_RESTORE = "restore"
+
+        /** P15：还款状态取值与上限。 */
+        const val SETTLE_UNSETTLED = "unsettled"
+        const val SETTLE_PENDING = "pending"
+        const val SETTLE_SETTLED = "settled"
+        val SETTLE_STATUSES = setOf(SETTLE_UNSETTLED, SETTLE_PENDING, SETTLE_SETTLED)
+
+        /** 单笔账单最多 6 个附件（凭据 + 小票够用了，再多说明该拆账）。 */
+        const val MAX_ATTACHMENTS = 6
+
+        /** 留言 / 驳回原因长度上限。 */
+        const val NOTE_MAX = 200
 
         /** 客户端不能提交的版本数据（出现即 `1001`）。 */
         val SERVER_ONLY_FIELDS = listOf(

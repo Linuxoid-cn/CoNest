@@ -1,5 +1,6 @@
 package com.kernixdev.conest.data.realtime
 
+import com.kernixdev.conest.core.config.AppConfig
 import com.kernixdev.conest.core.net.AppJson
 import com.kernixdev.conest.core.net.TokenStore
 import kotlinx.coroutines.CoroutineScope
@@ -119,14 +120,12 @@ class OkHttpRealtimeClient(
         }
     }
 
+    /**
+     * `AppConfig.realtimeUrlOf` 统一换算协议（http→ws / https→wss），
+     * 这里只追加 `?since=<lastSeq>` 续传游标。
+     */
     private fun realtimeUrl(): String {
-        val base = baseUrl.trimEnd('/')
-        val wsBase = when {
-            base.startsWith("https://") -> "wss://" + base.removePrefix("https://")
-            base.startsWith("http://") -> "ws://" + base.removePrefix("http://")
-            else -> base
-        }
         val suffix = if (lastSeq > 0) "?since=$lastSeq" else ""
-        return "$wsBase/realtime$suffix"
+        return AppConfig.realtimeUrlOf(baseUrl) + suffix
     }
 }

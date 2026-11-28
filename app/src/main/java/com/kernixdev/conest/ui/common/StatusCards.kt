@@ -10,6 +10,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.ui.theme.ErrorRed
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -26,7 +27,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 /** 加载中 / 中性提示：一句话，不占操作位。 */
 @Composable
 fun StatusHintCard(text: String) {
-    Card {
+    AppCard {
         Text(
             text = text,
             modifier = Modifier
@@ -43,7 +44,7 @@ fun StatusErrorCard(
     onRetry: (() -> Unit)? = null,
     retryText: String = stringResource(R.string.action_retry),
 ) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -70,7 +71,7 @@ fun StatusEmptyCard(
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

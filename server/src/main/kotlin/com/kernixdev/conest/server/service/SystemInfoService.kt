@@ -187,8 +187,9 @@ class SystemInfoService(
             FileSpec("idempotency.json", "创建账单的 Idempotency-Key → 账单 id（24h）", "json", "账单"),
             FileSpec("mail.json", "SMTP 配置 / 邮件模板 / 在途验证码 / 生成与核对日志", "json", "邮件"),
             FileSpec("admin_audit.json", "运营后台操作留痕（before/after，append-only）", "json", "审计"),
-            FileSpec("dorm_events.json", "宿舍内管理审计（改名 / 转让 / 移除 / 学期），客户端只读", "json", "审计"),
-            FileSpec("secret.key", "令牌 HMAC 密钥（重启后旧 token 仍有效）", "key", "系统"),
+            FileSpec("dorm_events.json", "宿舍内管理审计（改名 / 转让 / 移除 / 学期 / 凭据 / 还款），客户端只读", "json", "审计"),
+            FileSpec("files.json", "文件索引：头像 / 收款码 / 账单凭据（本体在 files/ 目录，单个 ≤5 MB）", "json", "文件"),
+            FileSpec("secret.key", "令牌 HMAC 密钥（重启后旧 token 仍有效；文件签名也用它）", "key", "系统"),
         )
 
         val UNIX_EXAMPLES = listOf(

@@ -28,6 +28,7 @@ class BillExporterTest {
             payerName = "Kernix",
             splitCount = 2,
             status = "正常",
+            settleStatus = "已还",
             version = 2,
         ),
         BillExporter.BillRow(
@@ -39,6 +40,7 @@ class BillExporterTest {
             payerName = "室友",
             splitCount = 0,
             status = "已作废",
+            settleStatus = "—",
             version = 1,
         ),
     )
@@ -69,9 +71,10 @@ class BillExporterTest {
         assertTrue(sheet.contains("<c r=\"A1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">时间</t></is></c>"))
         // 金额是数字单元格：2380 分 → 23.80
         assertTrue(sheet.contains("<c r=\"B2\"><v>23.80</v></c>"))
-        // 分摊人数 / 版本也是数字
+        // 分摊人数 / 版本也是数字（P16 起版本挪到 J 列，I 列是「还款状态」文本）
         assertTrue(sheet.contains("<c r=\"G2\"><v>2</v></c>"))
-        assertTrue(sheet.contains("<c r=\"I2\"><v>2</v></c>"))
+        assertTrue(sheet.contains("<c r=\"I2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">已还</t></is></c>"))
+        assertTrue(sheet.contains("<c r=\"J2\"><v>2</v></c>"))
         // 不建 sharedStrings
         assertTrue(!sheet.contains("sharedStrings"))
         // 空说明：只留空单元格，不写 inlineStr

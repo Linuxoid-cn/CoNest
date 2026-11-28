@@ -17,15 +17,20 @@ CoNest/
 ├── README.md             对外介绍（GitHub 首页）
 ├── build.gradle.kts      根脚本：声明插件版本（apply false）
 ├── settings.gradle.kts   仓库镜像 + 模块（:app / :shared / :server）
-├── gradle.properties     JVM 参数 + conest.mockApi / conest.apiBaseUrl
+├── gradle.properties     JVM 参数 + conest.mockApi / conest.apiBaseUrl（入库的出厂默认值）
+├── local.properties      【不入库】本机 SDK 路径 + conest.apiBaseUrl（换服务器只改这里）
 ├── gradle/libs.versions.toml   依赖与插件版本唯一入口
 ├── gradle/wrapper/       Gradle Wrapper 9.9.2（jar + properties）
 ├── gradlew / gradlew.bat
 ├── .gitignore / .gitattributes  排除构建产物/IDE/签名/服务端数据；源码统一 LF
 ├── docs/api.md                   v1 接口契约
 ├── docs/expense-versions.md      账单 commit 与哈希链规范
+├── docs/server-address.md        换服务器只改一行（小白教程：链路 + 排查）
+├── docs/publish-clean.md         发布到 GitHub 前的净化清单 + 历史清洗
+├── docs/REVIEW-2026-11.md        服务端 + 客户端全量体检（P0/P1/P2 建议）
 ├── tools/build_school_data.py    生成内置学校名单
 ├── tools/expense_chain_ref.py    哈希链参考实现 + 测试向量
+├── tools/check-clean.ps1         发布前扫描：个人邮箱/内网 IP/测试口令/绝对路径/私钥
 ├── app/                          Android 客户端模块
 ├── shared/                       共享契约模块（纯 Kotlin，无 Android 依赖）
 └── server/                       服务端模块（Kotlin/JVM + JDK HttpServer）
@@ -77,12 +82,12 @@ CoNest/
 | `src/main/kotlin/.../server/http/EndpointCatalog.kt` | 85 条路由的用途说明 + 调用方（接口实验室数据源） |
 | `src/main/kotlin/.../server/http/RequestContext.kt` | 当前用户（从 Bearer 解析）+ 请求工具（含 `clientIp`） |
 | `src/main/kotlin/.../server/http/Router.kt` | 极简路径匹配（method + 分段 + 路径参数） |
-| `src/main/kotlin/.../server/http/Routes.kt` | 85 条路由注册（auth / me / dorms / terms / invite / audit / expenses / schools / mail / 管理写接口 / 终端 / realtime 501） |
+| `src/main/kotlin/.../server/http/Routes.kt` | 99 条路由注册（auth / me / pay-qr / files / avatars / dorms / terms / invite / audit / expenses(+settle/attachments) / schools / mail / 管理写接口 / 终端 / health / realtime 501） |
 | `src/main/kotlin/.../server/store/StoreFiles.kt` | JSON 落盘（`.tmp` + ATOMIC_MOVE）、加载与缺失兜底 |
 | `src/main/kotlin/.../server/store/UserIds.kt` | 邮箱 → 稳定用户 id（与客户端 Mock 的映射规则一致） |
 | `src/main/kotlin/.../server/store/ProfileStore.kt` | 用户资料表（昵称 / 头像 / 学校 / 密码 / 禁用 / 最近登录） |
 | `src/main/kotlin/.../server/store/DormStore.kt` | 宿舍表 + 邮箱→宿舍 + 邀请码（含 TTL）+ 多学期 + 宿舍长 + `uid` / 归档 / 后台拉人 |
-| `src/main/kotlin/.../server/store/DormEventStore.kt` | **审计事件（append-only）**：改名/转让/移除/TTL/学期增删改 → `dorm_events.json` |
+| `src/main/kotlin/.../server/store/DormEventStore.kt` | 审计事件：改名/转让/移除/TTL/学期/凭据/还款/催收 → `dorm_events.json`（客户端只读；后台可改/删/清空） |
 | `src/main/kotlin/.../server/store/ExpenseStore.kt` | 账单表 + commit 链（版本、链头、状态、类别、分摊、标签、后台改动计数、commit origin/reason/rewritten） |
 | `src/main/kotlin/.../server/store/MailStore.kt` | 邮件系统存储：SMTP 配置 / 模板 / 验证码 / 全量日志（`mail.json`） |
 | `src/main/kotlin/.../server/store/AdminAuditStore.kt` | **运营审计（append-only）**：后台写操作 before/after → `admin_audit.json` |
@@ -95,10 +100,20 @@ CoNest/
 | `src/main/kotlin/.../server/service/AdminOpsService.kt` | 后台写操作：宿舍 / 用户 / 改账 / 重写历史 / 标签 / 按宿舍分组的账单审计 |
 | `src/main/kotlin/.../server/service/SystemInfoService.kt` | 运行环境快照（发行版 / 内核 / shell / 容器 / 运行时长）+ 数据文件用途地图 |
 | `src/main/kotlin/.../server/service/TerminalService.kt` | Web 终端：容器内执行命令、cwd 保留、超时/输出上限、命令写运营审计 |
-| `src/main/kotlin/.../server/service/MeService.kt` | 资料读改、头像预设、上传票据 stub、`/me/removed` |
+| `src/main/kotlin/.../server/service/MeService.kt` | 资料读改、内置头像列表、收款码（`/me/pay-qr`）、`/me/removed` |
+| `src/main/kotlin/.../server/service/FileService.kt` | 文件直传：开票 / 收字节 / 签名读回（≤5 MB） |
+| `src/main/kotlin/.../server/store/FileStore.kt` | 文件仓库：`files.json` + `data/files/<id>.bin`（原子写、按用途、HMAC 签名 URL） |
+| `src/main/kotlin/.../server/image/PngEncoder.kt` | 手写 PNG 编码（IHDR/IDAT/IEND，零依赖） |
+| `src/main/kotlin/.../server/image/AvatarPresets.kt` | 8 张内置头像逐像素生成 + 进程内缓存 |
+| `src/main/kotlin/.../server/http/AdminLoginPage.kt` | 后台登录页（账号 + 密码，服务端渲染，无 JS） |
+| `src/main/kotlin/.../server/store/AdminAccountStore.kt` | 后台管理员账号（`admin_accounts.json`，PBKDF2，首次启动建超管 CoNest） |
+| `src/main/kotlin/.../server/auth/AdminSessionStore.kt` | 后台内存会话（8 小时，改密/禁用即踢） |
+| `src/main/kotlin/.../server/store/AvatarLibraryStore.kt` | 默认头像库（`avatars.json` + `data/avatars/`，上传/启停/排序/下发） |
+| `src/main/kotlin/.../server/http/AdminAccountDtos.kt` | 账号出参（永远不带哈希） |
+| `src/main/kotlin/.../server/http/AdminAvatarDtos.kt` | 默认头像出参（带可显示相对路径） |
 | `server/src/main/kotlin/.../server/service/AdminService.kt` | 管理后台：`web/` 静态资源 + 只读数据接口（概览/宿舍/账单/用户/审计/接口清单） |
 | `src/main/kotlin/.../server/service/DormService.kt` | 建/加入/当前/成员/改名/移除/转让/学期 |
-| `src/main/kotlin/.../server/service/ExpenseService.kt` | 列表/新增/详情/编辑/作废/恢复/历史/校验/统计（链写入全在服务端） |
+| `src/main/kotlin/.../server/service/ExpenseService.kt` | 列表(+settle 过滤)/新增/详情/编辑/作废/恢复/历史/校验/统计/凭据附件/还款状态（链写入全在服务端） |
 | `src/main/kotlin/.../server/service/SchoolService.kt` | 从 classpath 读学校名单 + catalog 版本 |
 
 ## app/src/main
@@ -188,7 +203,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | 文件 | 职责 |
 | --- | --- |
 | `ui/AppRoot.kt` | 会话 → 页面路由（Splash / 认证 / 主界面） |
-| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈 + 实时连接与事件分发 + 通知（实时 + 45s 轮询）+ 按 `user.id` 重载 |
+| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈 + **全局渐变底** + 实时连接与事件分发 + 通知 + **指纹轮询（12s，`id:version:status` 变化即静默刷新）+ 回前台/切 tab 同步** + 按 `user.id` 重载 |
 | `ui/navigation/MainTab.kt` | 主页 / 账单 / 我的（含图标） |
 | `ui/session/SessionViewModel.kt` | 全局会话 + 登出 |
 | `ui/auth/AuthScreen.kt` | 登录/注册一页双态、倒计时、密码可见 |
@@ -208,6 +223,12 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/common/Pieces.kt` | 设计小件：`SectionLabel` / `Pill` / `KeyValueRow` / `SettingsRow`（P8 视觉统一） |
 | `ui/common/AvatarBadge.kt` | 圆形头像：**Coil 加载 https 头像**，失败/本地图/无图回退首字母 |
 | `ui/common/RemovedNoticeCard.kt` | 「你已被移出 X（时间，操作人）」红色提示卡（宿舍空态用） |
+| `ui/common/AppCard.kt` | 统一卡片：`Card` + `AppShapes.CARD_RADIUS_DP`（22dp），全站卡片都走它 |
+| `ui/common/RemoteImages.kt` | `RemoteImage`：服务端图片（凭据/收款码）缩略图，自动补绝对地址 + 失败占位 |
+| `ui/bills/SettlementSection.kt` | P15/P16：`SettlementCard`（已还/未还/待确认 + 收款码 + 确认/驳回 + 催收）+ `AttachmentsCard`（凭据增删）+ 三个弹窗 |
+| `data/local/OfflineCache.kt` | P16：列表缓存（断网可看）+ 待发队列（记账重放） |
+| `ui/theme/Shapes.kt` | 圆角口径：卡片 22 / 控件 14 / 徽标 10 / 全胶囊 / 弹层 28（`AppShapes`） |
+| `ui/theme/Backdrop.kt` | `AmbientBackdrop()`：页面底色的竖向渐变 + 左上冷光 + 右下暖光（深色自动压低） |
 | `ui/notify/NotificationHelper.kt` | 本地通知三渠道（新账单 / 成员变动 / 系统），点击回 MainActivity |
 | `ui/profile/ProfileScreen.kt` | 头像（相册 / **预设头像**）、昵称弹窗、学校入口、退出登录 |
 | `ui/profile/ProfileViewModel.kt` | 昵称/头像（含预设）/学校保存与会话同步 |
@@ -216,14 +237,14 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/bills/BillsViewModel.kt` | 列表分页、统计（含学期胶囊）、静默刷新、`bindUser()`、新增/编辑、**导出（全量翻页）**、通知轮询基线 |
 | `ui/bills/BillFormat.kt` | `occurredAt` → 设备时区的短格式 |
 | `ui/bills/BillExporter.kt` | 零依赖生成 `.xlsx`（ZipOutputStream + inlineStr）、写 `cacheDir/exports`、FileProvider 分享 |
-| `ui/bills/ExpenseVisuals.kt` | 类别色点/胶囊、`StateBadge`（改·作废徽标，`EditPurple` 紫底） |
+| `ui/bills/ExpenseVisuals.kt` | 类别色点/胶囊、`StateBadge`（改·作废徽标）、`ExpenseOpKind`（按 `op` 后缀归类：含 `admin_revoke` 也算作废） |
 | `ui/bills/ExpenseEditorScreen.kt` | 新增 / 编辑账单页：金额 / 币种 / 类别 / 说明 / 付款人 / 分摊（勾选 + 每人应付预览） |
-| `ui/bills/ExpenseDetailScreen.kt` | 账单详情：金额卡 + 类别/分摊 + **变更记录时间线** + 链校验 + 编辑/作废（含确认弹窗与权限门禁） |
+| `ui/bills/ExpenseDetailScreen.kt` | 账单详情：金额卡 + 类别/分摊 + **变更记录时间线**（后台动作带「后台」前缀与原因）+ 链校验 + 编辑/作废 |
 | `ui/bills/ExpenseDetailViewModel.kt` | 拉详情/历史 + 本地 `ExpenseChain` 校验 + 作废/恢复 + 实时静默重拉 |
-| `ui/theme/Theme.kt` | Miuix 主题（跟随系统深浅色） |
+| `ui/theme/Theme.kt` | Miuix 主题：`LightColors` / `DarkColors`（跟随系统深浅色） |
 | `ui/theme/Type.kt` | MiSans 字体族 |
 | `ui/theme/GlassSupport.kt` | 玻璃着色器运行时探测 + 降级（**勿删**） |
-| `ui/theme/Colors.kt` | 语义色（错误红） |
+| `ui/theme/Colors.kt` | 整套配色（云灰底 / 夜幕底 + 靛蓝主色）+ 语义色 `ErrorRed` |
 
 ## 不存在的目录（避免误判）
 

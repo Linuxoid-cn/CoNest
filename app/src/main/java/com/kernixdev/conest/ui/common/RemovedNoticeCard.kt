@@ -16,6 +16,7 @@ import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.RemovedDormDto
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
+import com.kernixdev.conest.ui.theme.AppShapes
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -38,6 +39,7 @@ fun RemovedNoticeCard(
     onJoin: () -> Unit,
 ) {
     Card(
+        cornerRadius = AppShapes.CARD_RADIUS_DP.dp,
         colors = CardDefaults.defaultColors(
             color = ErrorRed.copy(alpha = 0.12f),
             contentColor = MiuixTheme.colorScheme.onSurface,

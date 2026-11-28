@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -32,8 +33,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
+import com.kernixdev.conest.ui.theme.AmbientBackdrop
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.ErrorRed
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -62,8 +65,11 @@ private val ErrorColor = ErrorRed
 fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory)) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    Scaffold(
-        content = { paddingValues ->
+    Box(modifier = Modifier.fillMaxSize()) {
+        AmbientBackdrop()
+        Scaffold(
+            containerColor = Color.Transparent,
+            content = { paddingValues ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -105,7 +111,7 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // 输入区
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -238,7 +244,8 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                 )
             }
         },
-    )
+        )
+    }
 }
 
 /** Miuix TextField 的统一形态：单行、占位式 label、可选尾部图标。 */

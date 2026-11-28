@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.kernixdev.conest.core.config.AppConfig
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -46,8 +47,10 @@ fun AvatarBadge(
     uploading: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val bitmap: ImageBitmap? = remember(avatarUrl) { decodeLocalAvatar(avatarUrl) }
-    val remoteUrl = remember(avatarUrl) { avatarUrl?.takeIf { it.isRemoteUrl() } }
+    // 服务端返回的头像是相对路径（换域名不用改数据），显示前在这里补成绝对地址
+    val resolved = remember(avatarUrl) { AppConfig.absoluteUrl(avatarUrl) }
+    val bitmap: ImageBitmap? = remember(resolved) { decodeLocalAvatar(resolved) }
+    val remoteUrl = remember(resolved) { resolved?.takeIf { it.isRemoteUrl() } }
     val letter = nickname.trim().take(1).uppercase().ifBlank { "?" }
 
     /** 网络图是否已加载成功：成功后盖住首字母，失败/加载中露出首字母。 */

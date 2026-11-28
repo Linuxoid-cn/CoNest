@@ -40,6 +40,10 @@ data class StoredCommit(
  *
  * 类别（`category`）、分摊（`splitEmails`）、作废状态（`status` / `lastOp`）属于展示元数据，
  * 不参与链哈希（链只覆盖金额/币种/说明/时间/付款人五项），但每次变更都写进 `change.fields`。
+ *
+ * P15 新增两组**不参与链哈希**的元数据：
+ * - [attachments]：支付凭据 / 小票（图片或 ≤5 MB 的文件）；
+ * - [settlement]：还款状态机（未还 → 待确认 → 已还）。
  */
 @Serializable
 data class StoredExpense(
@@ -66,6 +70,42 @@ data class StoredExpense(
     val adminPatchCount: Int = 0,
     val adminEditedAt: String? = null,
     val adminEditedBy: String = "",
+    /** 附件（凭据 / 小票），最多 6 个。 */
+    val attachments: List<StoredAttachment> = emptyList(),
+    /** 还款状态（默认未还）。 */
+    val settlement: StoredSettlement = StoredSettlement(),
+)
+
+/** 账单附件（P15）：文件本体在 `FileStore`，这里只存展示信息 + 文件 id。 */
+@Serializable
+data class StoredAttachment(
+    val id: String,
+    val fileId: String,
+    val name: String = "",
+    val mime: String = "application/octet-stream",
+    val sizeBytes: Long = 0L,
+    val uploadedByEmail: String = "",
+    val createdAt: String = "",
+)
+
+/**
+ * 还款状态（P15）。默认未还，付款人 = 垫付人。
+ *
+ * `unsettled` →（欠款人「我已转账」+ 凭据）`pending` →（付款人确认）`settled`
+ * 付款人驳回则回到 `unsettled` 并留下原因。
+ */
+@Serializable
+data class StoredSettlement(
+    val status: String = "unsettled",
+    val settledAt: String? = null,
+    val settledByEmail: String = "",
+    val requestedAt: String? = null,
+    val requestedByEmail: String = "",
+    val requestNote: String = "",
+    val proofFileId: String = "",
+    val proofName: String = "",
+    val rejectReason: String = "",
+    val rejectedAt: String? = null,
 )
 
 /** `expenses.json` 的顶层结构（字段名与需求文档一致）。 */

@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -108,9 +109,9 @@ fun SchoolListScreen(
         if (listState.firstVisibleItemIndex > 0) scope.launch { listState.scrollToItem(0) }
     }
 
-    Scaffold(
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
-            SmallTopAppBar(
+            SmallTopAppBar(color = Color.Transparent, 
                 title = stringResource(
                     if (type == SchoolType.Middle) R.string.school_picker_middle
                     else R.string.school_picker_university,

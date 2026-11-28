@@ -7,6 +7,7 @@ import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.NetworkModule
 import com.kernixdev.conest.core.net.TokenStore
 import com.kernixdev.conest.data.local.AvatarStore
+import com.kernixdev.conest.data.local.OfflineCache
 import com.kernixdev.conest.data.local.SchoolAssetSource
 import com.kernixdev.conest.data.mock.MockConestApi
 import com.kernixdev.conest.data.mock.MockDormEventStore
@@ -19,6 +20,7 @@ import com.kernixdev.conest.data.realtime.RealtimeClient
 import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.DormRepository
 import com.kernixdev.conest.data.repository.ExpenseRepository
+import com.kernixdev.conest.data.repository.FileRepository
 import com.kernixdev.conest.data.repository.MeRepository
 import com.kernixdev.conest.data.repository.SchoolRepository
 import kotlinx.coroutines.CoroutineScope
@@ -85,6 +87,12 @@ object AppGraph {
     val dormRepository: DormRepository by lazy { DormRepository(conestApi) }
 
     val expenseRepository: ExpenseRepository by lazy { ExpenseRepository(conestApi) }
+
+    /** P16：离线缓存 + 待发队列（断网也能看账单、记账排队重放）。 */
+    val offlineCache: OfflineCache by lazy { OfflineCache(appContext) }
+
+    /** P15：文件直传（头像 / 收款码 / 账单凭据，单文件 ≤5 MB）。 */
+    val fileRepository: FileRepository by lazy { FileRepository(conestApi) }
 
     /** 离线学校名单（assets）+ 服务端下发缓存，进程内缓存。 */
     val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext, conestApi) }

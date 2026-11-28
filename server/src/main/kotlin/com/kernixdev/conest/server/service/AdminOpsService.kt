@@ -5,6 +5,9 @@ import com.kernixdev.conest.core.validation.ExpenseCommitEntry
 import com.kernixdev.conest.core.validation.ExpenseCommitPayload
 import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.server.http.AdminActionResultDto
+import com.kernixdev.conest.server.http.AdminAuditPatchBody
+import com.kernixdev.conest.server.http.AdminClearResultDto
+import com.kernixdev.conest.server.http.AdminDormEventListDto
 import com.kernixdev.conest.server.http.AdminAddMemberBody
 import com.kernixdev.conest.server.http.AdminBillCommitDto
 import com.kernixdev.conest.server.http.AdminBillDto
@@ -36,11 +39,14 @@ import com.kernixdev.conest.server.http.TermDto
 import com.kernixdev.conest.server.store.AdminActor
 import com.kernixdev.conest.server.store.AdminAuditActions
 import com.kernixdev.conest.server.store.AdminAuditStore
+import com.kernixdev.conest.server.store.DormEventStore
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
 import com.kernixdev.conest.server.store.ProfileStore
 import com.kernixdev.conest.server.store.StoredCommit
+import com.kernixdev.conest.server.store.StoredAdminAudit
 import com.kernixdev.conest.server.store.StoredDorm
+import com.kernixdev.conest.server.store.StoredDormEvent
 import com.kernixdev.conest.server.store.StoredExpense
 import com.kernixdev.conest.server.store.StoredTerm
 import com.kernixdev.conest.server.store.StoredUser
@@ -70,6 +76,7 @@ class AdminOpsService(
     private val profiles: ProfileStore,
     private val expenses: ExpenseStore,
     private val audit: AdminAuditStore,
+    private val events: DormEventStore,
 ) {
 
     // ==========================================================================================
@@ -569,10 +576,17 @@ class AdminOpsService(
 
         val now = OffsetDateTime.now().toString()
         val version = record.version + 1
+        // 动作名跟着「状态怎么变」走：PATCH 里把 status 改成 revoked 就是一次后台作废，
+        // 不能在链上留成 admin_edit —— 否则客户端会把这次作废渲染成「后台改」。
+        val op = when {
+            newStatus == STATUS_REVOKED && record.status != STATUS_REVOKED -> "admin_revoke"
+            newStatus != STATUS_REVOKED && record.status == STATUS_REVOKED -> "admin_restore"
+            else -> "admin_edit"
+        }
         val commit = adminCommit(
             expenseId = record.id,
             version = version,
-            op = "admin_edit",
+            op = op,
             fields = changed,
             prevHash = record.headHash,
             createdAt = now,
@@ -593,7 +607,7 @@ class AdminOpsService(
             category = newCategory,
             splitEmails = newSplitEmails,
             status = newStatus,
-            lastOp = "admin_edit",
+            lastOp = op,
             tags = tags,
             adminPatchCount = record.adminPatchCount + 1,
             adminEditedAt = now,
@@ -774,6 +788,166 @@ class AdminOpsService(
     }
 
     fun auditStats(): Map<String, Int> = AdminAuditActions.ALL.associateWith { audit.countOf(it) }
+
+    // ==========================================================================================
+    // P16：审计可编辑 / 可删除 / 可清空（用户明确要求「不是完全不可更改，而是可清空的日志」）
+    // 客户端仍然只读；这里只给后台管理员用，每次操作本身都写一条运营审计。
+    // ==========================================================================================
+
+    /** 跨宿舍的宿舍审计分页（后台「宿舍审计」页）。 */
+    fun dormEventPage(type: String?, query: String?, limit: Int, cursor: String?): AdminDormEventListDto {
+        val (items, next, total) = events.pageAll(type = type, query = query, limit = limit, cursor = cursor)
+        return AdminDormEventListDto(items = items, nextCursor = next, total = total)
+    }
+
+    /** 改一条宿舍审计的 `detail` / `type`。 */
+    @Synchronized
+    fun editDormEvent(
+        id: String,
+        body: AdminAuditPatchBody,
+        actor: String,
+        ip: String,
+        requestId: String,
+    ): StoredDormEvent {
+        val before = events.findById(id) ?: throw notFound("审计事件不存在")
+        val updated = events.update(id, detail = body.detail, type = body.type)
+            ?: throw notFound("审计事件不存在")
+        audit.append(
+            action = "audit.edit",
+            targetType = "dorm_event", targetId = id, targetName = updated.dormName,
+            summary = "编辑宿舍审计：${before?.detail.orEmpty()} → ${updated.detail}",
+            before = before?.detail.orEmpty(), after = updated.detail,
+            ip = ip, requestId = requestId,
+        )
+        return updated
+    }
+
+    /** 删一条宿舍审计。 */
+    @Synchronized
+    fun deleteDormEvent(id: String, ip: String, requestId: String) {
+        val before = events.findById(id) ?: throw notFound("审计事件不存在")
+        events.delete(id)
+        audit.append(
+            action = "audit.delete",
+            targetType = "dorm_event", targetId = id, targetName = before.dormName,
+            summary = "删除宿舍审计（${before.type}）：${before.detail}",
+            before = before.detail, after = "",
+            ip = ip, requestId = requestId,
+        )
+    }
+
+    /** 清空宿舍审计（可按 type 只清一类）。 */
+    @Synchronized
+    fun clearDormEvents(type: String?, ip: String, requestId: String): Int {
+        val removed = events.clear(type)
+        audit.append(
+            action = "audit.clear",
+            targetType = "dorm_event", targetId = type.orEmpty(), targetName = type ?: "全部",
+            summary = "清空宿舍审计${if (type.isNullOrBlank()) "（全部）" else "（type=$type）"}：$removed 条",
+            ip = ip, requestId = requestId,
+        )
+        return removed
+    }
+
+    /** 改一条运营审计的 `summary`。 */
+    @Synchronized
+    fun editAdminAudit(id: String, body: AdminAuditPatchBody): StoredAdminAudit =
+        audit.update(id, summary = body.detail)
+            ?: throw notFound("运营审计不存在")
+
+    /** 删一条运营审计（超管）。 */
+    @Synchronized
+    fun deleteAdminAudit(id: String): Boolean =
+        audit.delete(id).also { if (!it) throw notFound("运营审计不存在") }
+
+    /** 清空运营审计（可按 action / targetType）。 */
+    @Synchronized
+    fun clearAdminAudits(action: String?, targetType: String?, actor: String): Int {
+        val removed = audit.clear(action, targetType)
+        // 清空动作本身也留痕（否则「谁清空的」就查不到了）
+        audit.append(
+            action = "audit.clear",
+            targetType = "admin_audit",
+            targetId = listOfNotNull(action, targetType).joinToString(","),
+            summary = "清空运营审计（action=${action ?: "*"}, targetType=${targetType ?: "*"}）：$removed 条" +
+                " · 操作人 $actor",
+        )
+        return removed
+    }
+
+    // ------------------------------------------------ P16：版本链 commit 的删除 / 清空
+
+    /**
+     * 删掉某一版 commit，并**重算整条链**（`reseal`），保证 `verify` 仍然通过。
+     *
+     * 只允许留至少 1 版（全删会让「账是什么」失去依据）；删完把当前快照对齐到最后一版。
+     */
+    @Synchronized
+    fun deleteCommit(billId: String, version: Int, ip: String, requestId: String): AdminBillDto {
+        val record = billForWrite(billId)
+        val target = record.commits.firstOrNull { it.version == version }
+            ?: throw ApiException(ApiCodes.BAD_PARAM, "该账单没有 v$version")
+        if (record.commits.size <= 1) {
+            throw ApiException(ApiCodes.BAD_PARAM, "至少要保留一个版本（否则这笔账就没有依据了）")
+        }
+        val remaining = record.commits.filterNot { it.version == version }
+        val resealed = reseal(record.id, remaining)
+        val head = resealed.last()
+        val updated = record.copy(
+            commits = resealed,
+            headHash = head.hash,
+            version = head.version,
+            amountMinor = head.amountMinor,
+            currency = head.currency,
+            note = head.note,
+            occurredAt = head.occurredAt,
+            payerEmail = profiles.all().firstOrNull { UserIds.of(it.email) == head.payerId }?.email
+                ?: record.payerEmail,
+            updatedAt = OffsetDateTime.now().toString(),
+        )
+        if (!expenses.replace(updated)) throw notFound("账单不存在")
+        audit.append(
+            action = "bill.commit_delete",
+            targetType = "bill", targetId = record.id, targetName = billLabel(record),
+            summary = "删除 v$version 版本并重算整条链（剩余 ${resealed.size} 版）",
+            before = describeBill(record), after = describeBill(updated),
+            ip = ip, requestId = requestId,
+        )
+        return billDetail(record.id)
+    }
+
+    /**
+     * 清空 commit 历史：**只保留最后一版**，并把它重编号成 v1（创世），重算链。
+     *
+     * 效果相当于「这笔记账从此只有一版」，历史列表里不再堆几十条改动。
+     */
+    @Synchronized
+    fun clearCommits(billId: String, ip: String, requestId: String): AdminBillDto {
+        val record = billForWrite(billId)
+        val last = record.commits.lastOrNull() ?: throw ApiException(ApiCodes.BAD_PARAM, "这笔账单没有版本")
+        val only = last.copy(version = 1, prevHash = ExpenseChain.GENESIS_PREV_HASH)
+        val resealed = reseal(record.id, listOf(only))
+        val head = resealed.single()
+        val updated = record.copy(
+            commits = resealed,
+            headHash = head.hash,
+            version = 1,
+            amountMinor = head.amountMinor,
+            currency = head.currency,
+            note = head.note,
+            occurredAt = head.occurredAt,
+            updatedAt = OffsetDateTime.now().toString(),
+        )
+        if (!expenses.replace(updated)) throw notFound("账单不存在")
+        audit.append(
+            action = "bill.commit_clear",
+            targetType = "bill", targetId = record.id, targetName = billLabel(record),
+            summary = "清空版本历史（保留最后一版作 v1，链已重算）",
+            before = describeBill(record), after = describeBill(updated),
+            ip = ip, requestId = requestId,
+        )
+        return billDetail(record.id)
+    }
 
     // ==========================================================================================
     // 内部：映射 / 校验 / 链

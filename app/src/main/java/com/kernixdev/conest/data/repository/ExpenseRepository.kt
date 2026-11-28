@@ -4,7 +4,9 @@ import com.kernixdev.conest.core.net.ApiError
 import com.kernixdev.conest.core.net.ApiResult
 import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.apiCall
+import com.kernixdev.conest.core.net.dto.AttachFileRequest
 import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
+import com.kernixdev.conest.core.net.dto.DebtListDto
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
 import com.kernixdev.conest.core.net.dto.ExpenseListDto
@@ -12,6 +14,8 @@ import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
 import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
 import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
 import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
+import com.kernixdev.conest.core.net.dto.SettleRejectRequest
+import com.kernixdev.conest.core.net.dto.SettleRequestRequest
 import com.kernixdev.conest.core.net.dto.UpdateExpenseRequest
 import com.kernixdev.conest.data.model.SummaryPeriod
 import java.time.ZoneId
@@ -29,12 +33,22 @@ import java.util.UUID
  */
 class ExpenseRepository(private val api: ConestApi) {
 
+    /**
+     * 账单列表。
+     *
+     * @param settle P15：`unsettled` / `pending` / `settled`，null = 全部
+     */
     suspend fun list(
         limit: Int = DEFAULT_LIMIT,
         cursor: String? = null,
         tz: String = ZoneId.systemDefault().id,
+        settle: String? = null,
     ): ApiResult<ExpenseListDto> =
-        when (val result = apiCall { api.expenses(limit = limit, cursor = cursor, tz = tz) }) {
+        when (
+            val result = apiCall {
+                api.expenses(limit = limit, cursor = cursor, tz = tz, settle = settle)
+            }
+        ) {
             is ApiResult.Success -> result
             is ApiResult.Failure -> {
                 val code = (result.error as? ApiError.Business)?.code
@@ -117,6 +131,43 @@ class ExpenseRepository(private val api: ConestApi) {
         apiCall { api.expenseHistory(id = id, limit = limit, cursor = cursor, order = order) }
 
     suspend fun verify(id: String): ApiResult<ExpenseVerifyDto> = apiCall { api.verifyExpense(id) }
+
+    // ------------------------------------------------------------------ P15：凭据与还款
+
+    /** 把已上传的文件挂成凭据（单笔最多 6 个、单个 ≤5 MB）。 */
+    suspend fun attach(
+        id: String,
+        fileId: String,
+        name: String,
+        mime: String,
+        sizeBytes: Long,
+    ): ApiResult<ExpenseDto> = apiCall {
+        api.attachFile(
+            id = id,
+            body = AttachFileRequest(fileId = fileId, name = name, mime = mime, sizeBytes = sizeBytes),
+        )
+    }
+
+    /** 删除凭据（上传者本人或宿舍长）。 */
+    suspend fun detach(id: String, attachmentId: String): ApiResult<ExpenseDto> =
+        apiCall { api.detachFile(id = id, attachmentId = attachmentId) }
+
+    /** 「我已转账」：标记待付款人确认（可附凭据与留言）。 */
+    suspend fun requestSettle(id: String, proofFileId: String = "", note: String = ""): ApiResult<ExpenseDto> =
+        apiCall { api.requestSettle(id = id, body = SettleRequestRequest(proofFileId = proofFileId, note = note)) }
+
+    /** 付款人 / 宿舍长确认收到钱。 */
+    suspend fun confirmSettle(id: String): ApiResult<ExpenseDto> = apiCall { api.confirmSettle(id) }
+
+    /** 付款人驳回（回到未还）。 */
+    suspend fun rejectSettle(id: String, reason: String = ""): ApiResult<ExpenseDto> =
+        apiCall { api.rejectSettle(id = id, body = SettleRejectRequest(reason = reason)) }
+
+    /** P16：谁欠谁多少。 */
+    suspend fun debts(): ApiResult<DebtListDto> = apiCall { api.debts() }
+
+    /** P16：一键催收。 */
+    suspend fun remind(id: String): ApiResult<ExpenseDto> = apiCall { api.remind(id) }
 
     /**
      * 统计：`period=term` 时可指定 `termId`（不传 = 当前学期 = `endDate` 最晚的那份）。

@@ -1,5 +1,6 @@
 package com.kernixdev.conest.ui.bills
 
+import com.kernixdev.conest.core.net.dto.DebtItemDto
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
@@ -31,6 +32,16 @@ data class BillsUiState(
     val exporting: Boolean = false,
     /** 导出失败的中文原因。 */
     val exportError: String? = null,
+    /**
+     * P15 还款筛选：`null` = 全部 / `unsettled` = 未还 / `pending` = 待确认 / `settled` = 已还。
+     *
+     * 服务端过滤（`GET /expenses?settle=`），所以翻页与统计口径一致。
+     */
+    val settleFilter: String? = null,
+    /** P16：谁欠谁多少（未还账单按人头拆）。 */
+    val debts: List<DebtItemDto> = emptyList(),
+    /** P16：离线时用的是本地缓存（顶部给一条提示）。 */
+    val fromCache: Boolean = false,
 ) {
     val isEmpty: Boolean get() = !loading && error == null && items.isEmpty()
     val hasMore: Boolean get() = nextCursor != null

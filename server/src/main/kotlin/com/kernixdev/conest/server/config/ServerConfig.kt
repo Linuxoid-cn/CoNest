@@ -21,6 +21,11 @@ data class ServerConfig(
     val dataDir: File,
     /** accessToken 有效期（分钟）。 */
     val tokenTtlMinutes: Long,
+    /** 后台口令（P15 起；P16 改成「运维旁路令牌」）：空串 = 不启用。
+     *  启用后 `X-Admin-Token: <token>` 等同超级管理员（给脚本 / 部署用）。 */
+    val adminToken: String,
+    /** 请求处理线程数（P16：从单线程改成固定线程池）。 */
+    val workerThreads: Int,
     /** 配置来源，启动日志里打印，排障时一眼看出读的是哪份。 */
     val source: String,
 ) {
@@ -34,6 +39,9 @@ data class ServerConfig(
         const val DEFAULT_PORT: Int = 8080
         const val DEFAULT_DATA_DIR: String = "server/data"
         const val DEFAULT_TOKEN_TTL_MINUTES: Long = 720L
+
+        /** 请求处理线程数默认值（P16：原来单线程，一台设备拉 2.5 万条学校名单会拖住所有人）。 */
+        const val DEFAULT_WORKER_THREADS: Int = 8
 
         fun load(): ServerConfig {
             val workingDir = File(System.getProperty("user.dir")).absoluteFile
@@ -67,11 +75,18 @@ data class ServerConfig(
             applyOverride(props, "host", "conest.host")
             applyOverride(props, "dataDir", "conest.dataDir")
             applyOverride(props, "tokenTtlMinutes", "conest.tokenTtlMinutes")
+            applyOverride(props, "adminToken", "conest.adminToken")
+            // 环境变量兜底（Docker / 云平台一般不习惯传 -D）
+            System.getenv("CONEST_ADMIN_TOKEN")?.takeIf { it.isNotBlank() }
+                ?.let { props.setProperty("adminToken", it) }
 
             val host = props.getProperty("host", DEFAULT_HOST).trim().ifEmpty { DEFAULT_HOST }
             val port = props.getProperty("port", DEFAULT_PORT.toString()).trim().toIntOrNull() ?: DEFAULT_PORT
             val ttl = props.getProperty("tokenTtlMinutes", DEFAULT_TOKEN_TTL_MINUTES.toString())
                 .trim().toLongOrNull()?.coerceAtLeast(1L) ?: DEFAULT_TOKEN_TTL_MINUTES
+            val adminToken = props.getProperty("adminToken", "").trim()
+            val workers = props.getProperty("workerThreads", DEFAULT_WORKER_THREADS.toString())
+                .trim().toIntOrNull()?.coerceIn(1, 64) ?: DEFAULT_WORKER_THREADS
 
             // 相对路径锚点：配置文件所在目录的上一层（server/），再往上找仓库根
             val anchor = configFile?.absoluteFile?.parentFile?.parentFile ?: workingDir
@@ -84,6 +99,8 @@ data class ServerConfig(
                 port = port,
                 dataDir = dataDir.absoluteFile,
                 tokenTtlMinutes = ttl,
+                adminToken = adminToken,
+                workerThreads = workers,
                 source = source,
             )
         }

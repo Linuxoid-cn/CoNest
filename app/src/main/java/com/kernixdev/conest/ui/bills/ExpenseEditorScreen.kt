@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -40,6 +41,7 @@ import com.kernixdev.conest.data.model.ExpenseCategory
 import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.theme.ErrorRed
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -103,9 +105,9 @@ fun ExpenseEditorScreen(
     val amountMinor = ExpenseValidation.parseAmountToMinor(amountText)
     val splitPreview = splitPreviewText(amountMinor, selectedSplits.size, currency)
 
-    Scaffold(
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
-            SmallTopAppBar(
+            SmallTopAppBar(color = Color.Transparent, 
                 title = stringResource(
                     if (isEditing) R.string.expense_edit_title else R.string.expense_new_title,
                 ),
@@ -170,7 +172,7 @@ fun ExpenseEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // 金额 + 币种
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -187,29 +189,41 @@ fun ExpenseEditorScreen(
                                 )
                             }
                         }
-                        TextField(
-                            value = amountText,
-                            onValueChange = { amountText = sanitizeAmountInput(it) },
-                            label = stringResource(R.string.expense_amount_label),
-                            useLabelAsPlaceholder = true,
-                            singleLine = true,
-                            textStyle = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.SemiBold),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = ImeAction.Next,
-                            ),
-                            leadingIcon = {
-                                Text(
-                                    text = ExpenseValidation.symbolOf(currency),
-                                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
-                                )
-                            },
-                        )
+                        // 币种符号与金额：用 Row 自己排，不用 TextField 的 leadingIcon —
+                        // 图标槽会把符号顶到最左边、与数字基线错位（用户反馈：歪、贴边）
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 2.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = ExpenseValidation.symbolOf(currency),
+                                style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold),
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier
+                                    .padding(start = 12.dp, bottom = 14.dp),
+                            )
+                            TextField(
+                                value = amountText,
+                                onValueChange = { amountText = sanitizeAmountInput(it) },
+                                label = stringResource(R.string.expense_amount_label),
+                                useLabelAsPlaceholder = true,
+                                singleLine = true,
+                                textStyle = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.SemiBold),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Next,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
 
                 // 类别（水电费这些）
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -225,7 +239,7 @@ fun ExpenseEditorScreen(
                 }
 
                 // 说明
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -250,7 +264,7 @@ fun ExpenseEditorScreen(
                 }
 
                 // 付款人
-                Card {
+                AppCard {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp)) {
                             SectionLabel(stringResource(R.string.expense_payer_label))
@@ -304,7 +318,7 @@ fun ExpenseEditorScreen(
                 }
 
                 // 分摊
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -18,12 +18,15 @@ internal object StoreFiles {
         return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
     }
 
-    fun writeAtomically(file: File, text: String) {
+    fun writeAtomically(file: File, text: String) = writeBytesAtomically(file, text.toByteArray(Charsets.UTF_8))
+
+    /** 二进制版本（头像 / 附件）：同样「先写 .tmp 再原子替换」。 */
+    fun writeBytesAtomically(file: File, bytes: ByteArray) {
         val target = file.absoluteFile
         val dir = target.parentFile
         dir?.mkdirs()
         val temp = File(dir, target.name + ".tmp")
-        temp.writeText(text, Charsets.UTF_8)
+        temp.writeBytes(bytes)
         try {
             Files.move(
                 temp.toPath(),

@@ -47,7 +47,7 @@ object BillExporter {
         DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.US)
 
     /** 表头（列顺序与 [BillRow] 一一对应）。 */
-    val HEADER: List<String> = listOf("时间", "金额", "币种", "类别", "说明", "付款人", "分摊人数", "状态", "版本")
+    val HEADER: List<String> = listOf("时间", "金额", "币种", "类别", "说明", "付款人", "分摊人数", "状态", "还款状态", "版本")
 
     /** 导出的一行（已把金额换成「元」显示前的整数分、类别/状态换成中文）。 */
     data class BillRow(
@@ -59,6 +59,8 @@ object BillExporter {
         val payerName: String,
         val splitCount: Int,
         val status: String,
+        /** P16：`已还` / `未还` / `待确认`（作废的账写 `—`）。 */
+        val settleStatus: String,
         val version: Int,
     )
 
@@ -68,6 +70,7 @@ object BillExporter {
         occurredAt: String,
         category: String,
         status: String,
+        settleStatus: String,
     ): BillRow = BillRow(
         occurredAt = occurredAt,
         amountMinor = expense.amountMinor,
@@ -77,6 +80,7 @@ object BillExporter {
         payerName = expense.payerName,
         splitCount = expense.splits.size,
         status = status,
+        settleStatus = settleStatus,
         version = expense.version,
     )
 
@@ -171,7 +175,8 @@ object BillExporter {
             append(inlineCell("F$r", row.payerName))
             append(numberCell("G$r", row.splitCount.toString()))
             append(inlineCell("H$r", row.status))
-            append(numberCell("I$r", row.version.toString()))
+            append(inlineCell("I$r", row.settleStatus))
+            append(numberCell("J$r", row.version.toString()))
             append("</row>")
         }
 
@@ -258,7 +263,7 @@ object BillExporter {
             "</Relationships>"
 
     /** 各列宽度（字符数）：时间 / 金额 / 币种 / 类别 / 说明 / 付款人 / 分摊人数 / 状态 / 版本。 */
-    private val COLUMN_WIDTHS = listOf(20, 12, 8, 12, 40, 14, 10, 10, 8)
+    private val COLUMN_WIDTHS = listOf(20, 12, 8, 12, 40, 14, 10, 10, 12, 8)
 
     /** Windows / Android 上文件名里不能用的字符。 */
     private val ILLEGAL_FILE_CHARS = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")

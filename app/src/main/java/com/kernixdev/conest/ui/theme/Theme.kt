@@ -1,18 +1,21 @@
 package com.kernixdev.conest.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 /**
- * 应用主题：使用 Miuix 主题系统，配色跟随系统深浅色（HyperOS 设计语言）。
+ * 应用主题：Miuix 组件体系 + CoNest 自有配色（见 [LightColors] / [DarkColors]）。
  *
- * 深色模式不做应用内开关，只跟随系统 —— 这是 CoNest 的既定约束。
+ * - 深浅色**只跟随系统**，不做应用内开关（既定约束）；
+ * - 配色不再用 Miuix 默认的「纯白 / 纯黑」，而是云灰底 + 纯白卡、夜幕底 + 微亮卡，
+ *   这样卡片与页面之间有层次，不会看起来像一张白纸；
+ * - 文字样式仍用 Miuix 默认那一套（字号 / 字重已经调好），只换颜色。
  */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    val controller = remember { ThemeController(ColorSchemeMode.System) }
-    MiuixTheme(controller = controller, content = content)
+    val dark = isSystemInDarkTheme()
+    val colors = remember(dark) { if (dark) DarkColors else LightColors }
+    MiuixTheme(colors = colors, content = content)
 }

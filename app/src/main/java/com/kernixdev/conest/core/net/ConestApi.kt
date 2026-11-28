@@ -1,7 +1,9 @@
 package com.kernixdev.conest.core.net
 
+import com.kernixdev.conest.core.net.dto.AttachFileRequest
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
+import com.kernixdev.conest.core.net.dto.DebtListDto
 import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
 import com.kernixdev.conest.core.net.dto.CreateTermRequest
 import com.kernixdev.conest.core.net.dto.DormAuditListDto
@@ -14,10 +16,13 @@ import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
 import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
+import com.kernixdev.conest.core.net.dto.PayQrRequest
 import com.kernixdev.conest.core.net.dto.RemovedDormListDto
 import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
 import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
+import com.kernixdev.conest.core.net.dto.SettleRejectRequest
+import com.kernixdev.conest.core.net.dto.SettleRequestRequest
 import com.kernixdev.conest.core.net.dto.TermDto
 import com.kernixdev.conest.core.net.dto.TermListDto
 import com.kernixdev.conest.core.net.dto.TransferLeaderRequest
@@ -31,6 +36,7 @@ import com.kernixdev.conest.core.net.dto.UploadTicketDto
 import com.kernixdev.conest.core.net.dto.UploadTicketRequest
 import com.kernixdev.conest.data.model.School
 import kotlinx.serialization.json.JsonElement
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -63,13 +69,24 @@ interface ConestApi {
     @GET("me/removed")
     suspend fun removedDorms(): ApiEnvelope<RemovedDormListDto>
 
-    /** `GET /avatars/presets` — 后端内置头像列表（预留，P2 只打通接口）。 */
+    /** `GET /avatars/presets` — 后端内置头像列表（服务端渲染的 PNG，`url` 是相对路径）。 */
     @GET("avatars/presets")
     suspend fun avatarPresets(): ApiEnvelope<AvatarPresetsDto>
 
-    /** `POST /files/upload-ticket` — 申请 OpenList 直传票据。 */
+    /** `PUT /me/pay-qr` — 设置 / 清除我的收款码（P15）。 */
+    @PUT("me/pay-qr")
+    suspend fun setPayQr(@Body body: PayQrRequest): ApiEnvelope<MeDto>
+
+    /** `POST /files/upload-ticket` — 开直传票据（≤5 MB），随后用 [uploadFile] 上传字节。 */
     @POST("files/upload-ticket")
     suspend fun requestUploadTicket(@Body body: UploadTicketRequest): ApiEnvelope<UploadTicketDto>
+
+    /** `PUT /files/{id}` — 上传文件原始字节（`application/octet-stream`，不是 multipart）。 */
+    @PUT("files/{id}")
+    suspend fun uploadFile(
+        @Path("id") id: String,
+        @Body body: RequestBody,
+    ): ApiEnvelope<UploadTicketDto>
 
     /** `POST /dorms` — 创建宿舍，返回 6 位邀请码。 */
     @POST("dorms")
@@ -158,13 +175,15 @@ interface ConestApi {
     /**
      * `GET /expenses` — 账单列表，固定按 `occurredAt` 倒序。
      *
-     * `tz` 用于服务端按该时区切分日期（默认设备时区）；`cursor` 为不透明串，首页传 `null`。
+     * `tz` 用于服务端按该时区切分日期（默认设备时区）；`cursor` 为不透明串，首页传 `null`；
+     * `settle`（P15）按还款状态过滤：`unsettled` / `pending` / `settled`，传 null = 全部。
      */
     @GET("expenses")
     suspend fun expenses(
         @Query("limit") limit: Int,
         @Query("cursor") cursor: String?,
         @Query("tz") tz: String,
+        @Query("settle") settle: String? = null,
     ): ApiEnvelope<ExpenseListDto>
 
     /**
@@ -227,6 +246,52 @@ interface ConestApi {
     /** `GET /expenses/{id}/verify` — 服务端按规范重算整条链。 */
     @GET("expenses/{id}/verify")
     suspend fun verifyExpense(@Path("id") id: String): ApiEnvelope<ExpenseVerifyDto>
+
+    /** `GET /expenses/debts` — P16：谁欠谁多少（未还账单按人头拆）。 */
+    @GET("expenses/debts")
+    suspend fun debts(): ApiEnvelope<DebtListDto>
+
+    /** `POST /expenses/{id}/remind` — P16：一键催收（写宿舍审计，对方下次打开能看到）。 */
+    @POST("expenses/{id}/remind")
+    suspend fun remind(@Path("id") id: String): ApiEnvelope<ExpenseDto>
+
+    // ---------------------------------------------------------------- P15：凭据与还款
+
+    /**
+     * `POST /expenses/{id}/attachments` — 把已上传的文件挂到账单上当凭据。
+     *
+     * 任何宿舍成员都能挂（自己的转账截图）；单笔最多 6 个、单个 ≤5 MB。
+     */
+    @POST("expenses/{id}/attachments")
+    suspend fun attachFile(
+        @Path("id") id: String,
+        @Body body: AttachFileRequest,
+    ): ApiEnvelope<ExpenseDto>
+
+    /** `DELETE /expenses/{id}/attachments/{attachmentId}` — 上传者本人或宿舍长可删。 */
+    @DELETE("expenses/{id}/attachments/{attachmentId}")
+    suspend fun detachFile(
+        @Path("id") id: String,
+        @Path("attachmentId") attachmentId: String,
+    ): ApiEnvelope<ExpenseDto>
+
+    /** `POST /expenses/{id}/settle/request` — 欠款人点「我已转账」（可附凭据与留言）。 */
+    @POST("expenses/{id}/settle/request")
+    suspend fun requestSettle(
+        @Path("id") id: String,
+        @Body body: SettleRequestRequest,
+    ): ApiEnvelope<ExpenseDto>
+
+    /** `POST /expenses/{id}/settle/confirm` — 付款人 / 宿舍长确认收到钱。 */
+    @POST("expenses/{id}/settle/confirm")
+    suspend fun confirmSettle(@Path("id") id: String): ApiEnvelope<ExpenseDto>
+
+    /** `POST /expenses/{id}/settle/reject` — 付款人驳回还款（回到未还）。 */
+    @POST("expenses/{id}/settle/reject")
+    suspend fun rejectSettle(
+        @Path("id") id: String,
+        @Body body: SettleRejectRequest,
+    ): ApiEnvelope<ExpenseDto>
 
     /**
      * `GET /expenses/summary` — 按币种统计（不做汇率换算）。

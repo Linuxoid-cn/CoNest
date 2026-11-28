@@ -92,6 +92,9 @@ class DormService(
                 nickname = profiles.displayName(email),
                 avatarUrl = profiles.avatarOf(email),
                 joinedAt = dorm.joinedAt[email] ?: dorm.createdAt,
+                // P15：默认由宿舍长垫付 + 每人自己的收款码（还钱时直接扫）
+                isLeader = dorm.leaderEmail.equals(email, ignoreCase = true),
+                payQrUrl = profiles.payQrOf(email),
             )
         }.sortedWith(compareBy({ it.joinedAt }, { it.id }))
         return MemberListDto(items = items)

@@ -129,18 +129,32 @@ RealtimeClient (interface)
 - **导出（P10）**：`BillExporter` 纯函数生成 xlsx 字节 → 写 `cacheDir/exports` → `FileProvider` 分享；全量翻页在 `BillsViewModel.loadAllForExport`（按 id 去重、500 条截断）。
 - **学期（P10）**：宿舍页学期卡是列表（改/删/新增，仅宿舍长可写）；账单页统计选「学期」时多一排学期胶囊，切换只改 `summary(period=term, termId=…)`。
 - **审计（P10）**：宿舍页底部「管理日志」只读，`GET /dorms/current/audit` 触底加载（同列表的 `snapshotFlow` 写法）；客户端**没有任何写入口**。
-- **通知（P10）**：`NotificationHelper` 三渠道；触发点在 `MainScreen`：实时事件（带 `actorId`，跳过自己）+ 45s 轮询兜底（服务端 WS 未实现），共用 `alreadyNotified` 去重集合。
+- **通知（P10）**：`NotificationHelper` 三渠道；触发点在 `MainScreen`：实时事件（带 `actorId`，跳过自己）+ 轮询兜底（服务端 WS 未实现），共用 `alreadyNotified` 去重集合。
+- **轮询 = 变更检测（P14）**：每 12s 拉 `GET /expenses?limit=20` 算指纹 `id:version:status`，
+  与上次不同就 `BillsViewModel.refreshQuietly()` + `ExpenseDetailViewModel.reloadCurrent()`；
+  `ON_RESUME` 与切回「账单」tab 各同步一次。**这样「别人 / 管理后台改账、作废」才会在客户端出现**——
+  旧实现只比较「有没有新 id」，改账与作废永远发现不了。
+- **动作语义按后缀匹配（P14）**：服务端后台写 `admin_edit` / `admin_revoke` / `admin_restore`，
+  客户端用 `ExpenseOpKind.of(op)`（`endsWith("revoke")` 等）归类再上色，徽标带「后台」前缀；
+  新增 op 名不会掉进「编辑」兜底。
 
-## 8. 连真实服务端（P10）
+## 8. 连真实服务端（P10 → P14 地址单一来源）
 
 ```properties
-# gradle.properties（当前仓库的默认值：已连本机 Docker 服务端）
+# 1) local.properties（本机私有、已 git 忽略）—— 换服务器只改这一行
+conest.apiBaseUrl=http://192.168.1.20:8080/api/v1/
 conest.mockApi=false
+
+# 2) gradle.properties（入库的出厂默认值，上面的文件没写时才用它）
 conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/
 ```
 
-- 模拟器 / USB 真机：先 `adb reverse tcp:8080 tcp:8080`，设备里的 `127.0.0.1:8080` 即宿主机；
-  同局域网设备直接写 `http://<宿主机LAN IP>:8080/api/v1/`（服务端 `host` 改 `0.0.0.0`）。
+- 读取顺序：`local.properties` → `gradle.properties` → 兜底；`app/build.gradle.kts` 读完后
+  **自动补末尾 `/`**，注入 `BuildConfig.API_BASE_URL`；`AppConfig.apiBaseUrl` 是唯一入口，
+  `AppConfig.realtimeUrlOf()` 把 `http(s)` 换算成 `ws(s)`，`OkHttpRealtimeClient` 不再自己拼协议。
+  完整链路与排查见 [docs/server-address.md](docs/server-address.md)。
+- 模拟器 / USB 真机：本机 API 37 上 `adb reverse` 数据通道不通、应用 UID 访问 `10.0.2.2` 会超时，
+  所以模拟器与真机都直接写 `http://<宿主机LAN IP>:8080/api/v1/`（服务端 `host` 改 `0.0.0.0`）。
 - Android 9+ 默认禁明文 HTTP：`AndroidManifest.xml` 里 `usesCleartextTraffic="true"` 只用于本地开发，正式部署请上 TLS 并去掉。
 - **错误码优先**：`ApiCall.toApiError()` 先解析错误响应体里的 `{code,message}`，再退回 HTTP 状态 —— 这样 `2003`（没有宿舍）/`3002`/`3005`/`2004` 才能被 Repository 正确分流。
 - 服务端 Docker：`cd server && docker compose up -d --build`；仪表盘 `http://localhost:8080/`，数据在 volume `conest-data`（容器内 `/data`）。

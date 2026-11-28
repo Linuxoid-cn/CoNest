@@ -48,4 +48,23 @@ class AvatarStore(private val context: Context) {
         val path = localPathOf(avatarUrl) ?: return 0L
         return File(path).length()
     }
+
+    /**
+     * 直接把相册选中的图片读成字节（P15：头像 / 收款码走真实直传，不再存本地 `file://`）。
+     *
+     * 只读一次、不落盘：服务端 `PUT /files/{id}` 收原始字节，回来的是带签名的 URL，
+     * 换手机、换设备都能看到同一张头像。
+     */
+    suspend fun readBytes(uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+    }
+
+    /** 相册文件的显示名（`content://` 的最后一截 / 兜底 `avatar.jpg`）。 */
+    fun displayNameOf(uri: Uri): String =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "avatar.jpg"
 }

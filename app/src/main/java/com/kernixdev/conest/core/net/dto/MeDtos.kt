@@ -13,11 +13,23 @@ data class UpdateMeRequest(
     val school: String? = null,
 )
 
-/** 内置头像（后端下发）。 */
+/** `PUT /me/pay-qr`：设置 / 清除我的收款码（`fileId` 空 = 清除）。 */
+@Serializable
+data class PayQrRequest(
+    val fileId: String = "",
+)
+
+/**
+ * 内置头像（服务端真实渲染的 PNG）。
+ *
+ * [url] 是**相对路径**（`/api/v1/avatars/preset/1.png`），显示时用 `AppConfig.absoluteUrl()` 拼 baseUrl；
+ * 直接存进 `avatarUrl` 也没问题：服务端和客户端都按相对路径处理，换域名不用改数据。
+ */
 @Serializable
 data class AvatarPresetDto(
     val id: String = "",
     val url: String = "",
+    val name: String = "",
 )
 
 /** `GET /avatars/presets` 响应。 */
@@ -26,20 +38,29 @@ data class AvatarPresetsDto(
     val items: List<AvatarPresetDto> = emptyList(),
 )
 
-/** `POST /files/upload-ticket` 请求：向业务后端要 OpenList 直传票据。 */@Serializable
+/** `POST /files/upload-ticket` 请求：向业务后端要直传票据（单文件 ≤5 MB）。 */
+@Serializable
 data class UploadTicketRequest(
     val purpose: String,
     val contentType: String,
     val sizeBytes: Long,
+    val name: String = "",
 )
 
-/** `POST /files/upload-ticket` 响应：拿到票后由客户端直传 OpenList，成功后把 [fileUrl] 回填到 `PATCH /me`。 */
+/**
+ * `POST /files/upload-ticket` 响应。
+ *
+ * 流程：开票拿到 [fileId] 与 [uploadUrl]（相对路径）→ 客户端 `PUT` 原始字节 → 用 [fileUrl] 显示
+ * （带签名，可以直接给 Coil / `<img>`）。
+ */
 @Serializable
 data class UploadTicketDto(
+    val fileId: String = "",
     val uploadUrl: String = "",
     val method: String = "PUT",
     val headers: Map<String, String> = emptyMap(),
     val fileUrl: String = "",
+    val maxBytes: Long = 0L,
     val expiresAt: String? = null,
 )
 

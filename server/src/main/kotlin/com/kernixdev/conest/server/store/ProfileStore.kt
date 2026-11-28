@@ -27,6 +27,8 @@ data class StoredUser(
     val disabledAt: String? = null,
     /** 最近一次登录成功的时间（后台用户详情展示用）。 */
     val lastLoginAt: String? = null,
+    /** 我的收款码（相对路径 `/api/v1/files/xxx?sig=...`，P15）；null = 没设置。 */
+    val payQrUrl: String? = null,
 )
 
 /** `profiles.json` 的顶层结构。 */
@@ -67,6 +69,10 @@ class ProfileStore(dataDir: File) {
 
     @Synchronized
     fun avatarOf(email: String): String? = byEmail(email)?.avatarUrl
+
+    /** P15：某用户的收款码（相对路径）；没设置为 null。 */
+    @Synchronized
+    fun payQrOf(email: String): String? = byEmail(email)?.payQrUrl
 
     /** 用户总数（仪表盘计数用）。 */
     @Synchronized
@@ -147,6 +153,11 @@ class ProfileStore(dataDir: File) {
         update(email) { it.copy(lastLoginAt = OffsetDateTime.now().toString()) }
     }
 
+    /** P15：设置 / 清除我的收款码（`null` = 清除）。 */
+    @Synchronized
+    fun setPayQr(email: String, payQrUrl: String?): StoredUser? =
+        update(email) { it.copy(payQrUrl = payQrUrl) }
+
     /** 校验密码（PBKDF2 摘要比对，定长比较）。 */
     fun verifyPassword(user: StoredUser, password: String): Boolean {
         if (user.passwordHash.isBlank()) return false
@@ -196,4 +207,5 @@ fun StoredUser.toMeDto(): MeDto = MeDto(
     nickname = nickname,
     avatarUrl = avatarUrl,
     school = school,
+    payQrUrl = payQrUrl,
 )

@@ -251,6 +251,16 @@
     </a>
 
     <span class="nav-group">系统</span>
+    <a class="nav-item" href="#/avatars" data-route="avatars">
+      <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+      <span class="nav-label">默认头像</span>
+      <span class="nav-tip">默认头像</span>
+    </a>
+    <a class="nav-item" href="#/accounts" data-route="accounts" id="navAccounts" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+      <span class="nav-label">账号管理</span>
+      <span class="nav-tip">账号管理</span>
+    </a>
     <a class="nav-item" href="#/schools" data-route="schools">
       <svg class="icon" aria-hidden="true"><use href="#i-school"></use></svg>
       <span class="nav-label">学校名单</span>
@@ -264,6 +274,10 @@
   </nav>
 
   <div class="sidebar-foot">
+    <div class="foot-link" id="adminName" style="cursor:default" title="当前登录的后台管理员">
+      <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+      <span>加载中…</span>
+    </div>
     <div class="health" id="health" title="服务健康检查">
       <span class="health-dot" aria-hidden="true"></span>
       <span class="health-text">检查中…</span>
@@ -272,6 +286,10 @@
       <svg class="icon" aria-hidden="true"><use href="#i-doc"></use></svg>
       <span>接口文档</span>
     </a>
+    <button class="foot-link" id="btnLogout" type="button" title="清掉后台口令 cookie 并回到登录页">
+      <svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg>
+      <span>退出后台</span>
+    </button>
   </div>
 </aside>
 

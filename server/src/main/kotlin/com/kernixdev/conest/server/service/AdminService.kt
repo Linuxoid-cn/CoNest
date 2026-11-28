@@ -317,7 +317,7 @@ class AdminService(
 
     private fun statusOf(path: String): String = when {
         path.endsWith("/realtime") -> "not_implemented"
-        path.contains("/avatars/presets") || path.contains("/files/upload-ticket") -> "stub"
+        // P15 起内置头像与文件直传都是真的了（头像由服务端渲染 PNG，文件落 data/files）
         else -> "real"
     }
 

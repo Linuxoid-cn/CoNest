@@ -165,10 +165,14 @@ POST /auth/logout
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/me` | 当前用户资料（P0 已实现） |
+| GET | `/me` | 当前用户资料（P0 已实现；P15 增加 `payQrUrl`） |
 | PATCH | `/me` | 改 `nickname` / `avatarUrl` / **`school`** |
-| GET | `/avatars/presets` | 内置头像列表（预留，接口先占位） |
-| POST | `/files/upload-ticket` | 申请 OpenList 直传票据 |
+| PUT | `/me/pay-qr` | **P15**：设置 / 清除我的收款码（`{ "fileId": "file_…" }`，空串 = 清除） |
+| GET | `/avatars/presets` | **P15**：内置头像列表（8 张服务端渲染的 PNG，`url` 为相对路径） |
+| GET | `/avatars/preset/{n}.png` | **P15**：头像本体（公开、可缓存一天，`<img src>` / Coil 直接取） |
+| POST | `/files/upload-ticket` | **P15**：开文件直传票据（≤5 MB），返回 `fileId` / `uploadUrl` / `fileUrl` |
+| PUT | `/files/{id}` | **P15**：上传原始字节（`application/octet-stream`，只能传自己开的票） |
+| GET | `/files/{id}` | **P15**：读回文件（`?sig=` 签名 URL 或有效登录令牌） |
 | GET | `/schools/catalog` | 学校名单版本信息（P3.6） |
 | GET | `/schools/middle` | 全量中学名单（P3.6） |
 | GET | `/schools/university` | 全量高校名单（P3.6） |
@@ -180,13 +184,17 @@ POST /auth/logout
   "id": "u_01H...",
   "email": "a@b.com",
   "nickname": "Kernix",
-  "avatarUrl": "https://cdn.example.com/avatar/u_01H.png",
-  "school": "河北衡水中学"
+  "avatarUrl": "/api/v1/avatars/preset/3.png",
+  "school": "河北衡水中学",
+  "payQrUrl": "/api/v1/files/file_ab12?sig=…"
 }
 ```
 
 - `school` 是**个人资料**字段（不是宿舍字段）：客户端从离线名单里选，写回即同步；`null` = 未选择。
 - 服务端只当字符串存，不校验是否在名单里（名单会随版本变化，校名也可能手工修订）。
+- `avatarUrl` / `payQrUrl` **可以是相对路径**（`/api/v1/...`）：客户端显示前用
+  `AppConfig.absoluteUrl()` 拼自己的 baseUrl，这样换域名、换端口、换内网 IP 都不用改历史数据。
+  老的 `https://` 绝对地址同样兼容。
 
 `PATCH /me` 请求体只带需要改的字段：
 
@@ -198,34 +206,51 @@ POST /auth/logout
 
 - **没出现的字段、以及显式 `null`，一律表示「不修改」**（不是清空）。当前不支持清空昵称/头像。
 - `nickname`：1–20 个字符，首尾空白由服务端 trim。
-- `avatarUrl`：服务端只当作不透明字符串保存（不校验可访问性）；Mock 阶段客户端会传本地
-  `file://` 路径，接真实 OpenList 后应传 `POST /files/upload-ticket` 返回的 https 地址。
+- `avatarUrl`：服务端只当作不透明字符串保存（不校验可访问性）。P15 起客户端先走
+  `POST /files/upload-ticket` + `PUT /files/{id}` 直传，再把返回的**签名相对路径**写进 `avatarUrl`；
+  内置头像则是 `/api/v1/avatars/preset/{n}.png`。
 - `school`：P3.6 起由「我的」页写入，来自离线名单的校名；`null` 表示未选择。
 - 成功返回**更新后的完整资料**（结构同 `GET /me`），客户端据此刷新本地会话，无需再拉一次。
 
-`GET /avatars/presets`：
+`GET /avatars/presets`（P15 起是**真的图片**，服务端零依赖渲染 PNG）：
 
 ```json
-{ "items": [ { "id": "preset_01", "url": "https://cdn.example.com/preset/01.png" } ] }
+{
+  "items": [
+    { "id": "preset_01", "url": "/api/v1/avatars/preset/1.png", "name": "海盐蓝" },
+    { "id": "preset_02", "url": "/api/v1/avatars/preset/2.png", "name": "蜜桃粉" }
+  ]
+}
 ```
 
-`POST /files/upload-ticket`：
+- 8 张 256×256 的抽象渐变图，由 `server/image/AvatarPresets.kt` 逐像素生成（手写 PNG 编码，
+  不依赖 `java.desktop`/字体），随进程缓存；
+- `GET /api/v1/avatars/preset/{n}.png` 是**公开**的（`<img>` / Coil 不带 token 也能取），
+  带 `Cache-Control: public, max-age=86400`。
+
+`POST /files/upload-ticket`（P15 起是本服务端自己的直传，不再是 OpenList 占位）：
 
 ```json
-{ "purpose": "avatar", "contentType": "image/jpeg", "sizeBytes": 284313 }
+{ "purpose": "expense_attachment", "contentType": "image/jpeg", "sizeBytes": 284313, "name": "receipt.jpg" }
 ```
 
 ```json
 {
-  "uploadUrl": "https://openlist.example.com/api/fs/put",
+  "fileId": "file_9f3ac1d2e0b47a55",
+  "uploadUrl": "/api/v1/files/file_9f3ac1d2e0b47a55",
   "method": "PUT",
-  "headers": { "Authorization": "..." },
-  "fileUrl": "https://cdn.example.com/avatar/u_01H.jpg",
-  "expiresAt": "2026-11-28T13:10:00+08:00"
+  "headers": { "Content-Type": "application/octet-stream" },
+  "fileUrl": "/api/v1/files/file_9f3ac1d2e0b47a55?sig=…&name=receipt.jpg",
+  "maxBytes": 5242880,
+  "expiresAt": "2026-11-29T01:20:00+08:00"
 }
 ```
 
-客户端拿票直传 OpenList，成功后把 `fileUrl` 回填到 `PATCH /me`。
+- `sizeBytes` 必须 `0 < sizeBytes ≤ 5 MB`，否则 `4001`；`PUT` 时按实际字节再校验一次（`4002`）；
+- `PUT` 只接受**开票本人**（`403`）；重复 `PUT` 覆盖同一 `fileId`；
+- `GET /files/{id}` 两种放行方式：`?sig=` 签名（给 `<img>`/Coil）或 `Authorization: Bearer`（App 内下载），
+  两者都没有 → `403`；
+- 文件落在 `<dataDir>/files/<fileId>.bin`，元数据在 `files.json`；签名密钥复用 `secret.key`。
 
 ### 3.1 我最近被移出的宿舍（P10）
 
@@ -415,7 +440,7 @@ DELETE /dorms/current/members/u_02H...
 ### 6.1 列表
 
 ```http
-GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai
+GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai&settle=unsettled
 ```
 
 ```json
@@ -440,6 +465,33 @@ GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai
       "splits": [
         { "memberId": "u_01H...", "memberName": "Kernix", "amountMinor": 1600 },
         { "memberId": "u_02H...", "memberName": "室友", "amountMinor": 1600 }
+      ],
+      "settlement": {
+        "status": "unsettled",
+        "settledAt": null,
+        "settledByEmail": "",
+        "settledByName": "",
+        "requestedAt": null,
+        "requestedByEmail": "",
+        "requestedByName": "",
+        "requestNote": "",
+        "proofUrl": null,
+        "proofName": "",
+        "rejectReason": "",
+        "rejectedAt": null
+      },
+      "attachments": [
+        {
+          "id": "att_5b0c1d2e3f",
+          "name": "receipt.jpg",
+          "mime": "image/jpeg",
+          "sizeBytes": 284313,
+          "url": "/api/v1/files/file_9f3a?sig=…",
+          "uploadedByEmail": "a@b.com",
+          "uploadedByName": "Kernix",
+          "createdAt": "2026-11-28T12:35:00+08:00",
+          "isImage": true
+        }
       ]
     }
   ],
@@ -451,9 +503,12 @@ GET /expenses?limit=20&cursor=<opaque>&tz=Asia/Shanghai
 - `version` / `headHash` 是该账单当前版本链的头，详情页用它做校验与并发控制。
 - `historyCount` 是版本数（列表也要填）：客户端据此在列表右侧决定显示「改」徽标。
 - `status`：`active` / `revoked`。**作废不删除**，作废的账仍在列表里（置灰 + 「作废」徽标），只是不计入统计。
-- `lastOp`：最后一版动作 `create` / `edit` / `revoke`。
+- `lastOp`：最后一版动作 `create` / `edit` / `revoke`（后台动作是 `admin_*`，客户端按后缀归类）。
 - `category`：`water_electricity` / `rent` / `daily` / `meal` / `other`，空串 = 未分类。
 - `splits`：分摊明细（谁、应付多少分）；空数组 = 不分摊。服务端按人数均分，余数从 `splitMemberIds` 的第一位起各 +1 分。
+- `settle`（P15 查询参数）：`unsettled` / `pending` / `settled`，不传 = 全部；过滤在服务端做，**翻页与统计口径一致**。
+- `settlement` / `attachments`（P15）：**不参与版本链哈希**（和 `category` 同级），只在库里追加，
+  每次变更写一条宿舍审计事件（`expense.settle_*` / `expense.attachment_*`）。
 
 ### 6.2 新增
 
@@ -533,6 +588,8 @@ GET /expenses/{id}/history?limit=50&cursor=<opaque>
       "authorId": "u_01H...",
       "authorName": "Kernix",
       "createdAt": "2026-11-28T15:02:00+08:00",
+      "origin": "user",
+      "reason": "",
       "change": { "op": "edit", "fields": ["amountMinor", "note"] },
       "snapshot": {
         "amountMinor": 3500,
@@ -549,8 +606,14 @@ GET /expenses/{id}/history?limit=50&cursor=<opaque>
 
 - 默认按 `version` **倒序**（最新在前）；校验链时需要升序，客户端自行反转或传 `order=asc`。
 - 历史不可编辑、不可删除。
-- `change.op` 取值：`create` / `edit` / `revoke`；`change.fields` 里除五个快照字段外，
+- `change.op` 取值：`create` / `edit` / `revoke` / `restore`，**以及后台动作**
+  `admin_edit` / `admin_revoke` / `admin_restore`；`change.fields` 里除五个快照字段外，
   还可能出现 `category`（类别）与 `splitMemberIds`（分摊）—— 这两项**不参与链哈希**。
+- `origin`：`user`（宿舍长在 App 里操作）/ `admin`（管理后台远程操作）；
+  后台写的那一版 `authorId = u_<sha256(admin@conest.local)>`、`authorName = "系统管理员"`，
+  `reason` 是后台填的原因（用户操作留空）。
+- **客户端注意**：判断动作语义请按后缀匹配（`endsWith("revoke")`），不要只认字面量 `revoke`，
+  否则后台作废会被渲染成「改」。参考实现：`ui/bills/ExpenseVisuals.kt` 的 `ExpenseOpKind`。
 
 ### 6.6 链校验
 
@@ -636,6 +699,52 @@ POST /expenses/{id}/restore
 - 追加一版 `op = "restore"`、`change.fields = []` 的 commit，`status` 回到 `active`、`lastOp = restore`；**不删任何 commit**。
 - 只有宿舍长能调（否则 `3005`）；当前不是作废状态 → `1001`（「这笔账没有作废，不需要恢复」）；`expectedVersion` 不匹配 → `3002`。
 - 恢复后重新计入统计；列表徽标因为「改过」显示「改」，详情「变更记录」里能看到 `作废 → 恢复` 两条相邻记录（各自带时间与操作人）。
+
+### 6.10 凭据附件（P15）
+
+```http
+POST /expenses/{id}/attachments
+{ "fileId": "file_9f3a…", "name": "receipt.jpg", "mime": "image/jpeg", "sizeBytes": 284313 }
+
+DELETE /expenses/{id}/attachments/{attachmentId}
+```
+
+- 先按 §3 的「直传两步」把文件传上来（单文件 ≤5 MB），再挂到账单上；**单笔最多 6 个**（超了 `3008`）；
+- 任何宿舍成员都能挂（自己的转账截图），删除只有**上传者本人或宿舍长**（否则 `1007`）；
+- 作废的账不能再挂（`3006`）；附件不写 commit，但会写宿舍审计（`expense.attachment_added` / `_removed`）；
+- 两个接口都返回**更新后的完整账单**（同 §6.1 单项），客户端不用再拉一次。
+
+### 6.11 还款状态（P15：已还 / 未还 / 待确认）
+
+```http
+POST /expenses/{id}/settle/request   { "proofFileId": "file_9f3a…", "note": "微信转了 66" }
+POST /expenses/{id}/settle/confirm   {}
+POST /expenses/{id}/settle/reject    { "reason": "没收到" }
+```
+
+| 动作 | 谁能做 | 前置状态 | 结果 |
+| --- | --- | --- | --- |
+| `request`（我已转账） | 宿舍任意成员 | `unsettled` 或 `pending` | `pending`（记 `requestedAt/By`、留言、凭据） |
+| `confirm`（确认已收到） | 付款人或宿舍长 | `pending`（`settled` 再确认 → `3007`） | `settled`（记 `settledAt/By`） |
+| `reject`（驳回） | 付款人或宿舍长 | `pending`（其它状态 → `3007`） | 回到 `unsettled`，记 `rejectReason` |
+
+- 作废的账三种动作都拒绝（`3006`）；没有权限 → `1007`；
+- 默认 **未还**，`payerId` 就是这个「垫付人」；`POST /expenses` 不传 `payerId` 时服务端直接取**宿舍长**
+  （客户端也会把默认付款人选成宿舍长，两端一致）；
+- `GET /expenses/summary` 多三个字段：`unsettledTotals`（同区间未还合计，按币种）、
+  `pendingCount`、`settledCount` —— 账单页顶部「还没还 ¥x」就是它。
+
+### 6.12 谁欠谁 / 催收（P16）
+
+```http
+GET  /expenses/debts        → { items: [ { fromMemberId, fromName, toMemberId, toName, currency, amountMinor, count } ] }
+POST /expenses/{id}/remind  → 最新账单
+``` 
+
+- `debts`：只统计**未还（`unsettled` + `pending`）且未作废**的账单，按「分摊人头 → 付款人」聚合；
+  有分摊就按 `splits`，没有就按「宿舍其余成员」人均分（与账单页口径一致）；付款人自己那份不算欠款。
+- `remind`：一键催收。服务端没有推送通道，所以它写一条宿舍审计 `expense.reminded`（对方下次打开能看到）并返回最新账单；
+  自己垫付的账不能催自己（`400`），已还清 / 已作废也会被拒。
 
 ---
 
@@ -823,20 +932,96 @@ GET /dorms/current/audit?limit=50&cursor=<idx:0>&type=dorm.renamed
 
 - 仅本宿舍成员可读（否则 `2003`）；`createdAt` 倒序；`limit` 1–100，`cursor` 用 `idx:<offset>`。
 - 服务端存储为 append-only（`server/data/dorm_events.json`），**不提供修改或删除接口**；客户端界面只做展示。
+- P15 新增类型：`expense.attachment_added` / `expense.attachment_removed` /
+  `expense.settle_requested` / `expense.settle_confirmed` / `expense.settle_rejected`
+  （凭据与还款状态都不进版本链，但都必须留痕）。
 
 ---
 
-## 10. 管理仪表盘（P10 / P11）
+## 10. 管理仪表盘（P10 / P11，P15 加鉴权）
 
 ```http
 GET /            → text/html（原生 HTML/CSS/JS，零 CDN；`web/` 打进 jar）
 GET /app.css /app.js /favicon.svg → 静态资源
+GET /login       → text/html（后台口令登录页，服务端渲染、无 JS）
+POST /api/v1/admin/session      → 表单 token=… → 302 + Set-Cookie
+DELETE /api/v1/admin/session    → 清 cookie
 GET /api/v1/admin/overview → JSON
 ```
 
 `/` 是给运维看的管理后台（Apple HIG + Linear 视觉：浅/深色、侧边栏、表格、时间线、骨架屏、Web 终端）。
 P11 时这里全是**只读**接口；P12 起增加了写接口（邮箱配置 / 宿舍与用户管理 / 改账 / 重写历史），
 P13 又加了**容器内命令执行**——也就是说后台现在等于「数据管理员 + 容器 shell」，**只能在本机 / 可信内网暴露**。
+
+### 10.1 后台账号登录（P16：账号密码，与客户端账号完全隔离）
+
+| 项 | 值 |
+| --- | --- |
+| 账号表 | `server/data/admin_accounts.json`（**与 `profiles.json` 两套**：App 宿舍账号 ≠ 后台管理员账号） |
+| 初始超级管理员 | 账号 **`CoNest`**，密码 **16 位随机**；只在**首次启动日志**里打印一次，库里只存 PBKDF2 摘要 |
+| 权限模型 | `super` 超级管理员（能管账号、清空运营审计）/ `admin` 普通管理员（其余都能用） |
+| 登录 | `POST /api/v1/admin/session`（表单或 JSON：`username` / `password`）→ `Set-Cookie: conest_admin_session=<sessionId>; HttpOnly; SameSite=Lax; Max-Age=28800` |
+| 会话 | 内存会话 8 小时，重启失效；改密码 / 禁用 / 删账号会立刻踢掉该账号的所有会话 |
+| 脚本 / curl | 登录响应里的 `X-Admin-Session` 头，或 `X-Admin-Token: <adminToken>`（运维旁路，等同超管） |
+| 保护范围 | 后台页面 `/` 与 `/api/v1/admin` 下的全部接口（含 Web 终端） |
+| 放行 | `/login`、`POST /api/v1/admin/session`、静态资源、`GET /api/v1/health`、公开头像 `/api/v1/avatars/...`、`GET /api/v1/files/...`（自己校验签名） |
+| 失败响应 | 页面类 → `302 /login`；接口类 → `401` + `{"code":1005}`；`web/app.js` 收到 401 自动跳登录页 |
+
+账号管理（仅超管）：
+
+```http
+GET    /api/v1/admin/accounts
+POST   /api/v1/admin/accounts        { "username": "ops", "displayName": "值班", "role": "admin", "password": "" }
+PATCH  /api/v1/admin/accounts/{id}   { "role": "admin", "disabled": false, "password": "…" }
+DELETE /api/v1/admin/accounts/{id}
+GET    /api/v1/admin/me
+```
+
+- `password` 留空 = 服务端生成 16 位，并在**这一次响应**里用 `initialPassword` 回一次（之后永远不再返回）；
+- 不能删除 / 降级 / 禁用自己；不能把最后一个可用的超级管理员降级或禁用（`403`）；
+- 账号与客户端用户互不影响：删掉后台管理员不会动任何宿舍数据。
+
+默认头像库（P16）：
+
+```http
+GET    /api/v1/admin/avatars            → { version, items[] }
+POST   /api/v1/admin/avatars            { "name": "…", "mime": "image/png", "dataBase64": "data:image/png;base64,…" }  # ≤2 MB
+PATCH  /api/v1/admin/avatars/{id}       { "enabled": false, "name": "…", "order": 3 }
+DELETE /api/v1/admin/avatars/{id}
+POST   /api/v1/admin/avatars/publish    → { version }
+```
+
+- 上传后默认启用；`publish` 只把版本号 +1（客户端每次打开「预设头像」都会重新拉 `GET /avatars/presets`）；
+- 客户端看到的顺序：内置 8 张 → 后台上传且启用的（按 `order`）。
+
+审计与版本链的可编辑 / 可清空（P16）：
+
+```http
+GET    /api/v1/admin/dorm-events?type&q&limit&cursor
+PATCH  /api/v1/admin/dorm-events/{id}      { "detail": "…" }
+DELETE /api/v1/admin/dorm-events/{id}
+DELETE /api/v1/admin/dorm-events?type=…    → { removed }
+
+PATCH  /api/v1/admin/audit-ops/{id}        （仅超管）
+DELETE /api/v1/admin/audit-ops/{id}        （仅超管）
+DELETE /api/v1/admin/audit-ops?action=&targetType=   （仅超管）→ { removed }
+
+DELETE /api/v1/admin/expenses/{id}/commits/{version}
+DELETE /api/v1/admin/expenses/{id}/commits
+```
+
+- 宿舍审计：客户端永远只读，后台可改说明 / 删单条 / 按类型清空；
+- 运营审计：只有超管能改 / 删 / 清空；**清空动作本身还写一条 `audit.clear`**（谁清的、清了多少）；
+- commit：删一版或清空历史都会**重算整条链**（`reseal`），`GET /expenses/{id}/verify` 仍然通过；
+  清空 = 只保留最后一版并重编号成 v1（至少留 1 版，全删会被拒）。
+
+`GET /api/v1/health`（**公开**，不查库、不鉴权）给 Docker healthcheck 用：
+
+```json
+{ "status": "ok", "time": "2026-11-29T01:04:49+08:00" }
+```
+
+> 为什么单独加：后台加了口令后 `/admin/overview` 会 401，如果健康检查还打它，容器会被一直判成 unhealthy。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -847,6 +1032,7 @@ P13 又加了**容器内命令执行**——也就是说后台现在等于「数
 | GET | `/api/v1/admin/audit?limit&cursor&type` | 全站审计（倒序，可按 type 过滤） |
 | GET | `/api/v1/admin/endpoints` | 路由清单 + 归属 + **用途说明 / 调用方**（`desc` / `audience`，来自 `EndpointCatalog`） |
 | GET | `/api/v1/admin/schools` | 名单版本与数量（同 `/schools/catalog`） |
+| GET | `/api/v1/admin/schools/items?type&q&limit&cursor` | 学校名单**逐条分页**：`type=middle\|university`，`q` 搜校名/省份/城市 |
 | GET | `/api/v1/admin/terminal` | 终端信息：shell / 用户 / 当前目录 / 示例命令 |
 | POST | `/api/v1/admin/terminal/exec` | 在服务端容器内执行一条命令（见 §14） |
 

@@ -189,6 +189,10 @@ async function api(path) {
   const { res, body } = await requestJson(path);
   const code = typeof body.code === 'number' ? body.code : -1;
   if (!res.ok || code !== 0) {
+    // 后台口令失效 / 没登录：直接回登录页（P15 鉴权）
+    if (res.status === 401 && code === 1005) {
+      window.location.replace('/login');
+    }
     throw new ApiError(body.message || `HTTP ${res.status}`, {
       code, requestId: body.requestId, status: res.status,
     });
@@ -539,13 +543,16 @@ const AUDIT_TYPES = Object.keys(AUDIT_LABELS);
 
 function auditItem(e) {
   const target = e.targetName ? `${e.dormName || '—'} · ${e.targetName}` : (e.dormName || '—');
-  return `<div class="tl-item">
+  return `<div class="tl-item" data-audit="${esc(e.id)}">
       <span class="tl-dot ${auditTone(e.type)}"></span>
       <div class="tl-body">
         <div class="tl-line">
           <span class="tl-action">${esc(auditLabel(e.type))}</span>
           <span class="tl-who">${esc(e.actorName || '未知用户')}</span>
           <span class="tl-target">${esc(target)}</span>
+          <span class="spacer" style="flex:1"></span>
+          <button class="btn btn-sm btn-ghost" type="button" data-edit title="改这一条的说明">编辑</button>
+          <button class="btn btn-sm btn-danger" type="button" data-del title="删掉这一条">删除</button>
         </div>
         ${e.detail ? `<div class="tl-detail">${esc(e.detail)}</div>` : ''}
         <div class="tl-meta"><span title="${esc(e.createdAt)}">${esc(relTime(e.createdAt))}</span>
@@ -562,6 +569,8 @@ function paintAudit(view) {
       <div class="select"><select id="auditType" aria-label="按类型筛选">${options}</select>
         ${icon('chevron-down', 'select-caret')}</div>
       <span class="tool-count">共 ${fmtInt(auditState.total)} 条</span>
+      <span class="spacer"></span>
+      <button class="btn btn-sm btn-danger" type="button" id="auditClear">清空审计</button>
     </div>
     <section class="card">
       <div class="card-head"><span class="card-title">审计时间线</span>
@@ -582,7 +591,85 @@ function paintAudit(view) {
       runPage(view, () => renderAudit(view, viewToken));
     });
   }
+
+  // P16：审计可编辑 / 可删除（客户端仍然只读，这是后台管理员的能力）
+  $$('[data-audit]', view).forEach((row) => {
+    const id = row.getAttribute('data-audit');
+    const edit = row.querySelector('[data-edit]');
+    const del = row.querySelector('[data-del]');
+    if (edit) {
+      edit.addEventListener('click', async () => {
+        const current = row.querySelector('.tl-detail');
+        const next = window.prompt('改这条审计的说明（留空 = 不改）', current ? current.textContent : '');
+        if (next === null || next.trim() === '') return;
+        try {
+          await apiRawJson('PATCH', `${API}/admin/dorm-events/${encodeURIComponent(id)}`, { detail: next.trim() });
+          toast('已修改这条审计', 'success');
+          renderAudit(view, viewToken);
+        } catch (err) {
+          toast('修改失败：' + errorDetail(err), 'error');
+        }
+      });
+    }
+    if (del) {
+      del.addEventListener('click', async () => {
+        if (!window.confirm('删掉这条审计？操作本身会记一条运营审计。')) return;
+        try {
+          await apiRawJson('DELETE', `${API}/admin/dorm-events/${encodeURIComponent(id)}`);
+          toast('已删除', 'success');
+          renderAudit(view, viewToken);
+        } catch (err) {
+          toast('删除失败：' + errorDetail(err), 'error');
+        }
+      });
+    }
+  });
+
+  const clearBtn = $('#auditClear', view);
+  if (clearBtn) {
+    clearBtn.addEventListener('click', async () => {
+      const scope = auditState.type ? `类型 ${auditState.type} 的` : '全部';
+      if (!window.confirm(`清空${scope}宿舍审计？这个操作不可撤销（会留一条「清空审计」的运营审计）。`)) return;
+      try {
+        const data = await apiRawJson(
+          'DELETE',
+          `${API}/admin/dorm-events` + (auditState.type ? '?type=' + encodeURIComponent(auditState.type) : ''),
+        );
+        toast(`已清空 ${fmtInt(data.removed)} 条`, 'success');
+        auditState.items = [];
+        auditState.next = null;
+        await renderAudit(view, viewToken);
+      } catch (err) {
+        toast('清空失败：' + errorDetail(err), 'error');
+      }
+    });
+  }
+
   wireList(view, () => runPage(view, () => loadList(auditList, view, viewToken, true)));
+}
+
+/** 需要带方法的写请求（app.js 里原有 api() 只支持 GET）。 */
+async function apiRawJson(method, path, body) {
+  const options = {
+    method,
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  };
+  if (body !== undefined) {
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, options);
+  const text = await res.text();
+  let payload = null;
+  if (text) { try { payload = JSON.parse(text); } catch (e) { payload = null; } }
+  if (res.status === 401) { window.location.replace('/login'); }
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new ApiError((payload && payload.message) || `HTTP ${res.status}`, {
+      code: payload ? payload.code : null, status: res.status,
+    });
+  }
+  return payload.data;
 }
 
 const auditList = {
@@ -731,27 +818,137 @@ async function renderEndpoints(view, token) {
   paintEndpoints(view);
 }
 
-/* ── 14 页面：学校名单 ─────────────────────────────────────────────── */
+/* ── 14 页面：学校名单（版本信息 + 逐条列表） ─────────────────────── */
+
+/** 学校名单列表状态：类型（middle / university）+ 已加载条目 + 游标 + 关键词 */
+const schoolsState = { type: 'university', items: [], next: null, total: 0, matched: 0, query: '', reqToken: 0 };
+let schoolsFilterTimer = 0;
+
+/** 一次查询的 URL：type + q + cursor（服务端分页，2.6 万条不会一次性吐给浏览器） */
+function schoolsPath(cursor) {
+  const params = new URLSearchParams({ type: schoolsState.type, limit: '60' });
+  if (schoolsState.query) params.set('q', schoolsState.query);
+  if (cursor) params.set('cursor', cursor);
+  return API + '/admin/schools/items?' + params.toString();
+}
+
+function paintSchools(view) {
+  const host = view.querySelector('#schoolList');
+  if (!host) return;
+  const { items, next, total, matched } = schoolsState;
+  const rows = items.map((s) => `<tr>
+      <td class="mono cell-sub">${esc(s.initial || '—')}</td>
+      <td class="cell-strong">${esc(s.name)}</td>
+      <td>${esc(s.province || '—')}</td>
+      <td>${esc(s.city || '—')}</td>
+      <td class="col-right"><button class="btn btn-sm" type="button" data-copy="${esc(s.name)}">复制</button></td>
+    </tr>`).join('');
+  const body = items.length
+    ? `<div class="table-wrap"><table class="data"><thead><tr>
+         <th>首字母</th><th>学校名</th><th>省份</th><th>城市</th><th class="col-right"></th>
+       </tr></thead><tbody>${rows}</tbody></table></div>`
+    : emptyHtml('没有匹配的学校', schoolsState.query ? `关键词「${schoolsState.query}」没有命中` : '名单为空', 'school');
+  const foot = next
+    ? '<button class="btn btn-sm" type="button" data-more>加载更多</button>'
+    : '<span>已全部加载</span>';
+  host.innerHTML = body + (items.length
+    ? `<div class="table-foot">
+         <span>显示 ${fmtInt(items.length)} / ${fmtInt(matched)} 条${
+          matched === total ? '' : `（名单共 ${fmtInt(total)} 条）`}</span>${foot}
+       </div>`
+    : '');
+  paintSchoolCount(view);
+  wireList(view, () => loadSchools(view, true));
+}
+
+/** 拉一页学校（append=false 表示重新从第一页开始） */
+async function loadSchools(view, append) {
+  const token = viewToken;
+  const reqToken = ++schoolsState.reqToken;
+  try {
+    const data = await api(schoolsPath(append ? schoolsState.next : null));
+    if (token !== viewToken || reqToken !== schoolsState.reqToken) return;
+    const items = data.items || [];
+    schoolsState.items = append ? schoolsState.items.concat(items) : items;
+    schoolsState.next = data.nextCursor || null;
+    schoolsState.total = typeof data.total === 'number' ? data.total : schoolsState.items.length;
+    schoolsState.matched = typeof data.matched === 'number' ? data.matched : schoolsState.items.length;
+    paintSchools(view);
+  } catch (err) {
+    if (token !== viewToken || reqToken !== schoolsState.reqToken) return;
+    showError(view, err, () => loadSchools(view, false));
+  }
+}
 
 async function renderSchools(view, token) {
-  view.innerHTML = skeletonCards(3);
+  view.innerHTML = skeletonCards(3) + skeletonTable(4, 6);
   const d = await api(API + '/schools/catalog');
   if (token !== viewToken) return;
+
+  schoolsState.query = '';
+  schoolsState.next = null;
+  schoolsState.items = [];
+
   view.innerHTML = `
     <div class="grid-3">
       ${statCard('school', '中学', fmtInt(d.middleCount), 'schools_middle.json')}
       ${statCard('school', '高校', fmtInt(d.universityCount), 'universities.json')}
-      ${statCard('doc', '名单版本', 'v' + esc(d.version), '客户端内置版本 1，仅做版本比对')}
+      ${statCard('doc', '名单版本', 'v' + esc(d.version), '快照 ' + esc(fmtDateTime(d.updatedAt)))}
     </div>
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">学校名单（逐条）</span>
+        <span class="card-hint">校名 / 省份 / 城市都能搜；服务端分页，单页 60 条</span>
+      </div>
+      <div class="card-pad" style="padding-bottom:0">
+        <div class="tool-row">
+          <div class="segmented" role="group" aria-label="名单类型">
+            <button type="button" data-school-type="university" aria-pressed="true">高校</button>
+            <button type="button" data-school-type="middle" aria-pressed="false">中学</button>
+          </div>
+          <span class="spacer"></span>
+          <span class="tool-count" id="schoolCount">—</span>
+        </div>
+      </div>
+      <div id="schoolList"><div class="card-pad"><div class="sk sk-line"></div></div></div>
+    </section>
     <section class="card">
       <div class="card-head"><span class="card-title">说明</span>
         <span class="card-hint">快照 ${esc(fmtDateTime(d.updatedAt))}</span></div>
       <div class="card-pad">
-        <p class="muted">名单随客户端打包，服务端只做版本比对。</p>
+        <p class="muted">名单随客户端打包，服务端只做版本比对与展示。</p>
         <p class="card-hint mt2">数据来自 <code class="mono">app/src/main/assets</code>，服务端通过 classpath
           读取、不复制副本；客户端本地版本低于服务端时会重新下载名单并落盘。</p>
       </div>
     </section>`;
+
+  const typeWrap = view.querySelector('.segmented');
+  if (typeWrap) {
+    typeWrap.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-school-type]');
+      if (!btn) return;
+      const next = btn.getAttribute('data-school-type');
+      if (next === schoolsState.type) return;
+      schoolsState.type = next;
+      schoolsState.next = null;
+      $$('[data-school-type]', view).forEach((b) => {
+        b.setAttribute('aria-pressed', b.getAttribute('data-school-type') === next ? 'true' : 'false');
+      });
+      paintSchoolCount(view, '加载中…');
+      loadSchools(view, false);
+    });
+  }
+
+  await loadSchools(view, false);
+}
+
+/** 右上角计数：命中 / 总数（列表加载完成后刷新） */
+function paintSchoolCount(view, text) {
+  const el = view.querySelector('#schoolCount');
+  if (!el) return;
+  if (text) { el.textContent = text; return; }
+  const { matched, total } = schoolsState;
+  el.textContent = `${fmtInt(matched)} / ${fmtInt(total)} 条 · ${schoolsState.type === 'middle' ? '中学' : '高校'}`;
 }
 
 /* ── 15 页面：系统状态 ─────────────────────────────────────────────── */
@@ -884,6 +1081,290 @@ async function renderSystem(view, token) {
   }
 }
 
+/* ── 17 页面：默认头像（P16：上传 → 下发，客户端「预设头像」里就能选到） ── */
+
+const avatarState = { version: 1, items: [] };
+
+async function renderAvatars(view, token) {
+  view.innerHTML = skeletonCards(2) + skeletonTable(4, 5);
+  const data = await api(API + '/admin/avatars');
+  if (token !== viewToken) return;
+  avatarState.version = data.version || 1;
+  avatarState.items = data.items || [];
+  paintAvatars(view);
+}
+
+function paintAvatars(view) {
+  const rows = avatarState.items.map((it) => `<tr>
+      <td><img class="avatar-img" src="${esc(it.url)}" alt="" loading="lazy"></td>
+      <td class="cell-strong">${esc(it.name)}</td>
+      <td class="mono cell-sub">${esc(it.id)}</td>
+      <td class="col-num">${fmtBytes(it.sizeBytes)}</td>
+      <td><span class="status"><span class="dot ${it.enabled ? 'dot-ok' : ''}"></span>${it.enabled ? '已启用' : '已停用'}</span></td>
+      <td class="col-right">
+        <button class="btn btn-sm" type="button" data-toggle="${esc(it.id)}" data-enabled="${it.enabled}">
+          ${it.enabled ? '停用' : '启用'}</button>
+        <button class="btn btn-sm btn-danger" type="button" data-del="${esc(it.id)}">删除</button>
+      </td>
+    </tr>`).join('');
+
+  view.innerHTML = `
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head"><span class="card-title">上传新头像</span>
+          <span class="card-hint">PNG / JPG / WebP，≤2 MB</span></div>
+        <div class="card-pad">
+          <div class="field">
+            <span class="field-label">选择图片</span>
+            <input class="input" type="file" id="avatarFile" accept="image/*">
+            <span class="field-hint">上传后默认启用；点右上角「下发」通知客户端刷新（客户端每次打开头像选择器都会拉一次）。</span>
+          </div>
+          <div class="field mt2">
+            <span class="field-label">显示名称（可选）</span>
+            <input class="input" id="avatarName" placeholder="例如「宿舍合照」「猫咪」" maxlength="40">
+          </div>
+          <div class="form-actions">
+            <span class="spacer"></span>
+            <button class="btn btn-sm btn-primary" type="button" id="avatarUpload">上传</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-title">下发状态</span>
+          <span class="card-hint">版本 v${fmtInt(avatarState.version)}</span></div>
+        <div class="card-pad">
+          <p class="muted">内置的 8 张头像永远存在；这里上传的会排在它们后面，一起下发给客户端。</p>
+          <div class="form-actions">
+            <span class="card-hint">已启用 ${fmtInt(avatarState.items.filter((i) => i.enabled).length)} / ${fmtInt(avatarState.items.length)} 张</span>
+            <span class="spacer"></span>
+            <button class="btn btn-sm btn-primary" type="button" id="avatarPublish">下发到客户端</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head"><span class="card-title">已上传的默认头像</span>
+        <span class="card-hint">点「停用」后客户端就看不到这张</span></div>
+      ${avatarState.items.length
+        ? `<div class="table-wrap"><table class="data"><thead><tr>
+             <th>预览</th><th>名称</th><th>ID</th><th class="col-num">大小</th><th>状态</th><th class="col-right">操作</th>
+           </tr></thead><tbody>${rows}</tbody></table></div>`
+        : emptyHtml('还没有上传过头像', '内置的 8 张已经在用了，这里可以再加自己的', 'user')}
+    </section>`;
+
+  const fileInput = $('#avatarFile', view);
+  const nameInput = $('#avatarName', view);
+  const uploadBtn = $('#avatarUpload', view);
+  if (uploadBtn) {
+    uploadBtn.addEventListener('click', async () => {
+      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+      if (!file) { toast('先选一张图片', 'info'); return; }
+      if (file.size > 2 * 1024 * 1024) { toast('图片不能超过 2 MB', 'error'); return; }
+      uploadBtn.disabled = true;
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('读取图片失败'));
+          reader.readAsDataURL(file);
+        });
+        await apiRawJson('POST', API + '/admin/avatars', {
+          name: (nameInput && nameInput.value) || file.name,
+          mime: file.type || 'image/png',
+          dataBase64: dataUrl,
+        });
+        toast('已上传，记得点「下发到客户端」', 'success');
+        await renderAvatars(view, viewToken);
+      } catch (err) {
+        toast('上传失败：' + errorDetail(err), 'error');
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+  }
+
+  const publishBtn = $('#avatarPublish', view);
+  if (publishBtn) {
+    publishBtn.addEventListener('click', async () => {
+      try {
+        const data = await apiRawJson('POST', API + '/admin/avatars/publish');
+        avatarState.version = data.version;
+        toast('已下发（版本 v' + data.version + '）', 'success');
+        paintAvatars(view);
+      } catch (err) {
+        toast('下发失败：' + errorDetail(err), 'error');
+      }
+    });
+  }
+
+  $$('[data-toggle]', view).forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-toggle');
+      const enabled = btn.getAttribute('data-enabled') === 'true';
+      try {
+        await apiRawJson('PATCH', `${API}/admin/avatars/${encodeURIComponent(id)}`, { enabled: !enabled });
+        await renderAvatars(view, viewToken);
+      } catch (err) {
+        toast('操作失败：' + errorDetail(err), 'error');
+      }
+    });
+  });
+
+  $$('[data-del]', view).forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-del');
+      if (!window.confirm('删掉这张默认头像？')) return;
+      try {
+        await apiRawJson('DELETE', `${API}/admin/avatars/${encodeURIComponent(id)}`);
+        await renderAvatars(view, viewToken);
+      } catch (err) {
+        toast('删除失败：' + errorDetail(err), 'error');
+      }
+    });
+  });
+}
+
+/* ── 18 页面：账号管理（P16，只有超级管理员能进） ───────────────────── */
+
+const accountState = { items: [], me: null };
+
+async function renderAccounts(view, token) {
+  view.innerHTML = skeletonTable(5, 4);
+  const me = await api(API + '/admin/me');
+  if (!me.isSuper) {
+    view.innerHTML = emptyHtml('只有超级管理员能管理账号', '当前登录的是普通管理员', 'user');
+    return;
+  }
+  const data = await api(API + '/admin/accounts');
+  if (token !== viewToken) return;
+  accountState.me = me;
+  accountState.items = data.items || [];
+  paintAccounts(view);
+}
+
+function paintAccounts(view) {
+  const rows = accountState.items.map((a) => `<tr>
+      <td class="cell-strong">${esc(a.username)}${a.id === (accountState.me && accountState.me.id) ? ' <span class="tag tag-accent">我</span>' : ''}</td>
+      <td>${esc(a.displayName || '—')}</td>
+      <td><span class="tag ${a.isSuper ? 'tag-warn' : ''}">${a.isSuper ? '超级管理员' : '普通管理员'}</span></td>
+      <td><span class="status"><span class="dot ${a.disabled ? 'dot-bad' : 'dot-ok'}"></span>${a.disabled ? '已禁用' : '正常'}</span></td>
+      <td class="cell-sub">${a.lastLoginAt ? esc(fmtDateTime(a.lastLoginAt)) : '—'}</td>
+      <td class="col-right">
+        <button class="btn btn-sm" type="button" data-pwd="${esc(a.id)}">重置密码</button>
+        <button class="btn btn-sm" type="button" data-toggle="${esc(a.id)}" data-disabled="${a.disabled}">
+          ${a.disabled ? '启用' : '禁用'}</button>
+        <button class="btn btn-sm btn-danger" type="button" data-del="${esc(a.id)}">删除</button>
+      </td>
+    </tr>`).join('');
+
+  view.innerHTML = `
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head"><span class="card-title">新建管理员</span>
+          <span class="card-hint">密码留空 = 服务端生成 16 位并只显示一次</span></div>
+        <div class="card-pad">
+          <div class="field"><span class="field-label">账号 <span class="req">*</span></span>
+            <input class="input" id="accUser" placeholder="例如 zhangsan" maxlength="40"></div>
+          <div class="field mt2"><span class="field-label">显示名</span>
+            <input class="input" id="accName" placeholder="例如 值班管理员" maxlength="40"></div>
+          <div class="field mt2"><span class="field-label">角色</span>
+            <div class="select"><select id="accRole">
+              <option value="admin">普通管理员（除账号管理外都能用）</option>
+              <option value="super">超级管理员（能管账号、清空审计）</option>
+            </select>${icon('chevron-down', 'select-caret')}</div></div>
+          <div class="field mt2"><span class="field-label">初始密码（可选）</span>
+            <input class="input mono" id="accPass" placeholder="至少 6 位；留空自动生成"></div>
+          <div class="form-actions"><span class="spacer"></span>
+            <button class="btn btn-sm btn-primary" type="button" id="accCreate">创建</button></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="card-title">说明</span></div>
+        <div class="card-pad">
+          <p class="muted">这里的管理员是**服务器控制台**账号，和 App 里的宿舍账号完全隔离：删掉它不影响任何宿舍数据。</p>
+          <p class="card-hint mt2">超级管理员的初始账号是 <code class="mono">CoNest</code>，密码在首次启动日志里；忘了可以删数据目录的 <code class="mono">admin_accounts.json</code> 重新生成（会清空所有后台账号）。</p>
+        </div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><span class="card-title">管理员账号</span>
+        <span class="card-hint">${fmtInt(accountState.items.length)} 个</span></div>
+      ${accountState.items.length
+        ? `<div class="table-wrap"><table class="data"><thead><tr>
+             <th>账号</th><th>显示名</th><th>角色</th><th>状态</th><th>最近登录</th><th class="col-right">操作</th>
+           </tr></thead><tbody>${rows}</tbody></table></div>`
+        : emptyHtml('没有管理员账号', '', 'user')}
+    </section>`;
+
+  const createBtn = $('#accCreate', view);
+  if (createBtn) {
+    createBtn.addEventListener('click', async () => {
+      const username = ($('#accUser', view) || {}).value || '';
+      if (!username.trim()) { toast('请填账号', 'info'); return; }
+      createBtn.disabled = true;
+      try {
+        const created = await apiRawJson('POST', API + '/admin/accounts', {
+          username: username.trim(),
+          displayName: ($('#accName', view) || {}).value || '',
+          role: ($('#accRole', view) || {}).value || 'admin',
+          password: ($('#accPass', view) || {}).value || '',
+        });
+        toast(created.initialPassword
+          ? `已创建，初始密码：${created.initialPassword}（只显示这一次）`
+          : '已创建', 'success');
+        await renderAccounts(view, viewToken);
+      } catch (err) {
+        toast('创建失败：' + errorDetail(err), 'error');
+      } finally {
+        createBtn.disabled = false;
+      }
+    });
+  }
+
+  $$('[data-pwd]', view).forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-pwd');
+      const pwd = window.prompt('新密码（至少 6 位，留空 = 服务端生成 16 位）', '');
+      if (pwd === null) return;
+      try {
+        const updated = await apiRawJson('PATCH', `${API}/admin/accounts/${encodeURIComponent(id)}`, { password: pwd });
+        toast(pwd ? '密码已重置（对方需要重新登录）' : `已生成新密码：${updated.initialPassword || '（见服务端日志）'}`, 'success');
+        await renderAccounts(view, viewToken);
+      } catch (err) {
+        toast('重置失败：' + errorDetail(err), 'error');
+      }
+    });
+  });
+
+  $$('[data-toggle]', view).forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-toggle');
+      const disabled = btn.getAttribute('data-disabled') === 'true';
+      try {
+        await apiRawJson('PATCH', `${API}/admin/accounts/${encodeURIComponent(id)}`, { disabled: !disabled });
+        await renderAccounts(view, viewToken);
+      } catch (err) {
+        toast('操作失败：' + errorDetail(err), 'error');
+      }
+    });
+  });
+
+  $$('[data-del]', view).forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-del');
+      if (!window.confirm('删掉这个管理员？')) return;
+      try {
+        await apiRawJson('DELETE', `${API}/admin/accounts/${encodeURIComponent(id)}`);
+        await renderAccounts(view, viewToken);
+      } catch (err) {
+        toast('删除失败：' + errorDetail(err), 'error');
+      }
+    });
+  });
+}
+
 /* ── 16 路由与启动 ─────────────────────────────────────────────────── */
 
 let viewToken = 0;
@@ -904,12 +1385,32 @@ const PAGES = {
     filter: (q) => { searchQuery = q; paintEndpoints($('#view')); },
   },
   schools: {
-    title: '学校名单', subtitle: '中学与高校名单的版本信息', search: false,
-    skeleton: () => skeletonCards(3), render: renderSchools,
+    title: '学校名单', subtitle: '中学与高校名单：版本信息 + 逐条可搜可翻页', search: true,
+    skeleton: () => skeletonCards(3) + skeletonTable(4, 6), render: renderSchools,
+    filter: (q) => {
+      searchQuery = q;
+      schoolsState.query = String(q || '').trim();
+      window.clearTimeout(schoolsFilterTimer);
+      /* 输入停顿 220ms 再查，避免每敲一个字都打一次接口 */
+      schoolsFilterTimer = window.setTimeout(() => {
+        const view = $('#view');
+        if (!view) return;
+        schoolsState.next = null;
+        loadSchools(view, false);
+      }, 220);
+    },
   },
   system: {
     title: '系统状态', subtitle: '运行环境、数据文件、健康检查与终端入口', search: false,
     skeleton: () => skeletonCards(3) + skeletonTable(4, 4), render: renderSystem,
+  },
+  avatars: {
+    title: '默认头像', subtitle: '上传自己的默认头像 → 下发到客户端「预设头像」', search: false,
+    skeleton: () => skeletonCards(2) + skeletonTable(4, 5), render: renderAvatars,
+  },
+  accounts: {
+    title: '账号管理', subtitle: '后台控制台的管理员账号（与 App 宿舍账号完全隔离，仅超级管理员）', search: false,
+    skeleton: () => skeletonTable(5, 4), render: renderAccounts,
   },
 };
 
@@ -1028,8 +1529,17 @@ function bindChrome() {
     refresh.addEventListener('animationend', () => refresh.classList.remove('spinning'));
   }
 
-  const themeBtn = $('#btnTheme');
-  if (themeBtn) {
+  const logoutBtn = $('#btnLogout');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+      // 服务端清 cookie；即使请求失败也回登录页（cookie 过期后一样会被拦）
+      fetch(API + '/admin/session', { method: 'DELETE', credentials: 'same-origin' })
+        .catch(() => {})
+        .finally(() => window.location.replace('/login'));
+    });
+  }
+
+  const themeBtn = $('#btnTheme');  if (themeBtn) {
     themeBtn.addEventListener('click', () => {
       applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
       toast(currentTheme() === 'dark' ? '已切换到深色' : '已切换到浅色', 'info');
@@ -1052,6 +1562,26 @@ function bindChrome() {
   }
 }
 
+/** 登录后的管理员信息：侧栏显示用户名，非超管隐藏「账号管理」入口。 */
+async function loadAdminIdentity() {
+  try {
+    const me = await api(API + '/admin/me');
+    const nav = $('#navAccounts');
+    if (nav) nav.hidden = !me.isSuper;
+    const brand = $('.brand-sub');
+    if (brand) brand.textContent = 'v' + (brand.textContent || '').replace(/^v/, '') + '';
+    const nameEl = $('#adminName');
+    if (nameEl) nameEl.textContent = me.isSuper ? `${me.username} · 超管` : `${me.username} · 管理员`;
+    if (routeId() === 'accounts' && !me.isSuper) {
+      const view = $('#view');
+      if (view) view.innerHTML = emptyHtml('只有超级管理员能管理账号', '当前登录的是普通管理员', 'user');
+    }
+    return me;
+  } catch (err) {
+    return null;
+  }
+}
+
 function init() {
   syncThemeIcon();
   bindChrome();
@@ -1059,6 +1589,7 @@ function init() {
   if (!location.hash) location.hash = '#/overview';
   else renderCurrent();
   checkHealth(true);
+  loadAdminIdentity();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

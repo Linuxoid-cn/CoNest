@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kernixdev.conest.ui.theme.AppShapes
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -47,7 +48,7 @@ fun Pill(
     contentColor: Color = MiuixTheme.colorScheme.onSecondaryContainer,
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = AppShapes.pill,
         color = containerColor,
         contentColor = contentColor,
         shadowElevation = 0.dp,

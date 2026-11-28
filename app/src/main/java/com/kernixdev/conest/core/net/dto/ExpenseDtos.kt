@@ -36,9 +36,100 @@ data class ExpenseDto(
     val category: String = "",
     /** 分摊明细（每人应付）；空列表 = 不分摊。 */
     val splits: List<ExpenseSplitDto> = emptyList(),
+    /** P15：还款状态（已还 / 待确认 / 未还），不参与版本链。 */
+    val settlement: ExpenseSettlementDto = ExpenseSettlementDto(),
+    /** P15：支付凭据等附件（单笔最多 6 个、单个 ≤5 MB）。 */
+    val attachments: List<ExpenseAttachmentDto> = emptyList(),
 ) {
     val isRevoked: Boolean get() = status == "revoked"
+
+    /** 已还清。 */
+    val isSettled: Boolean get() = settlement.status == "settled"
+
+    /** 有人点了「我已转账」，等付款人确认。 */
+    val isSettlePending: Boolean get() = settlement.status == "pending"
+
+    /** 还没还（作废的账不用还，不算在内）。 */
+    val isUnsettled: Boolean get() = settlement.status == "unsettled" && !isRevoked
 }
+
+/**
+ * 还款状态（P15）。
+ *
+ * 流转：`unsettled` →（欠款人「我已转账」+ 凭据）`pending` →（付款人确认）`settled`；
+ * 付款人也可以驳回回到 `unsettled`。作废的账不参与结算。
+ */
+@Serializable
+data class ExpenseSettlementDto(
+    val status: String = "unsettled",
+    val settledAt: String? = null,
+    val settledByEmail: String = "",
+    val settledByName: String = "",
+    val requestedAt: String? = null,
+    val requestedByEmail: String = "",
+    val requestedByName: String = "",
+    val requestNote: String = "",
+    /** 转账凭据（相对路径，带签名，可直接给 Coil）。 */
+    val proofUrl: String? = null,
+    val proofName: String = "",
+    val rejectReason: String = "",
+    val rejectedAt: String? = null,
+)
+
+/** 账单附件（P15）：支付凭据 / 小票 / 截图。 */
+@Serializable
+data class ExpenseAttachmentDto(
+    val id: String = "",
+    val name: String = "",
+    val mime: String = "application/octet-stream",
+    val sizeBytes: Long = 0L,
+    /** 相对路径（`/api/v1/files/xxx?sig=...`），显示前拼 baseUrl。 */
+    val url: String = "",
+    val uploadedByEmail: String = "",
+    val uploadedByName: String = "",
+    val createdAt: String = "",
+    val isImage: Boolean = false,
+)
+
+/** `POST /expenses/{id}/attachments`：把已上传的文件挂到账单上。 */
+@Serializable
+data class AttachFileRequest(
+    val fileId: String,
+    val name: String = "",
+    val mime: String = "",
+    val sizeBytes: Long = 0L,
+)
+
+/** `POST /expenses/{id}/settle/request`：欠款人点「我已转账」。 */
+@Serializable
+data class SettleRequestRequest(
+    val proofFileId: String = "",
+    val note: String = "",
+)
+
+/** `POST /expenses/{id}/settle/reject`：付款人驳回。 */
+@Serializable
+data class SettleRejectRequest(
+    val reason: String = "",
+)
+
+/** P16：「谁欠谁多少」的一条（未还账单按分摊人头拆开）。 */
+@Serializable
+data class DebtItemDto(
+    val fromMemberId: String = "",
+    val fromName: String = "",
+    val toMemberId: String = "",
+    val toName: String = "",
+    val currency: String = "CNY",
+    val amountMinor: Long = 0L,
+    val count: Int = 0,
+)
+
+/** `GET /expenses/debts` 响应。 */
+@Serializable
+data class DebtListDto(
+    val items: List<DebtItemDto> = emptyList(),
+)
 
 /** 分摊里的一行：谁、应付多少（整数「分」）。 */
 @Serializable
@@ -127,7 +218,15 @@ data class ExpenseSnapshotDto(
     val payerId: String = "",
 )
 
-/** 一条版本历史（`GET /expenses/{id}/history`，`docs/api.md` §6.5）。 */
+/**
+ * 一条版本历史（`GET /expenses/{id}/history`，`docs/api.md` §6.5）。
+ *
+ * `change.op` 除了用户动作（`create` / `edit` / `revoke` / `restore`），
+ * 还可能是**后台动作**（`admin_edit` / `admin_revoke` / `admin_restore`）。
+ * 界面按动作语义（含后缀）显示，不要按 op 全字面匹配 —— 否则后台作废会被显示成「改」。
+ *
+ * `origin = "admin"` 表示这一版由管理后台写入（`reason` 是后台填的原因）。
+ */
 @Serializable
 data class ExpenseCommitDto(
     val version: Int = 0,
@@ -136,9 +235,16 @@ data class ExpenseCommitDto(
     val authorId: String = "",
     val authorName: String = "",
     val createdAt: String = "",
+    /** `user` / `admin`；老服务端没有这个字段时为空串。 */
+    val origin: String = "",
+    /** 后台动作的原因（用户动作留空）。 */
+    val reason: String = "",
     val change: ExpenseChangeDto = ExpenseChangeDto(),
     val snapshot: ExpenseSnapshotDto = ExpenseSnapshotDto(),
-)
+) {
+    /** 这一版是管理后台写的（远程改 / 远程作废）。 */
+    val isAdminAction: Boolean get() = origin == "admin" || change.op.startsWith("admin_")
+}
 
 /** `GET /expenses/{id}/history` 响应：默认 `version` 倒序，`order=asc` 时升序。 */
 @Serializable
@@ -176,4 +282,10 @@ data class ExpenseSummaryDto(
     val end: String = "",
     val totals: List<CurrencyTotalDto> = emptyList(),
     val fallback: Boolean = false,
+    /** P15：「这个区间还欠多少」（只统计未还的账）。 */
+    val unsettledTotals: List<CurrencyTotalDto> = emptyList(),
+    /** P15：待付款人确认的笔数。 */
+    val pendingCount: Int = 0,
+    /** P15：已还清的笔数。 */
+    val settledCount: Int = 0,
 )

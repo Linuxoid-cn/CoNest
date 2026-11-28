@@ -88,9 +88,12 @@ data class AdminAuditDb(
 )
 
 /**
- * 运营后台操作日志（`<dataDir>/admin_audit.json`）：**append-only**。
+ * 运营后台操作日志（`<dataDir>/admin_audit.json`）。
  *
- * 与宿舍审计一样，这里没有 update / delete 方法 —— 后台改账必须留痕，包括「改了审计」这件事本身。
+ * 默认 append-only：后台改账必须留痕，包括「改了审计」这件事本身。
+ * P16 起**超级管理员**可以改 `summary`、删单条、按 action/targetType 清空
+ * （用户要求「审计可清空，不然越堆越多」）；清空动作本身会写一条 `audit.clear`。
+ *
  * 排序：`at` 倒序 → 写入顺序倒序，分页游标 `idx:<offset>`。
  */
 class AdminAuditStore(dataDir: File) {
@@ -166,6 +169,45 @@ class AdminAuditStore(dataDir: File) {
     @Synchronized
     fun recent(limit: Int): List<StoredAdminAudit> =
         db.entries.withIndex().sortedWith(NEWEST_FIRST).take(limit).map { it.value }
+
+    /** P16：改一条的说明 / 动作名（超管）。 */
+    @Synchronized
+    fun update(id: String, summary: String? = null, action: String? = null): StoredAdminAudit? {
+        val current = db.entries.firstOrNull { it.id == id } ?: return null
+        val updated = current.copy(
+            summary = summary?.takeIf { it.isNotBlank() } ?: current.summary,
+            action = action?.trim()?.takeIf { it.isNotEmpty() } ?: current.action,
+        )
+        db = AdminAuditDb(entries = db.entries.map { if (it.id == id) updated else it })
+        persist()
+        return updated
+    }
+
+    /** P16：删一条。 */
+    @Synchronized
+    fun delete(id: String): Boolean {
+        if (db.entries.none { it.id == id }) return false
+        db = AdminAuditDb(entries = db.entries.filterNot { it.id == id })
+        persist()
+        return true
+    }
+
+    /** P16：清空（可按 action / targetType 过滤）；返回删掉多少条。 */
+    @Synchronized
+    fun clear(action: String? = null, targetType: String? = null): Int {
+        val keep = db.entries.filter { entry ->
+            val actionMatch = !action.isNullOrBlank() && entry.action != action
+            val typeMatch = !targetType.isNullOrBlank() && entry.targetType != targetType
+            // 只要命中任一过滤条件就保留（= 只删同时满足过滤的那些）
+            (!action.isNullOrBlank() || !targetType.isNullOrBlank()) && (actionMatch || typeMatch)
+        }
+        val removed = db.entries.size - keep.size
+        if (removed > 0) {
+            db = AdminAuditDb(entries = keep)
+            persist()
+        }
+        return removed
+    }
 
     // ------------------------------------------------------------------ 内部
 

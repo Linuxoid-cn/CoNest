@@ -1,14 +1,20 @@
 package com.kernixdev.conest.server.http
 
+import com.kernixdev.conest.server.auth.AdminSessionStore
+import com.kernixdev.conest.server.image.AvatarPresets
 import com.kernixdev.conest.server.service.AdminOpsService
 import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
+import com.kernixdev.conest.server.service.FileService
 import com.kernixdev.conest.server.service.MailService
 import com.kernixdev.conest.server.service.MeService
 import com.kernixdev.conest.server.service.SchoolService
 import com.kernixdev.conest.server.service.TerminalService
+import com.kernixdev.conest.server.store.AvatarLibraryStore
+import com.kernixdev.conest.server.store.AdminAccountStore
+import com.kernixdev.conest.server.store.FileStore
 import kotlinx.serialization.json.put
 
 /**
@@ -35,6 +41,10 @@ object Routes {
         mail: MailService,
         ops: AdminOpsService,
         terminal: TerminalService,
+        files: FileService,
+        adminAccounts: AdminAccountStore,
+        adminSessions: AdminSessionStore,
+        avatars: AvatarLibraryStore,
     ) {
         // ---------------------------------------------------------------- 认证
         // 验证码由 MailService 真实签发（6 位 / TTL / 限流 / 尝试次数 / 全量日志）
@@ -75,9 +85,58 @@ object Routes {
             ctx.requireUser()
             okBody(me.avatarPresets(), ctx.requestId)
         }
+        // 内置头像的本体：公开 + 可缓存一天（`<img src>` / Coil 直接取，不带 token）
+        router.get("$PREFIX/avatars/preset/{file}") { ctx ->
+            val preset = AvatarPresets.byFileName(ctx.param("file"))
+                ?: throw ApiException(ApiCodes.NOT_FOUND, "头像不存在", status = 404)
+            ctx.asBinary(AvatarPresets.pngOf(preset.index), "image/png", "public, max-age=86400")
+        }
+        // 后台上传的默认头像本体（同样公开可缓存）
+        router.get("$PREFIX/avatars/library/{file}") { ctx ->
+            val id = ctx.param("file").substringBefore('.')
+            val bytes = avatars.bytesOf(id)
+                ?: throw ApiException(ApiCodes.NOT_FOUND, "头像不存在", status = 404)
+            val item = avatars.byId(id)
+            ctx.asBinary(bytes, item?.mime ?: "image/png", "public, max-age=86400")
+        }
+        // 我的收款码（P15）：设置 / 清除
+        router.put("$PREFIX/me/pay-qr") { ctx ->
+            val user = ctx.requireUser()
+            okBody(me.setPayQr(user.email, ctx.decodeBody<PayQrBody>()), ctx.requestId)
+        }
+        // 文件直传（P15）：开票 → PUT 原始字节 → 带签名读回
         router.post("$PREFIX/files/upload-ticket") { ctx ->
-            ctx.requireUser()
-            okBody(me.uploadTicket(ctx.decodeBody<UploadTicketBody>()), ctx.requestId)
+            val user = ctx.requireUser()
+            okBody(files.ticket(user.email, ctx.decodeBody<UploadTicketBody>()), ctx.requestId)
+        }
+        router.put("$PREFIX/files/{id}") { ctx ->
+            val user = ctx.requireUser()
+            okBody(files.put(user.email, ctx.param("id"), ctx.rawBody(FileStore.MAX_BYTES)), ctx.requestId)
+        }
+        router.get("$PREFIX/files/{id}") { ctx ->
+            val id = ctx.param("id")
+            val record = files.meta(id) ?: throw ApiException(ApiCodes.NOT_FOUND, "文件不存在", status = 404)
+            // 两种放行方式：签名 URL（img/Coil）或有效登录令牌（App 内下载）
+            val signed = files.verifySignature(id, ctx.query("sig"))
+            if (!signed) {
+                runCatching { ctx.requireUser() }.getOrElse {
+                    throw ApiException(ApiCodes.FORBIDDEN, "链接已失效，请重新打开", status = 403)
+                }
+            }
+            val bytes = files.read(id) ?: throw ApiException(ApiCodes.NOT_FOUND, "文件还没上传完成", status = 404)
+            ctx.asBinary(bytes, record.mime, "private, max-age=3600")
+        }
+
+        // ---------------------------------------------------------------- 健康检查（公开）
+        // 不查库、不鉴权：给 Docker healthcheck / 负载均衡用，避免「加了后台口令 → 健康检查 401 → 容器被判定不健康」
+        router.get("$PREFIX/health") { ctx ->
+            okBody(
+                kotlinx.serialization.json.buildJsonObject {
+                    put("status", "ok")
+                    put("time", java.time.OffsetDateTime.now().toString())
+                },
+                ctx.requestId,
+            )
         }
 
         // ---------------------------------------------------------------- 宿舍
@@ -153,9 +212,15 @@ object Routes {
                     limit = ctx.queryInt("limit", DEFAULT_LIMIT),
                     cursor = ctx.query("cursor"),
                     tz = ctx.query("tz").orEmpty(),
+                    // P15：全部 / 未还 / 待确认 / 已还
+                    settle = ctx.query("settle"),
                 ),
                 ctx.requestId,
             )
+        }
+        // P16：谁欠谁多少（未还账单按分摊人头拆开）
+        router.get("$PREFIX/expenses/debts") { ctx ->
+            okBody(expense.debts(ctx.requireUser().email), ctx.requestId)
         }
         router.post("$PREFIX/expenses") { ctx ->
             val user = ctx.requireUser()
@@ -218,6 +283,40 @@ object Routes {
             okBody(expense.verify(ctx.requireUser().email, ctx.param("id")), ctx.requestId)
         }
 
+        // ------------------------------------------- 附件与还款（P15：凭据 / 已还·未还）
+        router.post("$PREFIX/expenses/{id}/attachments") { ctx ->
+            val user = ctx.requireUser()
+            okBody(expense.attach(user.email, ctx.param("id"), ctx.decodeBody<AttachFileBody>()), ctx.requestId)
+        }
+        router.delete("$PREFIX/expenses/{id}/attachments/{attachmentId}") { ctx ->
+            val user = ctx.requireUser()
+            okBody(
+                expense.detach(user.email, ctx.param("id"), ctx.param("attachmentId")),
+                ctx.requestId,
+            )
+        }
+        router.post("$PREFIX/expenses/{id}/settle/request") { ctx ->
+            val user = ctx.requireUser()
+            okBody(
+                expense.requestSettle(user.email, ctx.param("id"), ctx.decodeBody<SettleRequestBody>()),
+                ctx.requestId,
+            )
+        }
+        router.post("$PREFIX/expenses/{id}/settle/confirm") { ctx ->
+            okBody(expense.confirmSettle(ctx.requireUser().email, ctx.param("id")), ctx.requestId)
+        }
+        router.post("$PREFIX/expenses/{id}/settle/reject") { ctx ->
+            val user = ctx.requireUser()
+            okBody(
+                expense.rejectSettle(user.email, ctx.param("id"), ctx.decodeBody<SettleRejectBody>()),
+                ctx.requestId,
+            )
+        }
+        // P16：一键催收（写宿舍审计，对方下次打开能看到）
+        router.post("$PREFIX/expenses/{id}/remind") { ctx ->
+            okBody(expense.remind(ctx.requireUser().email, ctx.param("id")), ctx.requestId)
+        }
+
         // ------------------------------------------------------------ 学校名单
         router.get("$PREFIX/schools/catalog") { ctx -> okBody(school.catalog(), ctx.requestId) }
         router.get("$PREFIX/schools/middle") { ctx -> okElement(school.middle(), ctx.requestId) }
@@ -230,6 +329,127 @@ object Routes {
                 message = "WebSocket 实时通道本期未实现（客户端仍走 MockRealtimeClient）",
                 status = 501,
             )
+        }
+
+        // ------------------------------------------------------------ 后台登录（P16：账号密码）
+        // 登录页是服务端渲染的小 HTML：不依赖 app.js（那时还没 cookie），断网也能开
+        router.get("/login") { ctx -> ctx.asHtml(AdminLoginPage.html()) }
+        router.post("$PREFIX/admin/session") { ctx ->
+            // 表单（浏览器）与 JSON（脚本）都收
+            val username = ctx.formField("username") ?: ctx.jsonFieldOrNull("username").orEmpty()
+            val password = ctx.formField("password") ?: ctx.jsonFieldOrNull("password").orEmpty()
+            val account = adminAccounts.authenticate(username, password)
+            if (account == null) {
+                val message = "账号或密码不正确"
+                if (ctx.header("Content-Type")?.contains("json") == true) {
+                    ctx.asText(
+                        """{"code":${ApiCodes.BAD_CREDENTIALS},"message":"$message","data":null}""",
+                        "application/json; charset=utf-8",
+                        401,
+                    )
+                } else {
+                    ctx.asHtml(AdminLoginPage.html(message, username), 401)
+                }
+            } else {
+                val sessionId = adminSessions.create(account.id, account.username, account.role)
+                ctx.addResponseHeader(
+                    "Set-Cookie",
+                    "${AdminSessionStore.COOKIE}=$sessionId; Path=/; HttpOnly; SameSite=Lax; Max-Age=${AdminSessionStore.TTL_HOURS * 3600}",
+                )
+                if (ctx.header("Content-Type")?.contains("json") == true) {
+                    okBody(account.toAdminAccountDto(), ctx.requestId)
+                } else {
+                    ctx.redirect("/")
+                }
+            }
+        }
+        router.delete("$PREFIX/admin/session") { ctx ->
+            adminSessions.revoke(ctx.header("X-Admin-Session"))
+            ctx.addResponseHeader(
+                "Set-Cookie",
+                "${AdminSessionStore.COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+            )
+            okEmptyObject(ctx.requestId)
+        }
+        // 当前登录的后台管理员（侧栏显示名字 / 隐藏「账号管理」入口用）
+        router.get("$PREFIX/admin/me") { ctx ->
+            val session = ctx.requireAdmin()
+            okBody(
+                AdminMeDto(
+                    id = session?.accountId.orEmpty(),
+                    username = session?.username ?: ctx.adminActorName(),
+                    role = session?.role ?: "super",
+                    isSuper = session?.isSuper ?: true,
+                ),
+                ctx.requestId,
+            )
+        }
+
+        // ---------------------------------------------------- 管理员账号管理（仅超级管理员，P16）
+        router.get("$PREFIX/admin/accounts") { ctx ->
+            ctx.requireSuper()
+            okBody(AdminAccountListDto(items = adminAccounts.all().map { it.toAdminAccountDto() }), ctx.requestId)
+        }
+        router.post("$PREFIX/admin/accounts") { ctx ->
+            ctx.requireSuper()
+            val body = ctx.decodeBody<AdminCreateAccountBody>()
+            val username = body.username.trim()
+            if (username.length < 2) throw ApiException(ApiCodes.BAD_PARAM, "账号至少 2 个字符")
+            if (adminAccounts.byUsername(username) != null) {
+                throw ApiException(ApiCodes.EMAIL_TAKEN, "这个账号已经存在")
+            }
+            val generated = body.password.trim().ifEmpty { AdminAccountStore.randomPassword(16) }
+            if (generated.length < 6) throw ApiException(ApiCodes.BAD_PARAM, "密码至少 6 位")
+            val account = adminAccounts.create(
+                username = username,
+                password = generated,
+                displayName = body.displayName,
+                role = body.role,
+            )
+            okBody(
+                account.toAdminAccountDto().copy(initialPassword = generated.takeIf { body.password.isBlank() }),
+                ctx.requestId,
+            )
+        }
+        router.patch("$PREFIX/admin/accounts/{id}") { ctx ->
+            val session = ctx.requireSuper()
+            val id = ctx.param("id")
+            val body = ctx.decodeBody<AdminUpdateAccountBody>()
+            val target = adminAccounts.byId(id) ?: throw ApiException(ApiCodes.NOT_FOUND, "账号不存在", 404)
+            // 不能把自己降级 / 禁用，避免把自己锁在门外
+            if (session != null && session.accountId == id) {
+                if (body.role != null && body.role != "super") {
+                    throw ApiException(ApiCodes.FORBIDDEN, "不能把自己降级成普通管理员", 403)
+                }
+                if (body.disabled == true) throw ApiException(ApiCodes.FORBIDDEN, "不能禁用自己", 403)
+            }
+            // 最后一个超管不能被降级/禁用/删除
+            if (target.isSuper && (body.role == "admin" || body.disabled == true) && adminAccounts.superCount() <= 1) {
+                throw ApiException(ApiCodes.FORBIDDEN, "至少要保留一个可用的超级管理员", 403)
+            }
+            val updated = adminAccounts.update(
+                id = id,
+                displayName = body.displayName,
+                role = body.role,
+                disabled = body.disabled,
+                password = body.password?.takeIf { it.isNotBlank() },
+            ) ?: throw ApiException(ApiCodes.NOT_FOUND, "账号不存在", 404)
+            if (body.disabled == true || !body.password.isNullOrBlank()) adminSessions.revokeAccount(id)
+            okBody(updated.toAdminAccountDto(), ctx.requestId)
+        }
+        router.delete("$PREFIX/admin/accounts/{id}") { ctx ->
+            val session = ctx.requireSuper()
+            val id = ctx.param("id")
+            val target = adminAccounts.byId(id) ?: throw ApiException(ApiCodes.NOT_FOUND, "账号不存在", 404)
+            if (session != null && session.accountId == id) {
+                throw ApiException(ApiCodes.FORBIDDEN, "不能删除自己", 403)
+            }
+            if (target.isSuper && adminAccounts.superCount() <= 1) {
+                throw ApiException(ApiCodes.FORBIDDEN, "至少要保留一个超级管理员", 403)
+            }
+            adminAccounts.delete(id)
+            adminSessions.revokeAccount(id)
+            okEmptyObject(ctx.requestId)
         }
 
         // ------------------------------------------------------------ 管理后台（无鉴权）
@@ -304,6 +524,18 @@ object Routes {
         }
         router.get("/api/v1/admin/endpoints") { ctx -> okBody(admin.endpoints(), ctx.requestId) }
         router.get("/api/v1/admin/schools") { ctx -> okBody(school.catalog(), ctx.requestId) }
+        // 后台「学校名单」页：把 2.6 万条按类型 + 关键字分页列出来（不再只给计数）
+        router.get("/api/v1/admin/schools/items") { ctx ->
+            okBody(
+                school.page(
+                    type = ctx.query("type") ?: "university",
+                    query = ctx.query("q"),
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                ),
+                ctx.requestId,
+            )
+        }
 
         // ---------------------------------------------------- 邮箱系统（配置 / 模板 / 日志）
         router.get("/api/v1/admin/mail") { ctx -> okBody(mail.overview(), ctx.requestId) }
@@ -473,11 +705,110 @@ object Routes {
             )
         }
 
+        // ==================================================================================
+        // P16：审计可编辑 / 可删除 / 可清空（客户端仍只读；后台管理员操作，全部留运营审计）
+        // ==================================================================================
+        router.get("/api/v1/admin/dorm-events") { ctx ->
+            okBody(
+                ops.dormEventPage(
+                    type = ctx.query("type"),
+                    query = ctx.query("q"),
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                ),
+                ctx.requestId,
+            )
+        }
+        router.patch("/api/v1/admin/dorm-events/{id}") { ctx ->
+            okBody(
+                ops.editDormEvent(
+                    ctx.param("id"), ctx.decodeBody<AdminAuditPatchBody>(),
+                    ctx.adminActorName(), ctx.clientIp, ctx.requestId,
+                ),
+                ctx.requestId,
+            )
+        }
+        router.delete("/api/v1/admin/dorm-events/{id}") { ctx ->
+            ops.deleteDormEvent(ctx.param("id"), ctx.clientIp, ctx.requestId)
+            okEmptyObject(ctx.requestId)
+        }
+        router.delete("/api/v1/admin/dorm-events") { ctx ->
+            val removed = ops.clearDormEvents(ctx.query("type"), ctx.clientIp, ctx.requestId)
+            okBody(AdminClearResultDto(removed = removed), ctx.requestId)
+        }
+
+        // 运营审计：编辑 / 删除 / 清空只给超级管理员
+        router.patch("/api/v1/admin/audit-ops/{id}") { ctx ->
+            ctx.requireSuper()
+            okBody(ops.editAdminAudit(ctx.param("id"), ctx.decodeBody<AdminAuditPatchBody>()), ctx.requestId)
+        }
+        router.delete("/api/v1/admin/audit-ops/{id}") { ctx ->
+            ctx.requireSuper()
+            ops.deleteAdminAudit(ctx.param("id"))
+            okEmptyObject(ctx.requestId)
+        }
+        router.delete("/api/v1/admin/audit-ops") { ctx ->
+            ctx.requireSuper()
+            val removed = ops.clearAdminAudits(
+                action = ctx.query("action"),
+                targetType = ctx.query("targetType"),
+                actor = ctx.adminActorName(),
+            )
+            okBody(AdminClearResultDto(removed = removed), ctx.requestId)
+        }
+
+        // 版本链 commit：删一版 / 清空历史（都会重算整条链，verify 仍通过）
+        router.delete("/api/v1/admin/expenses/{id}/commits/{version}") { ctx ->
+            val version = ctx.param("version").toIntOrNull()
+                ?: throw ApiException(ApiCodes.BAD_PARAM, "version 必须是数字")
+            okBody(ops.deleteCommit(ctx.param("id"), version, ctx.clientIp, ctx.requestId), ctx.requestId)
+        }
+        router.delete("/api/v1/admin/expenses/{id}/commits") { ctx ->
+            okBody(ops.clearCommits(ctx.param("id"), ctx.clientIp, ctx.requestId), ctx.requestId)
+        }
+
+        // ==================================================================================
+        // P16：默认头像（后台上传 → 下发；客户端 `GET /avatars/presets` 里就能选到）
+        // ==================================================================================
+        router.get("/api/v1/admin/avatars") { ctx ->
+            val items = avatars.all().map { it.toAdminAvatarDto(avatars) }
+            okBody(AdminAvatarListDto(version = avatars.version(), items = items), ctx.requestId)
+        }
+        router.post("/api/v1/admin/avatars") { ctx ->
+            val body = ctx.decodeBody<AdminAvatarCreateBody>()
+            val bytes = avatars.decodeBase64(body.dataBase64)
+            val item = avatars.add(name = body.name, bytes = bytes, mime = body.mime)
+            okBody(item.toAdminAvatarDto(avatars), ctx.requestId)
+        }
+        router.patch("/api/v1/admin/avatars/{id}") { ctx ->
+            val body = ctx.decodeBody<AdminAvatarPatchBody>()
+            val item = avatars.update(ctx.param("id"), body.name, body.enabled, body.order)
+                ?: throw ApiException(ApiCodes.NOT_FOUND, "头像不存在", status = 404)
+            okBody(item.toAdminAvatarDto(avatars), ctx.requestId)
+        }
+        router.delete("/api/v1/admin/avatars/{id}") { ctx ->
+            if (!avatars.delete(ctx.param("id"))) {
+                throw ApiException(ApiCodes.NOT_FOUND, "头像不存在", status = 404)
+            }
+            okEmptyObject(ctx.requestId)
+        }
+        router.post("/api/v1/admin/avatars/publish") { ctx ->
+            val version = avatars.publish()
+            okBody(kotlinx.serialization.json.buildJsonObject { put("version", version) }, ctx.requestId)
+        }
+
         // ------------------------------------------------------- Web 终端（容器内 shell）
-        router.get("/api/v1/admin/terminal") { ctx -> okBody(terminal.info(), ctx.requestId) }
+        router.get("/api/v1/admin/terminal") { ctx ->
+            okBody(terminal.info(ctx.adminSessionId ?: "ops-terminal"), ctx.requestId)
+        }
         router.post("/api/v1/admin/terminal/exec") { ctx ->
             okBody(
-                terminal.exec(ctx.decodeBody<AdminTerminalExecBody>(), ctx.clientIp, ctx.requestId),
+                terminal.exec(
+                    ctx.adminSessionId ?: "ops-terminal",
+                    ctx.decodeBody<AdminTerminalExecBody>(),
+                    ctx.clientIp,
+                    ctx.requestId,
+                ),
                 ctx.requestId,
             )
         }

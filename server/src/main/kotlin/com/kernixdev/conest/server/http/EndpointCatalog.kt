@@ -28,8 +28,12 @@ object EndpointCatalog {
         put("GET /api/v1/me", Hint("当前用户资料（昵称 / 头像 / 学校）", APP))
         put("PATCH /api/v1/me", Hint("改昵称 / 头像 / 学校（null = 不改）", APP))
         put("GET /api/v1/me/removed", Hint("我最近被哪些宿舍移出：被移除提示页的数据源", APP))
-        put("GET /api/v1/avatars/presets", Hint("内置头像地址列表（我的 → 预设头像）", APP))
-        put("POST /api/v1/files/upload-ticket", Hint("模拟 OpenList 直传票据（stub，不真的上传）", APP))
+        put("PUT /api/v1/me/pay-qr", Hint("设置 / 清除我的收款码（fileId 空 = 清除）", APP))
+        put("GET /api/v1/avatars/presets", Hint("内置头像列表：8 张服务端渲染的 PNG（相对路径 + 中文名）", APP))
+        put("GET /api/v1/avatars/preset/{n}.png", Hint("内置头像本体（PNG，公开，可缓存一天）", APP))
+        put("POST /api/v1/files/upload-ticket", Hint("开文件直传票据：≤5 MB，返回 fileId / uploadUrl / 可显示的签名地址", APP))
+        put("PUT /api/v1/files/{id}", Hint("上传文件原始字节（octet-stream，只能传自己开的票）", APP))
+        put("GET /api/v1/files/{id}", Hint("读回文件：带 sig 签名（img/Coil）或有效登录令牌", APP))
 
         // ---------------------------------------------------------------- 宿舍
         put("POST /api/v1/dorms", Hint("创建宿舍：创建者成为宿舍长，返回 6 位邀请码", APP))
@@ -58,6 +62,12 @@ object EndpointCatalog {
         put("POST /api/v1/expenses/{id}/restore", Hint("撤销作废：追加 restore commit", APP))
         put("GET /api/v1/expenses/{id}/history", Hint("版本历史：全部 commit（order=asc 可升序）", BOTH))
         put("GET /api/v1/expenses/{id}/verify", Hint("链校验：服务端按 canonical 规则重算整条链", BOTH))
+        // P15：凭据附件 + 已还 / 未还
+        put("POST /api/v1/expenses/{id}/attachments", Hint("挂一个已上传的文件当凭据（图片或 ≤5 MB 文件，单笔最多 6 个）", APP))
+        put("DELETE /api/v1/expenses/{id}/attachments/{attachmentId}", Hint("删除凭据（上传者或宿舍长）", APP))
+        put("POST /api/v1/expenses/{id}/settle/request", Hint("欠款人点「我已转账」：标记待确认，可附凭据与留言", APP))
+        put("POST /api/v1/expenses/{id}/settle/confirm", Hint("付款人 / 宿舍长确认收到钱：标记已还清", APP))
+        put("POST /api/v1/expenses/{id}/settle/reject", Hint("付款人驳回还款：回到未还并记原因", APP))
 
         // ---------------------------------------------------------------- 学校 / 实时
         put("GET /api/v1/schools/catalog", Hint("学校名单版本号（客户端比对后决定是否下载）", APP))
@@ -82,6 +92,7 @@ object EndpointCatalog {
         put("GET /api/v1/admin/audit", Hint("全站宿舍审计时间线（可按 type 过滤）", ADMIN))
         put("GET /api/v1/admin/endpoints", Hint("接口清单 + 本表说明（接口实验室的数据源）", ADMIN))
         put("GET /api/v1/admin/schools", Hint("学校名单版本与数量（同 /schools/catalog）", ADMIN))
+        put("GET /api/v1/admin/schools/items", Hint("学校名单逐条分页：type=middle|university，q 搜校名/省份/城市", ADMIN))
 
         // ---------------------------------------------------------------- 邮箱系统
         put("GET /api/v1/admin/mail", Hint("邮箱系统总览：SMTP 配置 + 模板 + 今日统计", ADMIN))

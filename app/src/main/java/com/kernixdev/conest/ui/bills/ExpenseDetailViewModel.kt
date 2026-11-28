@@ -14,6 +14,7 @@ import com.kernixdev.conest.core.validation.ExpenseChainResult
 import com.kernixdev.conest.core.validation.ExpenseCommitEntry
 import com.kernixdev.conest.core.validation.ExpenseCommitPayload
 import com.kernixdev.conest.data.repository.ExpenseRepository
+import com.kernixdev.conest.data.repository.FileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +42,14 @@ data class ExpenseDetailUiState(
     val restoring: Boolean = false,
     /** 作废/恢复失败的中文原因（例如「只有宿舍长可以作废账单」）。 */
     val actionError: String? = null,
+    /** P15：凭据上传中（头像/收款码/凭据共用同一套直传）。 */
+    val uploading: Boolean = false,
+    /** P15：还款状态请求进行中（我已转账 / 确认 / 驳回）。 */
+    val settling: Boolean = false,
+    /** P15：还款相关的失败原因（与作废/恢复分开，避免串行覆盖）。 */
+    val settleError: String? = null,
+    /** P15：还款操作成功后的轻提示（3 秒自动消失）。 */
+    val settleNotice: String? = null,
 )
 
 /**
@@ -49,7 +58,10 @@ data class ExpenseDetailUiState(
  * 历史拉回来后在客户端按 `ExpenseChain` 重算整链（与服务端同一套 canonical 规则），
  * 第一个对不上的版本会被标出来（`brokenAtVersion`）。
  */
-class ExpenseDetailViewModel(private val repository: ExpenseRepository) : ViewModel() {
+class ExpenseDetailViewModel(
+    private val repository: ExpenseRepository,
+    private val files: FileRepository,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(ExpenseDetailUiState())
     val state: StateFlow<ExpenseDetailUiState> = _state.asStateFlow()
@@ -136,6 +148,154 @@ class ExpenseDetailViewModel(private val repository: ExpenseRepository) : ViewMo
         _state.value = ExpenseDetailUiState()
     }
 
+    // ------------------------------------------------------------------ P15：凭据附件
+
+    /**
+     * 上传并挂一个凭据（图片 / 小票 / 任意 ≤5 MB 文件）。
+     *
+     * 两步：`POST /files/upload-ticket` + `PUT /files/{id}` 拿到 `fileId`，
+     * 再 `POST /expenses/{id}/attachments` 挂到账单上。成功后静默重拉详情。
+     */
+    fun attachFile(bytes: ByteArray, name: String, mime: String) {
+        val id = currentId ?: return
+        if (_state.value.uploading) return
+        viewModelScope.launch {
+            _state.update { it.copy(uploading = true, settleError = null) }
+            when (val uploaded = files.upload(bytes, name, mime, purpose = "expense_attachment")) {
+                is ApiResult.Success -> {
+                    when (
+                        val result = repository.attach(
+                            id = id,
+                            fileId = uploaded.data.fileId,
+                            name = name,
+                            mime = mime,
+                            sizeBytes = bytes.size.toLong(),
+                        )
+                    ) {
+                        is ApiResult.Success -> {
+                            _state.update {
+                                it.copy(uploading = false, expense = result.data, settleNotice = "凭据已添加")
+                            }
+                            loadHistory(id)
+                        }
+
+                        is ApiResult.Failure -> _state.update {
+                            it.copy(uploading = false, settleError = result.error.message)
+                        }
+                    }
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(uploading = false, settleError = uploaded.error.message)
+                }
+            }
+        }
+    }
+
+    /** 删除一个凭据（上传者本人或宿舍长；服务端会再校验一次）。 */
+    fun removeAttachment(attachmentId: String) {
+        val id = currentId ?: return
+        viewModelScope.launch {
+            when (val result = repository.detach(id = id, attachmentId = attachmentId)) {
+                is ApiResult.Success -> _state.update { it.copy(expense = result.data, settleNotice = "凭据已删除") }
+                is ApiResult.Failure -> _state.update { it.copy(settleError = result.error.message) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ P15：还款状态
+
+    /**
+     * 「我已转账」：把状态推到 `pending`，等付款人确认。
+     *
+     * [proofBytes] 非空时先上传（可附转账截图），再标记；`note` 是给付款人看的留言。
+     */
+    fun requestSettle(proofBytes: ByteArray?, proofName: String, proofMime: String, note: String) {
+        val id = currentId ?: return
+        if (_state.value.settling) return
+        viewModelScope.launch {
+            _state.update { it.copy(settling = true, settleError = null) }
+            var proofFileId = ""
+            if (proofBytes != null && proofBytes.isNotEmpty()) {
+                when (val uploaded = files.upload(proofBytes, proofName, proofMime, purpose = "expense_attachment")) {
+                    is ApiResult.Success -> proofFileId = uploaded.data.fileId
+                    is ApiResult.Failure -> {
+                        _state.update { it.copy(settling = false, settleError = uploaded.error.message) }
+                        return@launch
+                    }
+                }
+            }
+            when (val result = repository.requestSettle(id = id, proofFileId = proofFileId, note = note)) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(settling = false, expense = result.data, settleNotice = "已标记「我已转账」，等付款人确认")
+                    }
+                    loadHistory(id)
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(settling = false, settleError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /** 付款人 / 宿舍长确认收到钱 → `settled`。 */
+    fun confirmSettle() {
+        val id = currentId ?: return
+        if (_state.value.settling) return
+        viewModelScope.launch {
+            _state.update { it.copy(settling = true, settleError = null) }
+            when (val result = repository.confirmSettle(id)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(settling = false, expense = result.data, settleNotice = "已确认收款，账单标记已还清")
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(settling = false, settleError = result.error.message)
+                }
+            }
+        }
+    }
+
+    /** 付款人驳回还款（回到未还，附原因）。 */
+    fun rejectSettle(reason: String) {
+        val id = currentId ?: return
+        if (_state.value.settling) return
+        viewModelScope.launch {
+            _state.update { it.copy(settling = true, settleError = null) }
+            when (val result = repository.rejectSettle(id, reason)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(settling = false, expense = result.data, settleNotice = "已驳回，账单回到未还")
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(settling = false, settleError = result.error.message)
+                }
+            }
+        }
+    }
+
+    fun clearNotice() = _state.update { it.copy(settleNotice = null, settleError = null) }
+
+    /** P16：一键催收（写宿舍审计；服务端没有推送通道，对方下次打开就能看到）。 */
+    fun remind() {
+        val id = currentId ?: return
+        if (_state.value.settling) return
+        viewModelScope.launch {
+            _state.update { it.copy(settling = true, settleError = null) }
+            when (val result = repository.remind(id)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(settling = false, settleNotice = "已提醒：对方下次打开就能看到")
+                }
+
+                is ApiResult.Failure -> _state.update {
+                    it.copy(settling = false, settleError = result.error.message)
+                }
+            }
+        }
+    }
+
     private fun loadHistory(id: String) {
         viewModelScope.launch {
             _state.update { it.copy(historyLoading = true, historyError = null, chainChecking = true) }
@@ -194,7 +354,9 @@ class ExpenseDetailViewModel(private val repository: ExpenseRepository) : ViewMo
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer { ExpenseDetailViewModel(AppGraph.expenseRepository) }
+            initializer {
+                ExpenseDetailViewModel(AppGraph.expenseRepository, AppGraph.fileRepository)
+            }
         }
     }
 }

@@ -62,8 +62,8 @@ USER conest
 VOLUME ["/data"]
 EXPOSE 8080
 
-# 打的是无鉴权的运维概览：容器活着且能读数据文件才算健康
+# 打公开的 /health：加了后台口令（P15）后 /admin/overview 会 401，不能用它当探针
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/api/v1/admin/overview > /dev/null || exit 1
+    CMD curl -fsS http://127.0.0.1:8080/api/v1/health > /dev/null || exit 1
 
 ENTRYPOINT ["/app/bin/server"]

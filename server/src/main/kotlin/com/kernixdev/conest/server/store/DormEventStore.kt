@@ -18,6 +18,15 @@ object DormEventTypes {
     const val TERM_UPDATED = "term.updated"
     const val TERM_DELETED = "term.deleted"
 
+    /** P15：账单凭据 / 还款状态（都不入版本链，但都留痕）。 */
+    const val EXPENSE_ATTACHMENT_ADDED = "expense.attachment_added"
+    const val EXPENSE_ATTACHMENT_REMOVED = "expense.attachment_removed"
+    const val EXPENSE_SETTLE_REQUESTED = "expense.settle_requested"
+    const val EXPENSE_SETTLE_CONFIRMED = "expense.settle_confirmed"
+    const val EXPENSE_SETTLE_REJECTED = "expense.settle_rejected"
+    /** P16：一键催收（客户端没有推送通道，这里留痕，对方下次打开能看到）。 */
+    const val EXPENSE_REMINDED = "expense.reminded"
+
     /** 全部合法取值（`GET /dorms/current/audit?type=` 的过滤白名单）。 */
     val ALL: List<String> = listOf(
         DORM_CREATED,
@@ -28,6 +37,12 @@ object DormEventTypes {
         TERM_CREATED,
         TERM_UPDATED,
         TERM_DELETED,
+        EXPENSE_ATTACHMENT_ADDED,
+        EXPENSE_ATTACHMENT_REMOVED,
+        EXPENSE_SETTLE_REQUESTED,
+        EXPENSE_SETTLE_CONFIRMED,
+        EXPENSE_SETTLE_REJECTED,
+        EXPENSE_REMINDED,
     )
 }
 
@@ -59,9 +74,13 @@ data class DormEventDb(
 )
 
 /**
- * 宿舍管理审计日志（`<dataDir>/dorm_events.json`）：**append-only**。
+ * 宿舍管理审计日志（`<dataDir>/dorm_events.json`）。
  *
- * 只有 [append] 会写文件，没有 update / delete 方法——审计不可改，这是设计约束，不是遗漏。
+ * **客户端只读**：没有任何写入/修改入口。
+ * 服务端默认只 [append]；P16 起**后台管理员**可以编辑 `detail` / 删除单条 / 按类型清空
+ * （用户明确要求「可清空的日志，不然越堆越多」）—— 所有这些操作本身仍然写一条运营审计
+ * （`admin_audit.json`），所以「谁清了什么」还是查得到。
+ *
  * 排序口径：`createdAt` 倒序，同一时间戳按写入顺序倒序（`withIndex` 兜底），保证分页稳定。
  */
 class DormEventStore(dataDir: File) {
@@ -134,6 +153,69 @@ class DormEventStore(dataDir: File) {
     @Synchronized
     fun recent(limit: Int): List<StoredDormEvent> =
         db.events.withIndex().sortedWith(NEWEST_FIRST).take(limit).map { it.value }
+
+    /** 跨宿舍的全量分页（后台「宿舍审计」页用，P16）。 */
+    @Synchronized
+    fun pageAll(
+        type: String?,
+        query: String?,
+        limit: Int,
+        cursor: String?,
+    ): Triple<List<StoredDormEvent>, String?, Int> {
+        val needle = query?.trim()?.lowercase().orEmpty()
+        val filtered = db.events
+            .withIndex()
+            .filter { type.isNullOrBlank() || it.value.type == type }
+            .filter { indexed ->
+                needle.isEmpty() || listOf(
+                    indexed.value.dormName, indexed.value.actorName, indexed.value.targetName,
+                    indexed.value.detail, indexed.value.type,
+                ).any { it.lowercase().contains(needle) }
+            }
+            .sortedWith(NEWEST_FIRST)
+            .map { it.value }
+        val offset = cursorOffset(cursor)
+        val page = filtered.drop(offset).take(limit.coerceIn(1, 200))
+        val consumed = offset + page.size
+        return Triple(page, if (consumed < filtered.size) "$CURSOR_PREFIX$consumed" else null, filtered.size)
+    }
+
+    /** P16：按 id 取一条（后台编辑前的 before 快照）。 */
+    @Synchronized
+    fun findById(id: String): StoredDormEvent? = db.events.firstOrNull { it.id == id }
+
+    /** P16：后台改一条审计的说明 / 类型（客户端仍只读）。 */
+    @Synchronized
+    fun update(id: String, detail: String? = null, type: String? = null): StoredDormEvent? {        val current = db.events.firstOrNull { it.id == id } ?: return null
+        val updated = current.copy(
+            detail = detail?.takeIf { it.isNotBlank() } ?: current.detail,
+            type = type?.trim()?.takeIf { it.isNotEmpty() } ?: current.type,
+        )
+        db = DormEventDb(events = db.events.map { if (it.id == id) updated else it })
+        persist()
+        return updated
+    }
+
+    /** P16：删掉一条。 */
+    @Synchronized
+    fun delete(id: String): Boolean {
+        if (db.events.none { it.id == id }) return false
+        db = DormEventDb(events = db.events.filterNot { it.id == id })
+        persist()
+        return true
+    }
+
+    /** P16：清空（可按 type 只清一类）；返回删掉多少条。 */
+    @Synchronized
+    fun clear(type: String? = null): Int {
+        val keep = if (type.isNullOrBlank()) emptyList() else db.events.filter { it.type != type }
+        val removed = db.events.size - keep.size
+        if (removed > 0) {
+            db = DormEventDb(events = keep)
+            persist()
+        }
+        return removed
+    }
 
     @Synchronized
     fun count(): Int = db.events.size

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,14 +7,36 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// 接口层开关：只改这里（或 gradle.properties 里的 conest.* 属性），不改代码。
-//   conest.mockApi    = true  → 走本地 Mock 数据源（默认，离线可跑）
-//   conest.mockApi    = false → 走真实后端（此时 conest.apiBaseUrl 必须可用）
-//   conest.apiBaseUrl = 真实后端网关地址，必须以 "/" 结尾
+// 接口层开关：后端地址全局只认一个变量，代码里没有任何硬编码的地址。
+//
+//   优先级：local.properties  →  gradle.properties  →  兜底值
+//   1) local.properties（本机私有，已 git 忽略）—— 日常换服务器只改这一行：
+//        conest.apiBaseUrl=http://192.168.1.20:8080/api/v1/
+//   2) gradle.properties（入库的出厂默认值，给别人的仓库用）
+//   3) 兜底 http://127.0.0.1:8080/api/v1/
+//
+//   末尾漏写 "/" 会自动补上；然后注入 BuildConfig.API_BASE_URL，
+//   由 core/config/AppConfig.kt 读取，最终交给 Retrofit 与 WebSocket。
 // ---------------------------------------------------------------------------
-val mockApi: Boolean = (providers.gradleProperty("conest.mockApi").orNull ?: "true").toBoolean()
-val apiBaseUrl: String = providers.gradleProperty("conest.apiBaseUrl").orNull
-    ?: "https://api.example.com/api/v1/"
+val localProperties = Properties()
+val localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.inputStream().use { stream -> localProperties.load(stream) }
+}
+
+/** 本机私有值优先，其次是入库的 gradle.properties，最后交给调用方兜底。 */
+val localApiBaseUrl: String? = localProperties.getProperty("conest.apiBaseUrl")?.takeIf { it.isNotBlank() }
+val localMockApi: String? = localProperties.getProperty("conest.mockApi")?.takeIf { it.isNotBlank() }
+
+/** 真实后端基地址（唯一真相）：末尾补 "/"，Mock 模式下不生效。 */
+val apiBaseUrl: String =
+    (localApiBaseUrl ?: providers.gradleProperty("conest.apiBaseUrl").orNull ?: "http://127.0.0.1:8080/api/v1/")
+        .trim()
+        .let { if (it.endsWith("/")) it else "$it/" }
+
+/** 是否走本地 Mock（默认 false：连自建服务端）。 */
+val mockApi: Boolean =
+    (localMockApi ?: providers.gradleProperty("conest.mockApi").orNull ?: "false").toBoolean()
 
 android {
     namespace = "com.kernixdev.conest"

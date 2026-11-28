@@ -28,6 +28,9 @@ object ApiCodes {
     /** 验证码发送过于频繁。 */
     const val TOO_FREQUENT = 1006
 
+    /** 无权执行该操作（不是文件所有者 / 不是付款人 / 不是宿舍长）。 */
+    const val FORBIDDEN = 1007
+
     /** 用户已在其他宿舍。 */
     const val ALREADY_IN_DORM = 2001
 
@@ -58,8 +61,17 @@ object ApiCodes {
     /** 账单已作废。 */
     const val EXPENSE_REVOKED = 3006
 
+    /** 当前结算状态不允许这个动作（例如已还清又想再确认一次）。 */
+    const val SETTLE_INVALID = 3007
+
+    /** 附件数量超上限（单笔账单最多 6 个）。 */
+    const val ATTACHMENT_LIMIT = 3008
+
     /** 上传票据失效（大小不在 (0, 5MB]）。 */
     const val UPLOAD_TICKET_INVALID = 4001
+
+    /** 文件超过 5 MB。 */
+    const val FILE_TOO_LARGE = 4002
 
     /** 服务端内部错误。 */
     const val INTERNAL = 5000
@@ -73,12 +85,13 @@ object ApiCodes {
     /** 业务码 → HTTP 状态码。 */
     fun httpStatus(code: Int): Int = when (code) {
         OK -> 200
-        BAD_PARAM, BAD_CODE, BAD_AMOUNT, NOT_MEMBER, UPLOAD_TICKET_INVALID -> 400
+        BAD_PARAM, BAD_CODE, BAD_AMOUNT, NOT_MEMBER, UPLOAD_TICKET_INVALID, SETTLE_INVALID -> 400
         BAD_CREDENTIALS, TOKEN_INVALID -> 401
-        NOT_LEADER -> 403
+        NOT_LEADER, FORBIDDEN -> 403
         INVALID_INVITE, NO_DORM, EXPENSE_NOT_FOUND, NOT_FOUND -> 404
         INVITE_EXPIRED -> 410
-        EMAIL_TAKEN, ALREADY_IN_DORM, VERSION_CONFLICT, EXPENSE_REVOKED -> 409
+        EMAIL_TAKEN, ALREADY_IN_DORM, VERSION_CONFLICT, EXPENSE_REVOKED, ATTACHMENT_LIMIT -> 409
+        FILE_TOO_LARGE -> 413
         TOO_FREQUENT -> 429
         INTERNAL -> 500
         REALTIME_NOT_IMPLEMENTED -> 501

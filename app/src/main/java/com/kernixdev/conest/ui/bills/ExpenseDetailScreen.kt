@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.kernixdev.conest.R
+import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.net.dto.ExpenseCommitDto
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
@@ -41,6 +42,7 @@ import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.common.StatusErrorCard
 import com.kernixdev.conest.ui.common.StatusHintCard
 import com.kernixdev.conest.ui.theme.ErrorRed
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -74,14 +76,30 @@ fun ExpenseDetailScreen(
     onRevoke: () -> Unit,
     onRestore: () -> Unit = {},
     onRefresh: () -> Unit,
+    /** P15：成员列表（用来找垫付人的收款码 + 判断谁是宿舍长）。 */
+    members: List<DormMemberDto> = emptyList(),
+    /** P15：当前用户 id（判断「我是不是付款人」）。 */
+    currentUserId: String = "",
+    /** P15：添加凭据（字节、文件名、MIME）。 */
+    onAttach: (ByteArray, String, String) -> Unit = { _, _, _ -> },
+    /** P15：删除凭据。 */
+    onRemoveAttachment: (String) -> Unit = {},
+    /** P15：「我已转账」（凭据可为空、文件名、MIME、留言）。 */
+    onRequestSettle: (ByteArray?, String, String, String) -> Unit = { _, _, _, _ -> },
+    /** P15：付款人确认收到钱。 */
+    onConfirmSettle: () -> Unit = {},
+    /** P15：付款人驳回（原因）。 */
+    onRejectSettle: (String) -> Unit = {},
+    /** P16：一键催收。 */
+    onRemind: () -> Unit = {},
 ) {
     var confirmRevoke by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     val expense = state.expense
 
-    Scaffold(
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
-            SmallTopAppBar(
+            SmallTopAppBar(color = Color.Transparent, 
                 title = stringResource(R.string.expense_detail_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -128,6 +146,37 @@ fun ExpenseDetailScreen(
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                             SplitCard(expense = expense)
+                        }
+
+                        // P15：还款状态（谁垫的、还了没、怎么还）+ 凭据附件
+                        SettlementCard(
+                            expense = expense,
+                            currentUserId = currentUserId,
+                            canManage = canManage,
+                            members = members,
+                            busy = state.settling,
+                            onRequestSettle = onRequestSettle,
+                            onConfirm = onConfirmSettle,
+                            onReject = onRejectSettle,
+                            onRemind = onRemind,
+                        )
+                        AttachmentsCard(
+                            expense = expense,
+                            uploading = state.uploading,
+                            currentUserId = currentUserId,
+                            canManage = canManage,
+                            onAdd = onAttach,
+                            onRemove = onRemoveAttachment,
+                        )
+                        state.settleNotice?.let { notice ->
+                            Text(
+                                text = notice,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                        state.settleError?.let { message ->
+                            Text(text = message, style = MiuixTheme.textStyles.footnote1, color = ErrorRed)
                         }
 
                         SectionLabel(
@@ -248,7 +297,7 @@ private fun ExpenseHeroCard(
 ) {
     val emptyNote = stringResource(R.string.bills_note_empty)
     val revoked = expense.isRevoked
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -342,7 +391,7 @@ private fun ExpenseHeroCard(
 /** 分摊卡：勾了几个人、每人应付多少（均分；余数从前面的人开始补 1 分）。 */
 @Composable
 private fun SplitCard(expense: ExpenseDto) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -403,7 +452,7 @@ private fun splitSummary(expense: ExpenseDto): String = if (expense.splits.isEmp
 /** 变更记录卡：链校验结论 + 每一版一行（最新在前，含动作、时间、操作人）。 */
 @Composable
 private fun HistoryCard(state: ExpenseDetailUiState) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -485,13 +534,14 @@ private fun ChainBadge(state: ExpenseDetailUiState) {
 @Composable
 private fun HistoryRow(commit: ExpenseCommitDto) {
     val op = commit.change.op
-    val opLabel = when (op) {
-        "create" -> stringResource(R.string.expense_op_create)
-        "revoke" -> stringResource(R.string.expense_op_revoke)
-        "restore" -> stringResource(R.string.expense_op_restore)
-        else -> stringResource(R.string.expense_op_edit)
+    // 按动作语义归类（`admin_revoke` 也算「作废」），不再按字面量兜底成「改」
+    val kind = ExpenseOpKind.of(op)
+    val opLabel = if (commit.isAdminAction) {
+        stringResource(R.string.expense_op_admin_prefix) + stringResource(kind.labelRes)
+    } else {
+        stringResource(kind.labelRes)
     }
-    val accent = opAccentColor(op)
+    val accent = kind.accent
     val dotColor = accent
     val badgeContainer = badgeContainerOf(accent)
     val badgeContent = accent
@@ -539,19 +589,27 @@ private fun HistoryRow(commit: ExpenseCommitDto) {
                     commit.snapshot.currency,
                 ),
                 style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = if (op == "revoke") {
+                color = if (kind == ExpenseOpKind.Revoke) {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 } else {
                     Color.Unspecified
                 },
             )
             // 创建那一版不需要列「变更字段」（五个字段本来就是它的全部内容）
-            if (op != "create" && commit.change.fields.isNotEmpty()) {
+            if (kind != ExpenseOpKind.Create && commit.change.fields.isNotEmpty()) {
                 Text(
                     text = stringResource(
                         R.string.expense_history_fields,
                         commit.change.fields.joinToString("、") { ExpenseValidation.fieldLabel(it) },
                     ),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            // 后台远程操作会带原因（「为什么作废 / 为什么改」），原样显示给用户看
+            if (commit.reason.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.expense_history_reason, commit.reason),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

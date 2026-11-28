@@ -5,11 +5,13 @@ import com.kernixdev.conest.core.net.ApiEnvelope
 import com.kernixdev.conest.core.net.AppJson
 import com.kernixdev.conest.core.net.AuthApi
 import com.kernixdev.conest.core.net.ConestApi
+import com.kernixdev.conest.core.net.dto.AttachFileRequest
 import com.kernixdev.conest.core.net.dto.AuthSessionDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
 import com.kernixdev.conest.core.net.dto.CreateExpenseRequest
+import com.kernixdev.conest.core.net.dto.DebtListDto
 import com.kernixdev.conest.core.net.dto.CreateTermRequest
 import com.kernixdev.conest.core.net.dto.CurrencyTotalDto
 import com.kernixdev.conest.core.net.dto.DormAuditEventDto
@@ -31,6 +33,9 @@ import com.kernixdev.conest.core.net.dto.JoinDormRequest
 import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
+import com.kernixdev.conest.core.net.dto.PayQrRequest
+import com.kernixdev.conest.core.net.dto.SettleRejectRequest
+import com.kernixdev.conest.core.net.dto.SettleRequestRequest
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
 import com.kernixdev.conest.core.net.dto.RemovedDormDto
@@ -348,13 +353,19 @@ class MockConestApi(
 
     // ------------------------------------------------------------------ 账单
 
-    override suspend fun expenses(limit: Int, cursor: String?, tz: String): ApiEnvelope<ExpenseListDto> {
+    override suspend fun expenses(
+        limit: Int,
+        cursor: String?,
+        tz: String,
+        settle: String?,
+    ): ApiEnvelope<ExpenseListDto> {
         delay(NETWORK_DELAY_MS)
         val user = currentUserOrNull() ?: return fail(1005, "登录状态已失效，请重新登录")
         val dorm = dormStore.currentDormOf(user.email) ?: return fail(2003, "还没有加入宿舍")
 
         val pageSize = limit.coerceIn(1, MAX_PAGE_SIZE)
         val offset = cursor?.removePrefix(CURSOR_PREFIX)?.toIntOrNull() ?: 0
+        // Mock 的还款状态固定在 dto 里由 settlement 决定；过滤口径与真实后端一致
         val all = expenseStore.listOf(dorm.id)
         val page = all.drop(offset).take(pageSize)
         val consumed = offset + page.size
@@ -366,6 +377,35 @@ class MockConestApi(
             ),
         )
     }
+
+    // ------------------------------------------------------------------ P15：Mock 的兜底
+    // 凭据上传 / 还款状态在 Mock 里没有落盘实现：返回一个明确的中文错误，
+    // 而不是静默成功（避免离线调试时误以为功能可用）。真实后端已完整实现。
+
+    override suspend fun setPayQr(body: PayQrRequest): ApiEnvelope<MeDto> =
+        fail(5000, "离线 Mock 不支持收款码，请连接真实后端")
+
+    override suspend fun uploadFile(id: String, body: okhttp3.RequestBody): ApiEnvelope<UploadTicketDto> =
+        fail(5000, "离线 Mock 不支持文件上传，请连接真实后端")
+
+    override suspend fun attachFile(id: String, body: AttachFileRequest): ApiEnvelope<ExpenseDto> =
+        fail(5000, "离线 Mock 不支持凭据附件，请连接真实后端")
+
+    override suspend fun detachFile(id: String, attachmentId: String): ApiEnvelope<ExpenseDto> =
+        fail(5000, "离线 Mock 不支持凭据附件，请连接真实后端")
+
+    override suspend fun requestSettle(id: String, body: SettleRequestRequest): ApiEnvelope<ExpenseDto> =
+        fail(5000, "离线 Mock 不支持还款状态，请连接真实后端")
+
+    override suspend fun confirmSettle(id: String): ApiEnvelope<ExpenseDto> =
+        fail(5000, "离线 Mock 不支持还款状态，请连接真实后端")
+
+    override suspend fun rejectSettle(id: String, body: SettleRejectRequest): ApiEnvelope<ExpenseDto> =
+        fail(5000, "离线 Mock 不支持还款状态，请连接真实后端")
+
+    override suspend fun debts(): ApiEnvelope<DebtListDto> = fail(5000, "离线 Mock 不支持债务汇总，请连接真实后端")
+
+    override suspend fun remind(id: String): ApiEnvelope<ExpenseDto> = fail(5000, "离线 Mock 不支持催收，请连接真实后端")
 
     override suspend fun createExpense(
         idempotencyKey: String,

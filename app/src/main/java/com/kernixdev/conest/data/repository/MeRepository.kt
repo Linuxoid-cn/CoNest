@@ -5,6 +5,7 @@ import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.apiCall
 import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.core.net.dto.PayQrRequest
 import com.kernixdev.conest.core.net.dto.RemovedDormDto
 import com.kernixdev.conest.core.net.dto.UpdateMeRequest
 import com.kernixdev.conest.core.net.dto.UploadTicketDto
@@ -37,11 +38,20 @@ class MeRepository(private val api: ConestApi) {
         purpose: String,
         contentType: String,
         sizeBytes: Long,
+        name: String = "",
     ): ApiResult<UploadTicketDto> = apiCall {
         api.requestUploadTicket(
-            UploadTicketRequest(purpose = purpose, contentType = contentType, sizeBytes = sizeBytes),
+            UploadTicketRequest(
+                purpose = purpose,
+                contentType = contentType,
+                sizeBytes = sizeBytes,
+                name = name,
+            ),
         )
     }
+
+    /** P15：设置 / 清除我的收款码（`fileId` 空 = 清除）。 */
+    suspend fun setPayQr(fileId: String): ApiResult<MeDto> = apiCall { api.setPayQr(PayQrRequest(fileId)) }
 
     /**
      * 我最近被移出的宿舍（`GET /me/removed`，倒序最多 5 条）。

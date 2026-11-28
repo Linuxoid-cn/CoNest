@@ -4,6 +4,84 @@
 
 > 每期一段：做了什么 / 怎么验证的 / 对应提交。细节看代码与 `docs/`，这里只留摘要。
 
+## P16 — 后台账号密码 + 账号管理 + 默认头像下发 + 审计可清空（2026-11-29）
+
+- **后台鉴权改成账号密码**（与客户端账号彻底隔离）：`AdminAccountStore`（`admin_accounts.json`，PBKDF2）；
+  首次启动建超管 **`CoNest`**，密码 16 位随机、**只在启动日志打印一次**；`AdminSessionStore` 内存会话 8 小时；
+  `POST /api/v1/admin/session` 表单/JSON 都收；cookie `conest_admin_session`（HttpOnly）、脚本 `X-Admin-Session`；
+  `adminToken` 退化为运维旁路（`X-Admin-Token`）。新增 `/login` 用户名+密码页。
+- **账号管理页（侧栏，仅超管）**：`admin/accounts` CRUD（新建时密码留空 = 服务端生成并只回一次）、
+  角色切换、禁用、重置密码、删除；防呆：不能删/降/禁自己，不能干掉最后一个可用超管，改密即踢会话。
+- **默认头像上传 / 下发页（侧栏）**：`AvatarLibraryStore`（`avatars.json` + `data/avatars/`）；
+  上传 base64（≤2 MB）、启停、排序、删除、`POST admin/avatars/publish` 版本 +1；
+  客户端 `GET /avatars/presets` = 内置 8 + 已启用上传项。
+- **审计 / commit 可编辑·删除·清空**：`admin/dorm-events`（改说明 / 删 / 按类型清空）、
+  `admin/audit-ops`（超管：改 / 删 / 清空，清空本身写 `audit.clear`）、
+  `DELETE admin/expenses/{id}/commits/{v}` 与 `…/commits`（`reseal` 重算整链，`verify` 仍通过，至少留 1 版）；
+  后台宿舍审计页加「编辑 / 删除 / 清空审计」按钮。
+- **并发**：`Executors.newFixedThreadPool(workerThreads=8)`；`TerminalService` cwd 按会话隔离。
+- **客户端离线**：`OfflineCache`（列表缓存 + 待发队列，同 `Idempotency-Key` 重放），断网可看、可记。
+- **还款增强**：`GET /expenses/debts` + `POST /expenses/{id}/remind` + 账单页「谁欠谁」卡 +
+  详情页「催一下」+ Excel 导出「还款状态」列（列数 9 → 10）。
+- **UI 修复**：记账页金额行改成 `¥` + TextField 的 Row 布局（不再歪、不贴左边）。
+- **测试**：服务端新增 16 条 JUnit（账号/文件/账单服务），`:server:test` 全绿；P16 脚本 24/24。
+- **验证**：容器重建后 `healthy`、121 条路由；`/api/v1/admin/accounts|avatars|dorm-events` 带会话 200、不带 401。
+
+## P15 — 后台鉴权 + 内置头像 + 凭据附件 + 已还/未还（2026-11-29，未提交）
+
+- **后台鉴权（体检 P0-1）**：`adminToken`（配置 / `-Dconest.adminToken` / `CONEST_ADMIN_TOKEN`）保护
+  `/` 与 `/api/v1/admin/**`（含 Web 终端）；`GET /login` 服务端渲染登录页 → `POST /api/v1/admin/session`
+  写 `Set-Cookie: conest_admin=<sha256(口令)>; HttpOnly; SameSite=Lax`；`DELETE` 登出；脚本用
+  `X-Admin-Token`。留空 = 不启用（本机开发）。新增公开 `GET /api/v1/health`，Docker healthcheck 改打它
+  （否则加口令后容器被判 unhealthy）；`web/app.js` 收到 401 自动跳登录页，侧栏加「退出后台」。
+- **服务端下发内置头像**：`image/PngEncoder`（手写 IHDR/IDAT/IEND + Deflater/CRC32，零依赖）+
+  `image/AvatarPresets`（8 张 256×256 渐变图，逐像素生成、进程内缓存）；
+  `GET /avatars/presets` 返回 8 条（相对路径 + 中文名），`GET /avatars/preset/{n}.png` 公开 + 缓存一天。
+  客户端选预设头像即 `PATCH /me`，Coil 直接显示相对路径（`AppConfig.absoluteUrl` 补 baseUrl）。
+- **文件直传（≤5 MB）**：`store/FileStore`（`files.json` + `data/files/<id>.bin`，原子写、按用途记录）+
+  `service/FileService`；`POST /files/upload-ticket` → `PUT /files/{id}`（原始字节）→
+  `GET /files/{id}?sig=<hmac>`（`<img>`/Coil 不带 token 也能取）；越权 `403`、超限 `4002`。
+- **账单凭据附件**：`StoredExpense.attachments` + `POST/DELETE /expenses/{id}/attachments`
+  （单笔最多 6 个、单个 ≤5 MB；任何成员可加，上传者或宿舍长可删；不写 commit，写宿舍审计）。
+- **已还 / 未还 / 待确认**：`StoredSettlement` 状态机 + `settle/{request,confirm,reject}`；
+  `GET /expenses?settle=`、`summary` 增 `unsettledTotals/pendingCount/settledCount`；
+  **默认未还、默认宿舍长垫付**（`payerId` 为空服务端取宿舍长）；作废的账不参与结算。
+- **每人自己的收款码**：`PUT /me/pay-qr`（直传后挂资料），成员列表带 `payQrUrl`（+ `isLeader`）。
+- **客户端**：账单页「全部/未还/待确认/已还」+ 行内徽标 + 顶部「还没还 ¥x」；详情页「还款」卡
+  （凭据/确认/驳回/看收款码）+「凭据」卡（缩略图/添加/删除）；「我的」页收款码；编辑页默认付款人=宿舍长；
+  头像与收款码改走真实直传（不再存本地 `file://`）。
+- **验证**：`verify-p15.ps1` **30/30 通过**；容器重建后 `healthy`、`/health` 200、无口令 401 / 带口令 200、
+  99 条路由；`:app:assembleDebug` + 37 条单测绿；模拟器实测「新建 → 我已转账 → 确认已收到 → 已还」全链路。
+
+## P14 — 地址单一来源 + 远程作废同步 + 仓库净化 + 视觉改版（2026-11-29，未提交）
+
+- **地址只有一个参数**：`local.properties`（本机私有、git 忽略）优先 → `gradle.properties`（出厂默认
+  `http://127.0.0.1:8080/api/v1/`）→ 兜底；`app/build.gradle.kts` 读配置、自动补末尾 `/`、注入
+  `BuildConfig.API_BASE_URL`；`AppConfig.apiBaseUrl` 是唯一入口，`AppConfig.realtimeUrlOf()` 派生 WebSocket
+  地址，`OkHttpRealtimeClient` 不再自己拼协议。小白教程见 `docs/server-address.md`。
+- **远程作废在客户端不显示（根因）**：服务端 `/api/v1/realtime` 仍是 501；旧轮询只比较「有没有新 id」，
+  所以改账/作废永远触发不了刷新 → 客户端停在旧快照。现在轮询算指纹 `id:version:status`（12s），
+  一变就 `refreshQuietly()` + `reloadCurrent()`；`ON_RESUME` 与切回「账单」tab 各同步一次。
+- **「后台作废」被渲染成「改」（根因）**：客户端用字面量 `when (op)` 匹配，`admin_revoke` 落进兜底。
+  新增 `ExpenseOpKind.of(op)`（`endsWith("revoke")` 等语义匹配）、徽标「后台作废 / 后台改 / 后台恢复」、
+  显示后台填的 `reason`；服务端 `ExpenseCommitDto` 增 `origin` / `reason`，后台作者显示「系统管理员」；
+  `AdminOpsService.patchBill` 在 PATCH 改状态时按语义写 `admin_revoke` / `admin_restore`（不再写 `admin_edit`）。
+- **仓库净化**：`PROJECT.md` / `CHANGELOG.md` / `server/README.md` / `server/config/application.properties`
+  里的测试宿舍名、邀请码、账号、内网 IP、本机绝对路径全部换成占位符；`HomeScreen` Preview 改示例数据；
+  新增 `tools/check-clean.ps1`（个人邮箱域名 / 内网 IP / 测试口令 / 绝对路径 / 私钥，0 命中才放行），
+  手册见 `docs/publish-clean.md`。
+- **后台学校名单逐条**：`GET /api/v1/admin/schools/items?type=&q=&limit=&cursor=`（校名/省份/城市搜索，
+  游标分页，单页 ≤200），页面加「高校 / 中学」分段、命中计数、复制校名、加载更多。
+- **视觉改版**：客户端配色改为云灰 `#F4F6FB` + 靛蓝 `#4C6FFF`（深色夜幕 `#12141A` / `#7C93FF`）、
+  `AmbientBackdrop` 冷+暖双柔光渐变、`AppShapes`（卡片 22 / 控件 14 / 徽标 10 / 全胶囊）、`AppCard`，
+  所有 `Scaffold`、`SmallTopAppBar` 透明化让渐变透出；后台 `app.css` 卡片 18dp、玻璃侧栏/顶栏、
+  KPI 渐变数字、nav 选中条、表格 hover、细滚动条。
+- **验收**：`:server:installDist` 绿；8091 预览 `admin/schools/items` 高校 3308 / 中学 25862，`q=北京`
+  命中 113；端到端脚本「注册 → 建房 → 记账 → 后台 PATCH → 后台作废」后客户端 `GET /expenses` 得
+  `status=revoked / lastOp=admin_revoke`，`GET /expenses/{id}/history` 里 v2 `origin=admin`、
+  v3 `op=admin_revoke / authorName=系统管理员`；`:app:assembleDebug` + 37 条单测绿；模拟器安装实测：
+  首页渐变底 + 大圆角卡片、账单页（作废徽标）、详情页「后台作废」徽标与原因。
+
 ## P0 — 工程改造与接口层（commit `b7fc589`）
 
 - 演示工程改造为 CoNest：包名 `com.kernixdev.conest`、应用名 CoNest，删除 26k 学校名单演示业务与 3 MB assets。
@@ -142,7 +220,7 @@
 - **Docker 化**：`server/Dockerfile`（多阶段：jdk 构建 `installDist` → jre 运行，`USER conest`、`VOLUME /data`、healthcheck）、`docker-compose.yml`（context 仓库根、8080、`conest-data`）、`.dockerignore`、`run.ps1`；Linux 三条命令部署。
 - **客户端对接**：`conest.mockApi=false` + `http://127.0.0.1:8080/api/v1/`，模拟器 `adb reverse tcp:8080 tcp:8080`；`ApiCall` 修正为**优先解析错误响应体里的业务码**（`2003/3002/3005/3006` 才能正确分流）；manifest 打开 `usesCleartextTraffic`（本地 http 开发）。
 - **单测**：新增 `InviteTtlTest`（5）、`BillExporterTest`（7），共 **37 条**全绿。
-- **验收**：Docker 镜像本机构建成功并运行（`Up (healthy)`）；客户端登录 → 建房（`Docker－Do－rm512`）→ 记 ¥66 → 导出 xlsx（openpyxl 校验 2 行 × 9 列、金额为数字）→ 仪表盘 `users=3 dorms=3 expenses=3 commits=3 audit=5`；`GET /` 返回仪表盘 HTML（含版本、计数、审计表、41 条路由）。
+- **验收**：Docker 镜像本机构建成功并运行（`Up (healthy)`）；客户端登录 → 建房（测试宿舍A）→ 记 ¥66 → 导出 xlsx（openpyxl 校验 2 行 × 9 列、金额为数字）→ 仪表盘计数与库内一致；`GET /` 返回仪表盘 HTML（含版本、计数、审计表、41 条路由）。
 
 ## P11 — 管理后台重设计 + 预留接口接线（commit `0278679`）
 
@@ -177,6 +255,17 @@
 - **Web 终端**：新增 `service/TerminalService` + `GET/POST /api/v1/admin/terminal`；`sh -c`（Windows `cmd /c`）执行、cwd 跨命令保留、`cd` 服务端解析、stdout/stderr 分流、200 000 字符上限、10s 超时强杀、stdin 立即关闭；`terminal.exec` 写入 `admin_audit.json`（命令原文 + exit code，输出不落库）；后台新增终端页（示例命令、历史、↑↓、Ctrl+L 清屏、深色控制台）。
 - **顺带修复**：`SystemInfoService` 在 Windows 上用 `cmd.exe --version` 会进交互模式把启动卡死，改为 `cmd /c ver`。
 - **验收**：`:server:installDist` 全绿；8090 预览 `system` / `dataFiles` / `85 条说明全登记` / 终端 `echo`、`cd`、`dir` 正常；8080 容器内 `ls -la /data`、`uname -a` 正常。
+
+## 修复 — 模拟器「网络不可用」（未提交）
+
+- 现象：App 里发送验证码 / 登录都提示网络不可用。
+- 排查：`adb reverse --list` 为空；补上 reverse 后设备侧能连上但**数据不转发**（host 监听收到 0 字节）；
+  `run-as com.kernixdev.conest nc 10.0.2.2 8080` 超时，而 shell（uid 2000）可通 —— 应用 UID 访问不了 10.0.2.2；
+  应用 UID 访问宿主机 LAN IP（形如 `192.168.x.x:8080`）返回 200。
+- 修复：`conest.apiBaseUrl` 改为宿主机 LAN IP；后来统一收敛到 `local.properties`（本机私有、不入库）；
+  `AppConfig` 去掉 10.0.2.2 自动改写并补充注释。
+- 验证：重装 APK 后 `GET /me → 200`、`POST /auth/login → 200`（随后 `/dorms/current`、`/expenses`、`summary` 全 200）、
+  `POST /auth/email/code → 200`，UI 显示「验证码已发送，请查收邮箱」。
 
 ## 文档体系（commit `93c864b`）
 

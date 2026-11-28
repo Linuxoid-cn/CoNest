@@ -15,6 +15,8 @@ data class MeDto(
     val nickname: String = "",
     val avatarUrl: String? = null,
     val school: String? = null,
+    /** 我的收款码（相对路径，P15）；没设置过为 null。 */
+    val payQrUrl: String? = null,
 )
 
 /** 注册 / 登录 / 刷新的统一会话响应（`docs/api.md` §2.2）。 */
@@ -39,11 +41,13 @@ data class EmailCodeDto(
     val devCode: String? = null,
 )
 
-/** 内置头像（stub：只固定 url，服务端没有静态资源）。 */
+/** 内置头像（服务端真实渲染的 PNG，`/api/v1/avatars/preset/{n}.png`）。 */
 @Serializable
 data class AvatarPresetDto(
     val id: String = "",
+    /** 相对路径（客户端拼 baseUrl 后交给 Coil）。 */
     val url: String = "",
+    val name: String = "",
 )
 
 /** `GET /avatars/presets` 响应。 */
@@ -52,13 +56,20 @@ data class AvatarPresetsDto(
     val items: List<AvatarPresetDto> = emptyList(),
 )
 
-/** `POST /files/upload-ticket` 响应（stub：模拟 OpenList 直传票据）。 */
+/**
+ * `POST /files/upload-ticket` 响应。
+ *
+ * `fileId` + `uploadUrl`（相对路径，客户端拼 baseUrl 后 PUT 原始字节）是本服务端自己的直传；
+ * `fileUrl` 是**可以直接显示**的带签名相对路径（头像 / 收款码 / 凭据都用它）。
+ */
 @Serializable
 data class UploadTicketDto(
+    val fileId: String = "",
     val uploadUrl: String = "",
     val method: String = "PUT",
     val headers: Map<String, String> = emptyMap(),
     val fileUrl: String = "",
+    val maxBytes: Long = 0L,
     val expiresAt: String? = null,
 )
 
@@ -93,6 +104,10 @@ data class DormMemberDto(
     val nickname: String = "",
     val avatarUrl: String? = null,
     val joinedAt: String = "",
+    /** 这个成员是不是当前宿舍长（P15：默认由宿舍长垫付，客户端据此选默认付款人）。 */
+    val isLeader: Boolean = false,
+    /** 该成员的收款码（相对路径，P15）；没设置为 null。 */
+    val payQrUrl: String? = null,
 )
 
 /** 成员列表响应：`joinedAt` 升序，同时间按 `id`。 */
@@ -346,6 +361,143 @@ data class AdminEndpointListDto(
     val items: List<AdminEndpointDto> = emptyList(),
 )
 
+// ---------------------------------------------------------------- 后台管理员账号（P16）
+
+/** 当前登录的后台管理员（`GET /api/v1/admin/me`）。 */
+@Serializable
+data class AdminMeDto(
+    val id: String = "",
+    val username: String = "",
+    val role: String = "admin",
+    val isSuper: Boolean = false,
+)
+
+/** 一个后台管理员账号（**不含密码哈希**）。 */
+@Serializable
+data class AdminAccountDto(
+    val id: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val role: String = "admin",
+    val isSuper: Boolean = false,
+    val disabled: Boolean = false,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val lastLoginAt: String? = null,
+    val mustChangePassword: Boolean = false,
+    /** 只有「新建时没填密码、由服务端生成」这一种情况会带回来一次。 */
+    val initialPassword: String? = null,
+)
+
+@Serializable
+data class AdminAccountListDto(
+    val items: List<AdminAccountDto> = emptyList(),
+)
+
+/** `POST /api/v1/admin/accounts`（仅超管）。 */
+@Serializable
+data class AdminCreateAccountBody(
+    val username: String = "",
+    val displayName: String = "",
+    /** `super` / `admin`。 */
+    val role: String = "admin",
+    /** 空 = 服务端随机生成 16 位，并在响应里回一次。 */
+    val password: String = "",
+)
+
+/** `PATCH /api/v1/admin/accounts/{id}`（仅超管；`null` = 不改）。 */
+@Serializable
+data class AdminUpdateAccountBody(
+    val displayName: String? = null,
+    val role: String? = null,
+    val disabled: Boolean? = null,
+    val password: String? = null,
+)
+
+// ---------------------------------------------------------------- 默认头像库（P16）
+
+/** 后台「默认头像」列表的一项。 */
+@Serializable
+data class AdminAvatarDto(
+    val id: String = "",
+    val name: String = "",
+    val url: String = "",
+    val mime: String = "image/png",
+    val sizeBytes: Long = 0L,
+    val enabled: Boolean = true,
+    val order: Int = 0,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class AdminAvatarListDto(
+    val version: Int = 1,
+    val items: List<AdminAvatarDto> = emptyList(),
+)
+
+/** `POST /api/v1/admin/avatars`：base64 上传（≤2 MB），后台表单用。 */
+@Serializable
+data class AdminAvatarCreateBody(
+    val name: String = "",
+    val mime: String = "image/png",
+    /** 可带 `data:image/png;base64,` 前缀。 */
+    val dataBase64: String = "",
+)
+
+/** `PATCH /api/v1/admin/avatars/{id}`。 */
+@Serializable
+data class AdminAvatarPatchBody(
+    val name: String? = null,
+    val enabled: Boolean? = null,
+    val order: Int? = null,
+)
+
+// ---------------------------------------------------------------- 审计编辑 / 清空（P16）
+
+/** `PATCH /api/v1/admin/audit/{id}` / `{id}` 为审计事件 id。 */
+@Serializable
+data class AdminAuditPatchBody(
+    val detail: String? = null,
+    val type: String? = null,
+)
+
+/** 清空审计的返回：删掉了多少条。 */
+@Serializable
+data class AdminClearResultDto(
+    val removed: Int = 0,
+)
+
+/** 后台「宿舍审计」跨宿舍分页（P16）。 */
+@Serializable
+data class AdminDormEventListDto(
+    val items: List<com.kernixdev.conest.server.store.StoredDormEvent> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+/**
+ * 「谁欠谁多少」（P16，客户端 `GET /expenses/debts`）。
+ *
+ * 只统计**未还**（`unsettled` + `pending`）且未作废的账单：把每笔账单按分摊人头拆开，
+ * 每一条表示「from 该给 to 多少」。不分摊的账 = 其余成员各摊一份（与 App 的口径一致：
+ * 账单页按人均分展示）。
+ */
+@Serializable
+data class DebtItemDto(
+    val fromMemberId: String = "",
+    val fromName: String = "",
+    val toMemberId: String = "",
+    val toName: String = "",
+    val currency: String = "CNY",
+    val amountMinor: Long = 0L,
+    val count: Int = 0,
+)
+
+@Serializable
+data class DebtListDto(
+    val items: List<DebtItemDto> = emptyList(),
+)
+
 /** 分摊里的一行：谁、应付多少分。 */
 @Serializable
 data class ExpenseSplitDto(
@@ -373,6 +525,53 @@ data class ExpenseDto(
     val lastOp: String = "",
     val category: String = "",
     val splits: List<ExpenseSplitDto> = emptyList(),
+    /** 还款状态（已还 / 未还 / 待确认）：P15 新增，不参与版本链。 */
+    val settlement: ExpenseSettlementDto = ExpenseSettlementDto(),
+    /** 凭据 / 小票等附件（P15 新增，不参与版本链；单笔最多 6 个、单个 ≤5 MB）。 */
+    val attachments: List<ExpenseAttachmentDto> = emptyList(),
+)
+
+/**
+ * 账单的还款状态（P15）。默认「未还」，付款人即垫付人。
+ *
+ * 流转：`unsettled` →（欠款人点「我已转账」并附凭据）`pending` →（付款人确认）`settled`；
+ * 付款人也可以驳回回 `unsettled`。作废的账不参与结算。
+ */
+@Serializable
+data class ExpenseSettlementDto(
+    /** `unsettled` / `pending` / `settled`。 */
+    val status: String = "unsettled",
+    val settledAt: String? = null,
+    val settledByEmail: String = "",
+    val settledByName: String = "",
+    /** 发起「我已还」的时间 / 人。 */
+    val requestedAt: String? = null,
+    val requestedByEmail: String = "",
+    val requestedByName: String = "",
+    /** 欠款人留言（「微信转了 87.9」之类）。 */
+    val requestNote: String = "",
+    /** 转账凭据（文件相对路径，可能为空）。 */
+    val proofUrl: String? = null,
+    val proofName: String = "",
+    /** 付款人驳回的原因。 */
+    val rejectReason: String = "",
+    val rejectedAt: String? = null,
+)
+
+/** 账单附件（P15）：支付凭据 / 小票 / 截图。 */
+@Serializable
+data class ExpenseAttachmentDto(
+    val id: String = "",
+    val name: String = "",
+    val mime: String = "application/octet-stream",
+    val sizeBytes: Long = 0L,
+    /** 相对路径（`/api/v1/files/xxx?sig=...`），客户端拼上自己的 baseUrl 即可显示。 */
+    val url: String = "",
+    val uploadedByEmail: String = "",
+    val uploadedByName: String = "",
+    val createdAt: String = "",
+    /** 是否图片（客户端决定画缩略图还是文件条）。 */
+    val isImage: Boolean = false,
 )
 
 /** `GET /expenses` 响应：`occurredAt` 倒序，`nextCursor == null` 表示没有更多。 */
@@ -408,6 +607,10 @@ data class ExpenseCommitDto(
     val authorId: String = "",
     val authorName: String = "",
     val createdAt: String = "",
+    /** `user`（用户自己操作）/ `admin`（管理后台远程操作）。客户端据此显示「后台作废」。 */
+    val origin: String = "user",
+    /** 后台动作填写的原因；用户动作留空。 */
+    val reason: String = "",
     val change: ExpenseChangeDto = ExpenseChangeDto(),
     val snapshot: ExpenseSnapshotDto = ExpenseSnapshotDto(),
 )
@@ -443,6 +646,12 @@ data class ExpenseSummaryDto(
     val end: String = "",
     val totals: List<CurrencyTotalDto> = emptyList(),
     val fallback: Boolean = false,
+    /** 同一区间内**还没还**的合计（P15：「我这个月还欠多少」）。 */
+    val unsettledTotals: List<CurrencyTotalDto> = emptyList(),
+    /** 同一区间内待付款人确认的笔数（P15）。 */
+    val pendingCount: Int = 0,
+    /** 同一区间内已还清的笔数（P15）。 */
+    val settledCount: Int = 0,
 )
 
 /** `GET /schools/catalog` 响应。 */
@@ -452,6 +661,31 @@ data class SchoolCatalogDto(
     val middleCount: Int = 0,
     val universityCount: Int = 0,
     val updatedAt: String? = null,
+)
+
+/** 学校名单里的一条（与 assets 同结构：`name / province / city / initial`）。 */
+@Serializable
+data class SchoolEntryDto(
+    val name: String = "",
+    val province: String = "",
+    val city: String = "",
+    val initial: String = "",
+)
+
+/**
+ * `GET /api/v1/admin/schools/items` 响应：后台「学校名单」页真正把学校名列出来。
+ *
+ * - `type`：`middle` / `university`；
+ * - `total`：这份名单的总条数；`matched`：命中关键字后的条数（没搜索时两者相等）；
+ * - `nextCursor`：`idx:<offset>`，为空表示到底了。
+ */
+@Serializable
+data class SchoolPageDto(
+    val type: String = "university",
+    val total: Int = 0,
+    val matched: Int = 0,
+    val items: List<SchoolEntryDto> = emptyList(),
+    val nextCursor: String? = null,
 )
 
 // ============================================================================================
@@ -499,9 +733,40 @@ data class UpdateMeBody(
 /** `POST /files/upload-ticket`。 */
 @Serializable
 data class UploadTicketBody(
+    /** `avatar` / `pay_qr` / `expense_attachment`。 */
     val purpose: String = "",
     val contentType: String = "",
     val sizeBytes: Long = 0L,
+    /** 原始文件名（展示用，也会用来兜底推断 MIME）。 */
+    val name: String = "",
+)
+
+/** `POST /expenses/{id}/attachments`：把已上传的文件挂到账单上。 */
+@Serializable
+data class AttachFileBody(
+    val fileId: String = "",
+    val name: String = "",
+    val mime: String = "",
+    val sizeBytes: Long = 0L,
+)
+
+/** `POST /expenses/{id}/settle/request`：欠款人点「我已转账」。 */
+@Serializable
+data class SettleRequestBody(
+    val proofFileId: String = "",
+    val note: String = "",
+)
+
+/** `POST /expenses/{id}/settle/reject`：付款人驳回。 */
+@Serializable
+data class SettleRejectBody(
+    val reason: String = "",
+)
+
+/** `PUT /me/pay-qr`：设置 / 清除我的收款码（`fileId` 空 = 清除）。 */
+@Serializable
+data class PayQrBody(
+    val fileId: String = "",
 )
 
 /** `POST /dorms`。 */

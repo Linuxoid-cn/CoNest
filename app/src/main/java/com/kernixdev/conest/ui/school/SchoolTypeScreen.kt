@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.data.model.SchoolType
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -42,9 +44,9 @@ fun SchoolTypeScreen(
     onPick: (SchoolType) -> Unit,
     onBack: () -> Unit,
 ) {
-    Scaffold(
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
-            SmallTopAppBar(
+            SmallTopAppBar(color = Color.Transparent, 
                 title = stringResource(R.string.school_type_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -95,7 +97,7 @@ private fun TypeCard(
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    Card {
+    AppCard {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

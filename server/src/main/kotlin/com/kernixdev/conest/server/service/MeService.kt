@@ -1,26 +1,33 @@
 package com.kernixdev.conest.server.service
 
-import com.kernixdev.conest.server.config.ServerConfig
 import com.kernixdev.conest.server.http.ApiCodes
 import com.kernixdev.conest.server.http.ApiException
 import com.kernixdev.conest.server.http.AvatarPresetDto
 import com.kernixdev.conest.server.http.AvatarPresetsDto
 import com.kernixdev.conest.server.http.MeDto
+import com.kernixdev.conest.server.http.PayQrBody
 import com.kernixdev.conest.server.http.UpdateMeBody
-import com.kernixdev.conest.server.http.UploadTicketBody
-import com.kernixdev.conest.server.http.UploadTicketDto
+import com.kernixdev.conest.server.image.AvatarPresets
+import com.kernixdev.conest.server.store.AvatarLibraryStore
+import com.kernixdev.conest.server.store.FileStore
 import com.kernixdev.conest.server.store.ProfileStore
 import com.kernixdev.conest.server.store.toMeDto
-import java.time.OffsetDateTime
 
 /**
  * 个人资料（`docs/api.md` §3）。
  *
  * `school` 只是个人资料字符串（离线名单存在客户端），服务端不校验它是否在名单里。
+ *
+ * P15 起这里还负责两件事：
+ * - **内置头像**：`GET /avatars/presets` 返回 8 张服务端真实渲染的 PNG（[AvatarPresets]），
+ *   不再是一串打不开的占位地址；URL 是相对路径，客户端拼上自己的 baseUrl 即可。
+ * - **收款码**：`PUT /me/pay-qr` 把一张已上传的图片挂到「我的资料」上，
+ *   宿舍成员列表会带出 `payQrUrl`，别人还钱时直接扫码。
  */
 class MeService(
     private val profiles: ProfileStore,
-    private val config: ServerConfig,
+    private val files: FileStore,
+    private val avatars: AvatarLibraryStore,
 ) {
 
     /** `GET /me`：以服务端用户表为准。 */
@@ -31,6 +38,7 @@ class MeService(
      * `PATCH /me`：只改出现的字段；`null` / 不出现 = 不修改。
      *
      * 返回**更新后的完整资料**，客户端据此刷新本地会话，不用再拉一次。
+     * `avatarUrl` 允许相对路径（内置头像）与 `https://` 两种形式。
      */
     @Synchronized
     fun patch(email: String, body: UpdateMeBody): MeDto {
@@ -52,45 +60,53 @@ class MeService(
     }
 
     /**
-     * `GET /avatars/presets`（stub）：固定 4 条地址。
+     * `PUT /me/pay-qr`：设置 / 清除我的收款码。
      *
-     * 服务端不提供静态图片（本期只打通链路），客户端 P2 起就没展示它们。
+     * 只认**自己上传、且已经上传完成**的图片；传空 `fileId` = 清除。
+     * 存的是带签名的相对路径（`/api/v1/files/xxx?sig=...`），换域名不用改历史数据。
      */
-    fun avatarPresets(): AvatarPresetsDto {
-        val base = "http://${config.host}:${config.port}/api/v1/avatars/preset"
-        val items = (1..PRESET_COUNT).map { index ->
-            val id = "preset_%02d".format(index)
-            AvatarPresetDto(id = id, url = "$base/$index.png")
+    @Synchronized
+    fun setPayQr(email: String, body: PayQrBody): MeDto {
+        val fileId = body.fileId.trim()
+        if (fileId.isEmpty()) {
+            val cleared = profiles.setPayQr(email, null)
+                ?: throw ApiException(ApiCodes.TOKEN_INVALID, "登录状态已失效，请重新登录")
+            return cleared.toMeDto()
         }
-        return AvatarPresetsDto(items = items)
+        val file = files.find(fileId) ?: throw ApiException(ApiCodes.BAD_PARAM, "图片不存在或票据已过期")
+        if (!file.uploaded) throw ApiException(ApiCodes.BAD_PARAM, "图片还没上传完成")
+        if (!file.ownerEmail.equals(email.trim(), ignoreCase = true)) {
+            throw ApiException(ApiCodes.FORBIDDEN, "只能用自己的收款码")
+        }
+        if (!FileStore.isImage(file.mime)) throw ApiException(ApiCodes.BAD_PARAM, "收款码必须是图片")
+        if (file.sizeBytes > FileStore.MAX_BYTES) {
+            throw ApiException(ApiCodes.FILE_TOO_LARGE, "图片不能超过 5 MB")
+        }
+        val updated = profiles.setPayQr(email, files.publicPath(file.id))
+            ?: throw ApiException(ApiCodes.TOKEN_INVALID, "登录状态已失效，请重新登录")
+        return updated.toMeDto()
     }
 
     /**
-     * `POST /files/upload-ticket`（stub）：模拟 OpenList 直传票据。
+     * `GET /avatars/presets`：内置 8 张 + **后台自己上传并启用的**（P16 的「默认头像下发」）。
      *
-     * 真实接入时换成 OpenList 的 `PUT` 地址与鉴权头；客户端拿票直传后把 `fileUrl` 回填 `PATCH /me`。
+     * 客户端每次打开「预设头像」都会拉一次，所以后台点「下发」后立刻生效（不用重启、不用改客户端）。
      */
-    fun uploadTicket(body: UploadTicketBody): UploadTicketDto {
-        if (body.sizeBytes <= 0L) throw ApiException(ApiCodes.UPLOAD_TICKET_INVALID, "图片读取失败，请重新选择")
-        if (body.sizeBytes > MAX_AVATAR_BYTES) {
-            throw ApiException(ApiCodes.UPLOAD_TICKET_INVALID, "图片过大，请选择 5 MB 以内的图片")
+    fun avatarPresets(): AvatarPresetsDto {
+        val builtin = AvatarPresets.all.map { preset ->
+            AvatarPresetDto(
+                id = preset.id,
+                url = "/api/v1/avatars/preset/${preset.index}.png",
+                name = preset.name,
+            )
         }
-        val stamp = System.currentTimeMillis()
-        return UploadTicketDto(
-            uploadUrl = "https://openlist.example.com/api/fs/put",
-            method = "PUT",
-            headers = mapOf(
-                "Authorization" to "Bearer mock-ticket-$stamp",
-                "Content-Type" to body.contentType.ifBlank { "image/jpeg" },
-            ),
-            fileUrl = "https://cdn.example.com/avatar/$stamp.jpg",
-            expiresAt = OffsetDateTime.now().plusMinutes(10).toString(),
-        )
+        val uploaded = avatars.enabled().map { item ->
+            AvatarPresetDto(id = item.id, url = avatars.publicPath(item), name = item.name)
+        }
+        return AvatarPresetsDto(items = builtin + uploaded)
     }
 
     private companion object {
         const val NICKNAME_MAX = 20
-        const val PRESET_COUNT = 4
-        const val MAX_AVATAR_BYTES = 5L * 1024L * 1024L
     }
 }

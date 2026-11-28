@@ -9,9 +9,93 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P13 全部完成，`main` 与 `origin/main` 同步（最新 commit 见 `git log --oneline -1`，工作区干净）。** 85 条服务端路由、37 条客户端单测全绿；管理后台收敛为 **9 个页面**（概览 / 宿舍与用户 / 账单审计 / 宿舍审计 / 邮箱系统 / 接口实验室 / 终端 / 学校名单 / 系统状态）。**下一步只等你选方向，没有进行中的任务。**
+**P0–P16 完成（P14/P15/P16 未提交，`main` 最新 commit `6eeebb1`）。** 121 条服务端路由、37 条客户端单测 + 16 条服务端单测全绿；
+管理后台 9 个页面**已加口令鉴权**（`adminToken`，浏览器登录页 + 脚本 `X-Admin-Token`）。
+本轮新增（P16）：**后台账号密码登录**（与 App 账号隔离、初始超管 `CoNest`、可加普通管理员、侧栏「账号管理」）、**默认头像上传/下发页**、**审计与 commit 可编辑/删除/清空**、**8 线程并发**、**离线缓存 + 待发队列**、**谁欠谁 + 催收 + Excel 还款列**、服务端 16 条单测。
+**详细说明见 [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md)；换服务器只改 `local.properties` 一行，见 [docs/server-address.md](docs/server-address.md)。**
 
-## 本期（P13）交接摘要
+## 本期（P16 · 2026-11-29）交接摘要
+
+- **后台改成账号密码登录（与客户端账号完全隔离）**：新增 `admin_accounts.json` + `AdminAccountStore`
+  （PBKDF2 摘要）；首次启动自动建超级管理员 **`CoNest`**，密码 **16 位随机**，**只在启动日志打印一次**
+  （库里只有哈希）。登录走 `POST /api/v1/admin/session`（表单或 JSON）→ 内存会话 8 小时 +
+  HttpOnly cookie `conest_admin_session`；`X-Admin-Session` 给脚本，`X-Admin-Token` 保留为运维旁路。
+- **账号管理（侧栏新页，仅超管）**：列表 / 新建（密码留空 = 服务端生成 16 位并只回一次）/
+  改角色 / 禁用 / 重置密码 / 删除；不能删/降/禁自己，不能干掉最后一个可用超管；改密即踢会话。
+- **默认头像「上传 → 下发」页（侧栏新页）**：`AvatarLibraryStore`（`avatars.json` + `data/avatars/`），
+  后台上传（base64，≤2 MB）→ 启用/停用/排序/删除 → 「下发」把版本 +1；客户端
+  `GET /avatars/presets` = 内置 8 张 + 已启用上传项（每次打开头像选择器都拉，立刻生效）。
+- **审计与 commit 可编辑 / 可删除 / 可清空**（客户端仍只读，后台才有权限）：
+  `admin/dorm-events`（列表/改说明/删单条/按类型清空）、`admin/audit-ops`（超管：改/删/清空，
+  清空本身也写 `audit.clear`）、`admin/expenses/{id}/commits/{v}` 与 `…/commits`（删一版 / 清空历史，
+  都 `reseal` 重算整链，`verify` 仍然通过；至少留 1 版）。
+- **服务端 8 线程并发**（体检 P1-1）：`workerThreads` 可配；先把 `TerminalService` 的 cwd 改成
+  **按会话隔离**（`adminSessionId`），`MailService` 本来就有 `@Synchronized`。
+- **客户端离线缓存 + 待发队列**（体检 P1-2）：最近一次列表落盘（断网用缓存渲染 + 顶部提示）；
+  记账网络失败进待发队列，`refresh` 时按同一 `Idempotency-Key` 重放。
+- **还款增强**（体检 P1-4 的第四项）：`GET /expenses/debts`（谁欠谁多少，按分摊人头）、
+  `POST /expenses/{id}/remind`（一键催收，写宿舍审计）、Excel 导出加「还款状态」列。
+- **修 UI 反馈**：新增/编辑账单的「币种符号 + 金额」不再用 TextField 的 `leadingIcon`，
+  改成 Row 自己排（左内边距 + 底部对齐），不再歪、不再贴着输入框最左边。
+- **服务端单测**（体检 P1-4）：`AdminAccountStoreTest`(5) / `FileStoreTest`(4) / `ExpenseServiceTest`(7)，
+  `:server:test` 16 条全绿；`ExpenseServiceTest` 直接用临时目录 + store，不起 HTTP。
+- **验证**：P16 脚本 24/24；容器重建后 `healthy`、121 条路由、初始化超管密码见 `docker logs`；
+  `:app:assembleDebug` + 37 条单测绿；模拟器复查记账页金额排版。
+
+## 上一期（P15）交接摘要
+
+- **后台鉴权（体检 P0-1 落地）**：`adminToken`（配置 / `-Dconest.adminToken` / `CONEST_ADMIN_TOKEN`）保护
+  `/` 与 `/api/v1/admin/**`；新增服务端渲染的 `/login` + `POST /api/v1/admin/session`（HttpOnly cookie
+  `conest_admin=sha256(口令)`）与 `DELETE` 登出；脚本用 `X-Admin-Token` 头。留空 = 不启用（本机开发）。
+  另加公开 `GET /api/v1/health` 给 Docker healthcheck（否则加口令后容器会被判 unhealthy）。
+- **服务端下发内置头像**：`GET /avatars/presets` 返回 8 张真实 PNG（`AvatarPresets` 逐像素生成 + 手写
+  PNG 编码，零依赖、不依赖 AWT/字体），`GET /avatars/preset/{n}.png` 公开可缓存；客户端点一下即
+  `PATCH /me`，Coil 直接显示（服务端不再返回打不开的占位地址）。
+- **文件直传（≤5 MB）**：`POST /files/upload-ticket` → `PUT /files/{id}`（原始字节，非 multipart）→
+  `GET /files/{id}?sig=<hmac>` 可显示。落 `data/files/<id>.bin` + `files.json`；签名密钥复用 `secret.key`。
+- **账单凭据附件**：`POST/DELETE /expenses/{id}/attachments`，图片/小票/PDF 都行，单笔最多 6 个、
+  单个 ≤5 MB；任何成员可加，上传者或宿舍长可删；不写 commit 但写宿舍审计。
+- **已还 / 未还 / 待确认**：`settlement` 状态机（`unsettled → pending → settled`，可驳回），
+  `POST /expenses/{id}/settle/{request,confirm,reject}`；列表 `?settle=` 过滤、统计加
+  `unsettledTotals/pendingCount/settledCount`；**默认未还、默认由宿舍长垫付**（服务端 `payerId` 为空即取
+  宿舍长，客户端默认付款人也选宿舍长）。
+- **每人自己的收款码**：`PUT /me/pay-qr`（图片直传后挂到资料），成员列表带 `payQrUrl`；
+  详情页「看收款码」直接显示垫付人的码，扫码转账。
+- **客户端 UI**：账单页加「全部 / 未还 / 待确认 / 已还」+ 行内「已还 / 待确认」徽标 + 顶部「还没还 ¥x」；
+  详情页新增「还款」卡（含凭据、确认、驳回、收款码）与「凭据」卡（缩略图 + 添加 + 删除）；
+  「我的」页新增收款码入口；编辑页默认付款人 = 宿舍长。
+- **验证**：`:server:installDist` 绿；P15 脚本 **30 项断言全过**（鉴权 302/401/200、8 张 PNG 可下载、
+  上传/签名读回/越权 403、附件、settle 三态、pay-qr、6 MB 拒绝）；容器重建后 `healthy`、99 条路由、
+  带口令 `X-Admin-Token` 200 / 不带 401；`:app:assembleDebug` + 37 条单测绿；模拟器实测：
+  新建账单（默认垫付人=宿舍长）→「我已转账」→「确认已收到」→「已还」，头像选内置 PNG 立即生效。
+
+## 上一期（P14）交接摘要
+
+- **后端地址收敛成唯一参数**：`local.properties`（本机私有、已 git 忽略）→ `gradle.properties`（出厂默认）
+  → 兜底 `http://127.0.0.1:8080/api/v1/`；`app/build.gradle.kts` 读取并自动补末尾 `/`，注入
+  `BuildConfig.API_BASE_URL`，`AppConfig.apiBaseUrl` 是唯一入口，Retrofit 与 WebSocket 都从它派生
+  （`AppConfig.realtimeUrlOf`）。换服务器 = 改一行 + 重新 `assembleDebug`。
+- **远程作废在客户端不同步（已修）**：服务端 `/realtime` 仍 501，旧轮询只比较「有没有新 id」，改账/作废永远
+  发现不了。现在轮询比较指纹 `id:version:status`（12s 一次），变化即静默重拉列表/统计/详情；`ON_RESUME`
+  与切回「账单」tab 也各同步一次。
+- **「后台作废」显示成「改」（已修）**：客户端原来按字面量 `when (op)` 匹配，`admin_revoke` 落进兜底分支。
+  新增 `ExpenseOpKind`（按后缀归类）+ 徽标「后台作废 / 后台改 / 后台恢复」+ 显示后台填的 `reason`；
+  服务端 `ExpenseCommitDto` 增加 `origin` / `reason`，后台动作作者显示「系统管理员」；
+  `AdminOpsService.patchBill` 改状态时按语义写 `admin_revoke` / `admin_restore`。
+- **仓库净化**：文档与注释里的测试宿舍名、邀请码、账号、内网 IP、本机绝对路径全部换成占位符；
+  `local.properties` 承载私有地址；新增 `tools/check-clean.ps1` 做发布前扫描（0 命中才放行）。
+- **后台学校名单逐条**：新增 `GET /api/v1/admin/schools/items`（类型 + 关键字 + 游标分页，单页 ≤200），
+  页面加「高校 / 中学」分段、命中计数、复制校名、加载更多；2.6 万条不一次性下发。
+- **视觉改版**：客户端换整套配色（云灰 `#F4F6FB` / 夜幕 `#12141A` + 靛蓝 `#4C6FFF`），加
+  `AmbientBackdrop` 冷/暖双柔光渐变、`AppShapes`（卡片 22dp / 控件 14dp / 徽标 10dp / 全胶囊）、
+  `AppCard` 统一卡片；所有 `Scaffold` 与 `SmallTopAppBar` 透明化让渐变透出。后台 `web/app.css` 同步
+  改版（卡片 18dp、玻璃侧栏/顶栏、KPI 渐变数字、表格斑马 hover、细滚动条）。
+- **验证**：`:server:installDist` 绿 + 8091 预览（学校名单接口 3308/25862 条、`q=北京` 命中 113 条）；
+  端到端脚本跑通「注册 → 建房 → 记账 → 后台改 → 后台作废」，客户端 `GET /expenses` 得
+  `status=revoked / lastOp=admin_revoke`，历史里 v2 `origin=admin`、v3 `op=admin_revoke`；
+  `:app:assembleDebug` + 37 条单测绿；模拟器实机截图确认登录、首页、账单、详情（含「后台作废」徽标）。
+
+## 上一期（P13 + 联调修复）交接摘要
 
 - **信息架构收敛**：侧栏只留「宿舍与用户」「账单审计」，删掉重复的「宿舍 / 用户 / 账单」；旧链接
   `#/dorms`、`#/users` 自动落到宿舍与用户，`#/expenses` 落到账单审计。侧栏分三组：数据 / 开发 / 系统。
@@ -28,6 +112,11 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
   （`terminal.exec`，输出不落库）。容器里没有 docker CLI，是容器内 shell 而不是宿主机。
 - **验证**：`:server:installDist` 全绿；本机 8090 预览验证 `system` / `dataFiles` / 85 条接口说明全登记 / 终端
   `echo`、`cd`、`dir` 正常；容器内 `ls -la /data`、`uname -a` 正常；概览与系统页数据同源。
+- **联调修复（未提交）**：App 里「发送验证码 / 登录」提示网络不可用。定位到本机 API 37 模拟器上
+  `adb reverse` 数据通道不通（设备侧连上、host 收到 0 字节），且**应用 UID 访问 `10.0.2.2` 超时**（shell 可通）；
+  改用宿主机 LAN IP 后正常。现在地址统一走 `local.properties` 的 `conest.apiBaseUrl`（本机私有、不入库），
+  `AppConfig` 去掉 `10.0.2.2` 自动改写。实测 App 内 `GET /me → 200`、`POST /auth/login → 200`、
+  `POST /auth/email/code → 200`（界面提示「验证码已发送，请查收邮箱」）。换网络后改 `local.properties` 那一行并重新 `assembleDebug`。
 
 ## 当前阶段
 
@@ -50,6 +139,10 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P11 | 管理后台重设计（Apple HIG + Linear）、8 个只读页面、只读 admin 接口、客户端启用预设头像（预留接口） | ✅ 完成 |
 | P12 | **邮箱系统**（真实 SMTP / 捕获模式、6 位验证码、模板占位符、核对日志大框）、**宿舍与用户管理**（宿舍 UID、归档、拉人 / 移出 / 建号 / 禁用 / 重置密码）、**账单审计**（按宿舍分组、`admin_edit`、标签、`rewrite`、运营审计） | ✅ 完成 |
 | P13 | **信息架构收敛**（侧栏去重、概览可点、数据文件带用途）、**接口用途说明**（85 条全登记）、**运行环境卡片**、**Web 终端**（容器内 shell，命令进审计） | ✅ 完成 |
+| P14 | **地址单一来源**（`local.properties` 优先）、**远程作废/改账同步**（指纹轮询 + 回前台刷新）、**后台动作显示修正**（`ExpenseOpKind` + `origin/reason`）、**仓库净化 + 检查脚本**、**后台学校名单逐条列表**、**视觉改版**（云灰/夜幕 + 靛蓝 + 渐变 + 更大圆角） | ✅ 完成（未提交） |
+| P15 | **后台口令鉴权**（登录页 + cookie + `X-Admin-Token` + `/health`）、**服务端内置头像（PNG）**、**文件直传 ≤5 MB**、**账单凭据附件**、**已还/未还/待确认 + 默认宿舍长垫付 + 收款码** | ✅ 完成（未提交） |
+| P16 | **后台账号密码登录 + 账号管理（超管/普通管理员）**、**默认头像上传下发页**、**审计与 commit 可编辑/删除/清空**、**8 线程并发**、**离线缓存 + 待发队列**、**谁欠谁 + 催收 + Excel 还款列**、**服务端 16 条单测** | ✅ 完成（未提交） |
+| 修复 | 模拟器联调：`adb reverse` / `10.0.2.2` 都不可用 → 客户端改走宿主机 LAN IP（4 个文件未提交） | ✅ 完成 |
 | 测试 | 纯 JVM 单测：版本链 / 金额 / 分摊 / 类别 / 邀请码有效期 / xlsx 导出 / 学期（37 条） | ✅ 完成 |
 | — | 下一步待定：接真实设备/局域网部署，或新功能（先问用户） | ⬜ 待定 |
 
@@ -65,7 +158,9 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | `7cdc169` | P10：导出 xlsx、多学期、邀请码有效期、审计日志、被移除提示、本地通知、网络头像、Docker + 仪表盘（已推送） |
 | `0278679` | P11：管理后台重设计（Apple HIG + Linear）、只读 admin 接口、预设头像（已推送） |
 | `a6f129b` | P11 收尾：时间线竖线可见性修正 |
-| 最新 | P11 文档总结：本文件的本期摘要与下一步候选（`git log --oneline -1`） |
+| `3c67d1f` | P11 文档总结：交接摘要与下一步候选（已推送） |
+| `6eeebb1` | **P12 + P13**：邮箱系统、宿舍与用户管理、账单审计、Web 终端、接口用途说明、概览可点（已推送） |
+| 未提交 | 模拟器联调地址改宿主机 LAN IP（`gradle.properties` / `AppConfig.kt` / 本文件 / `CHANGELOG.md`） |
 
 ## 关键事实
 
@@ -76,21 +171,24 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 85 条路由（含 40 条 admin 接口）· Docker 部署 |
-| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN；`app.js` + `admin-extras.js`）· `http://localhost:8080/` · 浅/深色 + **9 页** · 侧栏三组（数据/开发/系统）· 表格/时间线/柱状图/日志控制台/Web 终端 · **无鉴权，仅本机/内网** |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · 99 条路由（含 42 条 admin 接口）· Docker 部署 |
+| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + **11 页**（新增「默认头像」「账号管理」）· 侧栏三组（数据/开发/系统）· **账号密码登录**（`/login` + 内存会话 + HttpOnly cookie；脚本 `X-Admin-Session` / 运维 `X-Admin-Token`）· 表格/时间线/柱状图/日志控制台/Web 终端/学校名单/头像下发/账号管理 |
+| 文件与头像 | 内置头像 8 张（`server/image/AvatarPresets` 逐像素生成 PNG，公开可缓存）· 直传票 `POST /files/upload-ticket` → `PUT /files/{id}` → `GET /files/{id}?sig=`（单文件 ≤5 MB，元数据 `files.json`，本体 `data/files/`） |
+| 还款口径 | 账单默认「未还」，`payerId` = 垫付人（不传就取宿舍长）· `settlement.status`：`unsettled / pending / settled` · 凭据与还款状态**不进版本链**，但都写宿舍审计 |
+| 视觉规范 | 客户端：云灰底 `#F4F6FB`（深色 `#12141A`）+ 靛蓝 `#4C6FFF`（深色 `#7C93FF`）+ `AmbientBackdrop` 渐变 + 卡片 22dp / 控件 14dp / 徽标 10dp（`ui/theme/Shapes.kt`）；后台：卡片 18dp、玻璃侧栏与顶栏、KPI 渐变数字 |
 | Web 终端 | `POST /api/v1/admin/terminal/exec` · 容器内 `sh -c` · cwd 保留 / 环境不保留 · 200k 输出上限 / 10s 超时 · 每条命令进 `admin_audit.json` |
 | 邮箱系统 | `server/data/mail.json`（config / template / codes / logs）· 捕获模式默认 · SMTP `ssl`/`starttls`/`plain` · 模板占位符 10 个 · 日志上限 3000 条 |
 | 运营审计 | `server/data/admin_audit.json`（append-only，before/after 快照）· `GET /api/v1/admin/audit-ops` |
-| 客户端连服务端 | `gradle.properties`：`conest.mockApi=false` + `conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/`；模拟器/真机需 `adb reverse tcp:8080 tcp:8080`（局域网设备改宿主机 LAN IP） |
-| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 `conest-server:0.13.0`，`--restart unless-stopped`，volume `conest-data` → `/data`），仪表盘 `http://localhost:8080/` |
+| 客户端连服务端 | **只改一处**：`local.properties` 的 `conest.apiBaseUrl=http://<服务器IP>:8080/api/v1/`（本机私有、已 git 忽略；漏写 `/` 会自动补）。`gradle.properties` 里那份是入库的出厂默认值 `http://127.0.0.1:8080/api/v1/`。本机 API 37 模拟器上 `adb reverse` 数据通道不通、应用 UID 访问 `10.0.2.2` 会超时，所以模拟器与真机都直接用 LAN IP；换网络后改 `local.properties` 并重新 `assembleDebug` |
+| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 `conest-server:0.13.0`，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`。**后台账号 `CoNest`，初始 16 位密码只在首次启动日志里**（`docker logs conest-server | grep -A2 初始超级管理员`）；`server/.env` 的 `CONEST_ADMIN_TOKEN` 是可选运维旁路，不入库 |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
 | 单测 | `gradlew.bat :app:testDebugUnitTest`（纯 JVM，37 条，不需要模拟器） |
 | 验证设备 | `emulator-5554`（Pixel 10 Pro AVD / API 37）；**软件渲染**，`gfxinfo` 不能代表真机帧率 |
 | 版本 | versionName 1.0.0 / versionCode 1 |
-| 设备当前状态 | 已连真实服务端，登录 `roomie@conest.local`（密码 `conest123`）；宿舍 `Docker－Do－rm512`（邀请码 86BEWP，1 人，宿舍长 roomie）；1 笔账（¥66）；已导出过 xlsx |
-| 服务端演示数据 | 3 个账号（alice/bob/carol 仅存在于 8090 预览库；8080 线上库为 ame/docker/roomie）、3 个宿舍、9 笔账（含 6 笔回填日期用于柱状图）、5 条审计；后台计数以 `/api/v1/admin/overview` 为准 |
+| 设备当前状态 | `emulator-5554` 装的是最新 Debug APK，当前停在登录页；可用自建的联调账号登录（本地 `local.properties` 指向的服务器上自己注册的账号，例如 `you@example.com` / 你的密码）。测试宿舍名与邀请码不写进本文件（发布前会被清空） |
+| 服务端演示数据 | **以 `/api/v1/admin/overview` 为准**（计数随你自己造的数据变）。本地 `server/data/`（Docker 是 volume）已被 git 忽略；要重新造数据直接用管理后台「宿舍与用户 / 账单审计」两页 |
 
 ## 必守约束（用户明确要求）
 
@@ -100,25 +198,32 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 4. 深色模式不做开关，只跟随系统；UI 用 Miuix，不用 Material3。
 5. 金额一律整数「分」，时间一律 ISO-8601 带时区，接口前缀 `/api/v1`。
 6. 一个用户只能属于一个宿舍；宿舍人数不限。
-7. UI 遵循 P8 的视觉规范：优先用 `ui/common` 的 `Pieces` / `StatusCards`，不各写一套（见 [ARCHITECTURE.md](ARCHITECTURE.md) §7）。
+7. UI 遵循 P14 的视觉规范：底色用 `AmbientBackdrop`、卡片用 `AppCard`、圆角走 `AppShapes`、
+   小件优先用 `ui/common` 的 `Pieces` / `StatusCards`，不各写一套（见 [ARCHITECTURE.md](ARCHITECTURE.md) §7）。
 8. **账单不能删除**：只能修改、作废、撤销作废；每次动作都追加 commit，历史与版本链一律保留。
 9. **所有 commit 存在服务端**：客户端只读版本数据、只提交「账是什么」；服务端负责哈希、链头与 `verify`。
 10. **修改/作废/恢复只允许宿舍长**（服务端另有管理权限）；创建者是默认宿舍长，可在宿舍页转让/移除成员/改名（群主式管理）。
 11. **不做对账汇总**（本 App 的定位是水电费等日常分摊，不是 AA 结算工具）。
 
-| 最新 | P12：邮箱系统 / 宿舍与用户管理 / 账单审计（本轮改动，尚未提交） |
-
 ## 下一步候选（等用户拍板，别自己开工）
 
-> P12 已交付用户点名的三件事。**邮箱系统还可以继续加的功能**（已问过用户，等选择）：
+> P12/P13 已交付用户点名的能力（邮箱系统、宿舍与用户管理、账单审计、Web 终端），P14 交付
+> 「地址单一来源 / 远程作废同步 / 仓库净化 / 学校名单逐条 / 视觉改版」并出了全量体检报告
+> （[docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md)）。**下面这些还没做，先等用户选：**
 
 | # | 方向 | 需要先定的规则 / 备注 |
 | --- | --- | --- |
-| 1 | 邮件模板多套（注册 / 登录 / 重置各一份）+ 变量预览 | 当前一套模板三段；多套只需给 `template` 加 `purpose` 维度 |
-| 2 | 验证码「收件箱」模拟页（后台直接读信、点链接完成验证） | 需要把 mail.json 的 logs 渲染成邮件列表 |
-| 3 | 登录二步验证强制开关（服务端策略） | `POST /auth/login` 已支持带 `code`，缺的是「必须带」的策略位 |
+| 0 | ~~**后台鉴权**（体检 P0-1）~~ | ✅ P15 已完成：`adminToken` + `/login` + cookie + `X-Admin-Token` |
+| 1 | 服务端线程池（体检 P1-1） | 先修 `TerminalService` 的进程级 cwd 与 `MailService` 的冷却竞态 |
+| 2 | 客户端离线缓存 + 待发队列（体检 P1-2） | 服务端幂等键已支持重放，补 DataStore/Room 即可 |
+| 3 | 服务端自动化测试（体检 P1-4） | 把 smoke / P15 脚本的关键断言搬进 `server/src/test` |
+| 4 | 还款增强（可选） | 分摊到人头的「谁欠谁多少」、一键催收通知、Excel 导出加「已还/未还」列 |
+| 5 | 服务端真 WebSocket | `/realtime` 仍是 501；补上后客户端可关掉 12s 指纹轮询 |
+| 4 | 邮件模板多套（注册 / 登录 / 重置各一份）+ 变量预览 | 当前一套模板三段；多套只需给 `template` 加 `purpose` 维度 |
+| 5 | 验证码「收件箱」模拟页（后台直接读信、点链接完成验证） | 需要把 mail.json 的 logs 渲染成邮件列表 |
+| 6 | 登录二步验证强制开关（服务端策略） | `POST /auth/login` 已支持带 `code`，缺的是「必须带」的策略位 |
 | 4 | 邮件重试队列 + 退信处理 | 现在失败只落日志；加重试要有退避与上限 |
-| 5 | 后台登录鉴权（一次性 token / Basic） | 邮箱页能改 SMTP 密码，**上局域网前建议先做这个** |
+| 5 | 邮件重试队列 + 退信处理 | 现在失败只落日志；加重试要有退避与上限 |
 
 其他技术方向（未排期）：服务端框架升级（JDK HttpServer → Ktor/Spring）、持久化 JSON → SQLite/Postgres、跨币种汇率、选校拼音全拼/城市筛选、类别自定义。
 
@@ -127,6 +232,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 1. 读本文件 → 读 [TODO.md](TODO.md) 确认是否有新任务/新缺陷；确认用户这次要的方向。
 2. 涉及接口改动读 [docs/api.md](docs/api.md)（账单版本链再读 [docs/expense-versions.md](docs/expense-versions.md)）。
 3. 改代码前看 [ARCHITECTURE.md](ARCHITECTURE.md) 的分层与陷阱；改完跑 `:app:assembleDebug` + `:app:testDebugUnitTest`，UI 改动在 AVD 上截图核对浅色/深色，再更新 [STRUCTURE.md](STRUCTURE.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+4. 推 GitHub 前跑 `tools/check-clean.ps1`（见 [docs/publish-clean.md](docs/publish-clean.md)），0 命中才 push。
 
 ## 记忆文件索引
 
@@ -139,6 +245,9 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | [CHANGELOG.md](CHANGELOG.md) | 历史 | 查某期做了什么、验收结论、对应 commit | 每期完成时追加一段 |
 | [docs/api.md](docs/api.md) | 契约 | 改接口前必读 | 接口增删改时 |
 | [docs/expense-versions.md](docs/expense-versions.md) | 契约 | 做账单编辑/校验时 | 链规则变化时 |
+| [docs/server-address.md](docs/server-address.md) | 操作 | 换服务器 / 换网络 / 连接不通时 | 地址机制或排查步骤变化时 |
+| [docs/publish-clean.md](docs/publish-clean.md) | 操作 | 每次 push 到 GitHub 前 | 新增敏感文件类型时 |
+| [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md) | 体检 | 排期前先看 P0/P1 清单 | 每轮体检后追加/划掉 |
 | [README.md](README.md) | 对外 | — | 能力/技术栈/构建方式变化时 |
 
 ## 记忆维护清单（完成一期后逐条过）

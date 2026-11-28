@@ -1,5 +1,6 @@
 package com.kernixdev.conest.server
 
+import com.kernixdev.conest.server.auth.AdminSessionStore
 import com.kernixdev.conest.server.auth.TokenService
 import com.kernixdev.conest.server.config.ServerConfig
 import com.kernixdev.conest.server.http.Routes
@@ -9,15 +10,19 @@ import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
+import com.kernixdev.conest.server.service.FileService
 import com.kernixdev.conest.server.service.MailService
 import com.kernixdev.conest.server.service.MeService
 import com.kernixdev.conest.server.service.SchoolService
 import com.kernixdev.conest.server.service.SystemInfoService
 import com.kernixdev.conest.server.service.TerminalService
+import com.kernixdev.conest.server.store.AdminAccountStore
 import com.kernixdev.conest.server.store.AdminAuditStore
+import com.kernixdev.conest.server.store.AvatarLibraryStore
 import com.kernixdev.conest.server.store.DormEventStore
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
+import com.kernixdev.conest.server.store.FileStore
 import com.kernixdev.conest.server.store.IdempotencyStore
 import com.kernixdev.conest.server.store.MailStore
 import com.kernixdev.conest.server.store.ProfileStore
@@ -49,25 +54,36 @@ fun main() {
     val idempotency = IdempotencyStore(config.dataDir)
     // 宿舍管理审计（append-only，客户端只读）
     val events = DormEventStore(config.dataDir)
+    // 文件（头像 / 收款码 / 账单凭据）：元数据 files.json + 本体 data/files/
+    val secret = TokenService.loadOrCreateSecret(config.dataDir)
+    val files = FileStore(config.dataDir, secret)
     // 邮件系统（SMTP 配置 + 模板 + 验证码 + 全量日志）
     val mailStore = MailStore(config.dataDir)
-    // 运营后台操作留痕（append-only，与宿舍审计分开存）
+    // 运营后台操作留痕（与宿舍审计分开存）
     val adminAudit = AdminAuditStore(config.dataDir)
+    // 后台管理员账号（与客户端用户表隔离）+ 内存会话 + 自定义默认头像库
+    val adminAccounts = AdminAccountStore(config.dataDir)
+    val adminSessions = AdminSessionStore()
+    val avatarLibrary = AvatarLibraryStore(config.dataDir)
+
+    // 首次启动：建超级管理员 CoNest（密码 16 位随机，只在下面的启动日志里打印一次）
+    val bootstrapped = adminAccounts.ensureBootstrap()
 
     // 令牌密钥落盘：重启后旧 token 仍然有效
-    val tokens = TokenService(TokenService.loadOrCreateSecret(config.dataDir), config.tokenTtlMinutes)
+    val tokens = TokenService(secret, config.tokenTtlMinutes)
 
     // 业务层
     val mailService = MailService(mailStore, profiles, adminAudit)
     val authService = AuthService(profiles, tokens, mailService)
-    val meService = MeService(profiles, config)
+    val meService = MeService(profiles, files, avatarLibrary)
     val dormService = DormService(dorms, profiles, events)
-    val expenseService = ExpenseService(dorms, expenses, profiles, idempotency)
+    val expenseService = ExpenseService(dorms, expenses, profiles, idempotency, files, events)
     val schoolService = SchoolService()
-    val opsService = AdminOpsService(dorms, profiles, expenses, adminAudit)
+    val fileService = FileService(files)
+    val opsService = AdminOpsService(dorms, profiles, expenses, adminAudit, events)
 
-    // 路由
-    val router = Router(tokens, profiles)
+    // 路由（后台鉴权 = 账号密码会话；adminToken 只是「运维旁路」）
+    val router = Router(tokens, profiles, adminAccounts, adminSessions, config.adminToken)
     // 仪表盘的启动时间 = 装配完成、即将 listen 的时刻
     val startedAt = OffsetDateTime.now()
     val systemInfo = SystemInfoService(config, startedAt)
@@ -77,10 +93,12 @@ fun main() {
     )
     Routes.register(
         router, authService, meService, dormService, expenseService, schoolService,
-        adminService, mailService, opsService, terminalService,
+        adminService, mailService, opsService, terminalService, fileService,
+        adminAccounts, adminSessions, avatarLibrary,
     )
 
-    val executor = Executors.newSingleThreadExecutor { runnable ->
+    // P16：多线程处理请求（8 线程）。各 store 都有 @Synchronized；终端 cwd 已按会话隔离
+    val executor = Executors.newFixedThreadPool(config.workerThreads) { runnable ->
         Thread(runnable, "conest-http").apply { isDaemon = false }
     }
 
@@ -98,11 +116,26 @@ fun main() {
     val baseUrl = "http://${displayHost(config.host)}:${config.port}/api/v1"
     println("CoNest 服务端已启动")
     println("  接口前缀  $baseUrl")
-    println("  仪表盘    http://${displayHost(config.host)}:${config.port}/  （浏览器直接打开，10 秒自动刷新）")
+    println("  控制台    http://${displayHost(config.host)}:${config.port}/  （账号密码登录）")
     println("  数据目录  ${config.dataDir.absolutePath}")
     println("  配置来源  ${config.source}")
     println("  令牌有效期 ${config.tokenTtlMinutes} 分钟（refreshToken 30 天）")
-    println("  已注册接口 ${router.size} 条；请求单线程串行处理")
+    println("  请求处理  ${config.workerThreads} 线程并发")
+    println("  已注册接口 ${router.size} 条")
+    val bootPassword = adminAccounts.bootstrapPassword
+    if (bootstrapped && bootPassword != null) {
+        println("  ┌─────────────────────────────────────────────────────────────")
+        println("  │ 初始超级管理员（只在首次启动打印一次，请立刻保存）")
+        println("  │   账号：${AdminAccountStore.BOOTSTRAP_USERNAME}")
+        println("  │   密码：$bootPassword")
+        println("  │   ＊ 别把这段复制进代码仓库；登录后可在这里新建普通管理员")
+        println("  └─────────────────────────────────────────────────────────────")
+    } else {
+        println("  后台账号  ${adminAccounts.count()} 个（含超级管理员 ${adminAccounts.superCount()} 个）；忘记密码见 server/README.md")
+    }
+    if (config.adminToken.isNotBlank()) {
+        println("  运维令牌  已启用（请求头 X-Admin-Token，等同超级管理员；建议只在脚本里用）")
+    }
     if (config.host == "0.0.0.0") {
         println("  监听 0.0.0.0：同一局域网的手机可用本机 IP 直连（模拟器用 10.0.2.2）")
     }

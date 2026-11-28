@@ -115,8 +115,8 @@ cd <仓库根>
 CoNest 服务端已启动
   接口前缀  http://127.0.0.1:8080/api/v1
   仪表盘    http://127.0.0.1:8080/  （浏览器直接打开，10 秒自动刷新）
-  数据目录  D:\Project\APP\server\data
-  配置来源  文件 D:\Project\APP\server\config\application.properties
+  数据目录  <仓库根>\server\data
+  配置来源  文件 <仓库根>\server\config\application.properties
   令牌有效期 720 分钟（refreshToken 30 天）
   已注册接口 41 条；请求单线程串行处理
   按 Ctrl+C 停止
@@ -152,6 +152,10 @@ CoNest 服务端已启动
 | `host` | `127.0.0.1` | 监听地址；真机联调改 `0.0.0.0`（容器里由 `JAVA_OPTS` 覆盖） |
 | `dataDir` | `server/data` | 数据目录；相对路径按**仓库根**解析 |
 | `tokenTtlMinutes` | `720` | accessToken 有效期（分钟）；refreshToken 固定 30 天 |
+| `adminToken` | 空 | **后台口令**（P15）：空 = 不启用鉴权；填了就要口令才能进 `/` 与 `/api/v1/admin/**`。<br>也可用 `-Dconest.adminToken=` 或环境变量 `CONEST_ADMIN_TOKEN`。浏览器登录后写 HttpOnly cookie `conest_admin`；脚本用 `X-Admin-Token` 头 |
+
+> 后台口令存在 `server/.env`（`CONEST_ADMIN_TOKEN=…`，已被 `.gitignore` 忽略），`docker compose` 会读它。
+> 改口令 = 所有已登录的浏览器立刻失效。
 
 查找顺序：`-Dconest.config=<路径>` → 工作目录 `config/application.properties`
 → 工作目录 `server/config/application.properties` → `classpath:/application.properties` → 内置默认值。
@@ -380,11 +384,11 @@ GET /api/v1/dorms/current/audit?limit=50&cursor=<idx:n>&type=dorm.renamed
   "startedAt":"2026-11-28T17:39:26.258036700+08:00",
   "now":"2026-11-28T17:42:05.393991900+08:00",
   "uptimeSeconds":159,"uptime":"2 分 39 秒",
-  "host":"127.0.0.1","port":8080,"dataDir":"D:\\Project\\APP\\server\\data",
+  "host":"127.0.0.1","port":8080,"dataDir":"<仓库根>/server/data",
   "counts":{"users":13,"dorms":5,"expenses":6,"commits":14,"auditEvents":46},
-  "recentEvents":[{"id":"evt_9126cfab6f3c","dormId":"dorm_e0d64c48b26f4603","dormName":"学期宿舍B174157",
-     "type":"dorm.member_removed","actorId":"u_b4a768c44e4d2622","actorName":"smoke-c-174157",
-     "targetId":"u_e2eee81c8eaefaf5","targetName":"smoke-d-174157","detail":"移除了成员 smoke-d-174157",
+  "recentEvents":[{"id":"evt_9126cfab6f3c","dormId":"dorm_…","dormName":"示例宿舍B",
+     "type":"dorm.member_removed","actorId":"u_…","actorName":"smoke-c-…",
+     "targetId":"u_…","targetName":"smoke-d-…","detail":"移除了成员 smoke-d-…",
      "createdAt":"2026-11-28T17:42:02.198025300+08:00"}, {
      "…":"最近 20 条，倒序"}],
   "routes":[{"method":"GET","path":"/"},{"method":"GET","path":"/api/v1/me"}, {
@@ -454,10 +458,10 @@ GET /api/v1/dorms/current/audit?limit=50&cursor=<idx:n>&type=dorm.renamed
 `dorm_events.json`（append-only，`dormId`/`dormName` 是本期补的定位字段）：
 
 ```json
-{"events":[{"id":"evt_9126cfab6f3c","dormId":"dorm_e0d64c48b26f4603","dormName":"学期宿舍B174157",
-  "type":"dorm.member_removed","actorId":"u_b4a768c44e4d2622","actorName":"smoke-c-174157",
-  "targetId":"u_e2eee81c8eaefaf5","targetName":"smoke-d-174157",
-  "detail":"移除了成员 smoke-d-174157","createdAt":"2026-11-28T17:42:02.198025300+08:00"}]}
+{"events":[{"id":"evt_…","dormId":"dorm_…","dormName":"示例宿舍B",
+  "type":"dorm.member_removed","actorId":"u_…","actorName":"smoke-c-…",
+  "targetId":"u_…","targetName":"smoke-d-…",
+  "detail":"移除了成员 smoke-d-…","createdAt":"2026-11-28T17:42:02.198025300+08:00"}]}
 ```
 
 `expenses.json` 结构（真实样例，`commits` 截断）：

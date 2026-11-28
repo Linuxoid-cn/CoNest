@@ -77,11 +77,15 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 .\gradlew.bat :server:run
 ```
 
-Mock 与真实后端切换（`gradle.properties`）：
+Mock 与真实后端切换（**地址只有一个来源**，详见 [docs/server-address.md](docs/server-address.md)）：
 
 ```properties
-conest.mockApi=true                                  # true = 本地 Mock（离线可跑）
-conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/       # 模拟器访问宿主机；必须 / 结尾
+# 1) 本机私有：local.properties（已 git 忽略）—— 换服务器只改这一行
+conest.apiBaseUrl=http://192.168.1.20:8080/api/v1/   # 末尾少写 "/" 会自动补
+conest.mockApi=false
+
+# 2) 入库的出厂默认值：gradle.properties（上面的文件没写时才用它）
+conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/
 ```
 
 Mock 约定：验证码固定 `123456`，任意合法邮箱可登录，`error@conest.local` 复现「邮箱或密码错误」。
@@ -99,16 +103,16 @@ docker compose down
 
 - 镜像也可手工构建：`docker build -f server/Dockerfile -t conest-server .`（**构建上下文必须是仓库根**）。
 - 服务端监听 `0.0.0.0:8080`，数据目录 `/data`（volume `conest-data`），健康检查打 `/api/v1/admin/overview`。
-- 客户端连本机服务端：`conest.mockApi=false` + `conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/`（模拟器；真机改局域网 IP）。
+- 客户端连本机服务端：在 `local.properties` 写 `conest.mockApi=false` + `conest.apiBaseUrl=http://<电脑局域网IP>:8080/api/v1/`（模拟器与真机同一条路）。
 - 管理后台 `/` 与 `/api/v1/admin/**` **无鉴权**，只在本机/内网使用。
 
 ## 管理后台
 
 `http://localhost:8080/`（原生 HTML/CSS/JS，零 CDN，打进 jar）：
 
-- 视觉：Apple HIG + Linear 风格的设计 token（白/灰主色、蓝仅主操作、红仅危险、绿仅健康；12px 卡片、1px 细边框、浮层才用阴影），**浅色 + 深色**自动跟随并可手动切换。
-- 页面：概览（KPI + 近 14 天柱状图 + 最近审计 + 系统卡）／宿舍／账单（全部·正常·已作废）／用户／审计时间线／接口实验室（按模块分组，GET 可直接预览响应）／学校名单／系统状态。
-- 只读：所有 `/api/v1/admin/*` 仅提供查询，不提供任何业务写操作；「接口实验室」会标出客户端预留但未实现的接口（`avatars/presets`、`files/upload-ticket` = stub，`realtime` = 未实现）。
+- 视觉：Apple HIG + Linear 风格的设计 token（**云灰画布 + 纯白卡面 + 靛蓝主色**、红仅危险、绿仅健康；18px 卡片圆角、玻璃侧栏与顶栏、浮层才用重阴影），**浅色 + 深色**自动跟随并可手动切换。
+- 页面：概览（KPI + 近 14 天柱状图 + 最近审计 + 系统卡）／宿舍与用户／账单审计／宿舍审计／邮箱系统／接口实验室（按模块分组，GET 可直接预览响应）／**学校名单（逐条列表 + 搜索 + 分页）**／系统状态／终端。
+- 只读：`/api/v1/admin/*` 以查询为主，写操作（改账 / 作废 / 建号 / 改名 / 终端执行）全部落 `admin_audit.json`。
 
 ## 文档导航
 

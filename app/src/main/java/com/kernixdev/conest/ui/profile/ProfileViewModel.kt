@@ -12,6 +12,7 @@ import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.validation.AuthValidation
 import com.kernixdev.conest.data.local.AvatarStore
 import com.kernixdev.conest.data.repository.AuthRepository
+import com.kernixdev.conest.data.repository.FileRepository
 import com.kernixdev.conest.data.repository.MeRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,10 +27,12 @@ data class ProfileUiState(
     val savingNickname: Boolean = false,
     val uploadingAvatar: Boolean = false,
     val savingSchool: Boolean = false,
-    /** 预设头像列表（`GET /avatars/presets`，P2 预留、P10 起在界面上用起来）。 */
+    /** 预设头像列表（`GET /avatars/presets`，服务端渲染的 PNG）。 */
     val presets: List<AvatarPresetDto> = emptyList(),
     val presetsLoading: Boolean = false,
     val pickingPreset: Boolean = false,
+    /** P15：收款码上传中。 */
+    val uploadingPayQr: Boolean = false,
     val error: String? = null,
     val message: String? = null,
 )
@@ -44,6 +47,7 @@ class ProfileViewModel(
     private val meRepository: MeRepository,
     private val authRepository: AuthRepository,
     private val avatarStore: AvatarStore,
+    private val files: FileRepository,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(ProfileUiState())
@@ -93,30 +97,33 @@ class ProfileViewModel(
 
     // ------------------------------------------------------------------ 头像
 
-    /** 相册选图：先落本地（预览用），再走「申请直传票据」，最后 `PATCH /me` 回填地址。 */
+    /**
+     * 相册选图换头像（P15 起走**真实直传**）。
+     *
+     * 流程：读字节 → `POST /files/upload-ticket`（purpose=avatar）→ `PUT /files/{id}` →
+     * `PATCH /me {avatarUrl: 带签名的相对路径}`。换设备登录也能看到同一张头像，
+     * 不再依赖本机 `filesDir`。
+     */
     fun onAvatarPicked(uri: Uri) {
         if (_ui.value.uploadingAvatar) return
         viewModelScope.launch {
             _ui.update { it.copy(uploadingAvatar = true, error = null, message = null) }
 
-            val localUrl = avatarStore.importFrom(uri)
-            if (localUrl == null) {
+            val bytes = avatarStore.readBytes(uri)
+            if (bytes == null || bytes.isEmpty()) {
                 _ui.update { it.copy(uploadingAvatar = false, error = "图片读取失败，请重新选择") }
                 return@launch
             }
-
-            val ticket = meRepository.requestUploadTicket(
-                purpose = "avatar",
-                contentType = "image/jpeg",
-                sizeBytes = avatarStore.sizeBytesOf(localUrl),
-            )
-            if (ticket is ApiResult.Failure) {
-                _ui.update { it.copy(uploadingAvatar = false, error = ticket.error.message) }
+            val name = avatarStore.displayNameOf(uri)
+            val uploaded = files.upload(bytes, name, FileRepository.mimeOf(name, "image/jpeg"), purpose = "avatar")
+            val fileUrl = (uploaded as? ApiResult.Success)?.data?.fileUrl
+            if (fileUrl.isNullOrBlank()) {
+                val message = (uploaded as? ApiResult.Failure)?.error?.message ?: "上传失败，请稍后重试"
+                _ui.update { it.copy(uploadingAvatar = false, error = message) }
                 return@launch
             }
 
-            // Mock/离线阶段回填本地 URI；接真实 OpenList 后改为 ticket.data.fileUrl
-            when (val result = meRepository.updateProfile(avatarUrl = localUrl)) {
+            when (val result = meRepository.updateProfile(avatarUrl = fileUrl)) {
                 is ApiResult.Success -> {
                     authRepository.updateUser(result.data)
                     _ui.update { it.copy(uploadingAvatar = false, message = AVATAR_UPDATED) }
@@ -124,6 +131,60 @@ class ProfileViewModel(
 
                 is ApiResult.Failure -> _ui.update {
                     it.copy(uploadingAvatar = false, error = result.error.message)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ P15：我的收款码
+
+    /** 上传一张收款码图片（相册里的图片格式都行，≤5 MB）并挂到资料上。 */
+    fun uploadPayQr(uri: Uri) {
+        if (_ui.value.uploadingPayQr) return
+        viewModelScope.launch {
+            _ui.update { it.copy(uploadingPayQr = true, error = null, message = null) }
+            val bytes = avatarStore.readBytes(uri)
+            if (bytes == null || bytes.isEmpty()) {
+                _ui.update { it.copy(uploadingPayQr = false, error = "图片读取失败，请重新选择") }
+                return@launch
+            }
+            val name = avatarStore.displayNameOf(uri)
+            when (
+                val uploaded = files.upload(bytes, name, FileRepository.mimeOf(name, "image/png"), purpose = "pay_qr")
+            ) {
+                is ApiResult.Success -> {
+                    when (val result = meRepository.setPayQr(uploaded.data.fileId)) {
+                        is ApiResult.Success -> {
+                            authRepository.updateUser(result.data)
+                            _ui.update { it.copy(uploadingPayQr = false, message = "收款码已更新") }
+                        }
+
+                        is ApiResult.Failure -> _ui.update {
+                            it.copy(uploadingPayQr = false, error = result.error.message)
+                        }
+                    }
+                }
+
+                is ApiResult.Failure -> _ui.update {
+                    it.copy(uploadingPayQr = false, error = uploaded.error.message)
+                }
+            }
+        }
+    }
+
+    /** 清除我的收款码。 */
+    fun clearPayQr() {
+        if (_ui.value.uploadingPayQr) return
+        viewModelScope.launch {
+            _ui.update { it.copy(uploadingPayQr = true, error = null) }
+            when (val result = meRepository.setPayQr("")) {
+                is ApiResult.Success -> {
+                    authRepository.updateUser(result.data)
+                    _ui.update { it.copy(uploadingPayQr = false, message = "收款码已清除") }
+                }
+
+                is ApiResult.Failure -> _ui.update {
+                    it.copy(uploadingPayQr = false, error = result.error.message)
                 }
             }
         }
@@ -209,6 +270,7 @@ class ProfileViewModel(
                     meRepository = AppGraph.meRepository,
                     authRepository = AppGraph.authRepository,
                     avatarStore = AppGraph.avatarStore,
+                    files = AppGraph.fileRepository,
                 )
             }
         }

@@ -36,6 +36,7 @@ import com.kernixdev.conest.ui.common.RemovedNoticeCard
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.theme.AppTheme
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -70,8 +71,8 @@ fun HomeScreen(
 
     val me = (state as? HomeUiState.Ready)?.me
 
-    Scaffold(
-        topBar = { SmallTopAppBar(title = stringResource(R.string.app_name)) },
+    Scaffold(containerColor = Color.Transparent,
+        topBar = { SmallTopAppBar(color = Color.Transparent, title = stringResource(R.string.app_name)) },
         content = { paddingValues ->
             Box(modifier = Modifier.fillMaxSize()) {
                 // 背景光晕：玻璃导航栏的采样源
@@ -162,7 +163,7 @@ private fun DormCard(
     onRefresh: () -> Unit,
 ) {
     val dorm = state.dorm
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -231,7 +232,7 @@ private fun DormCard(
 /** 运行环境卡：Mock/真实、接口地址、一次 `/me` 的结果。 */
 @Composable
 private fun EnvironmentCard(state: HomeUiState, onRetry: () -> Unit) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -305,14 +306,14 @@ private fun HomeScreenPreview() {
     AppTheme {
         HomeScreen(
             state = HomeUiState.Ready(
-                MeDto(id = "u_mock_001", email = "kernix@conest.local", nickname = "Kernix"),
+                MeDto(id = "u_mock_001", email = "preview@example.com", nickname = "同学"),
             ),
             dormState = DormUiState(
                 loading = false,
                 dorm = DormDto(
                     id = "dorm_1",
-                    name = "3 号楼 512",
-                    inviteCode = "K7M2QP",
+                    name = "示例宿舍",
+                    inviteCode = "ABCDEF",
                     memberCount = 4,
                 ),
             ),

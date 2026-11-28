@@ -17,10 +17,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
@@ -49,6 +53,7 @@ import com.kernixdev.conest.ui.profile.ProfileScreen
 import com.kernixdev.conest.ui.profile.ProfileViewModel
 import com.kernixdev.conest.ui.school.SchoolListScreen
 import com.kernixdev.conest.ui.school.SchoolTypeScreen
+import com.kernixdev.conest.ui.theme.AmbientBackdrop
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.GlassSupport
 import kotlinx.coroutines.delay
@@ -185,19 +190,29 @@ fun MainScreen(
     }
 
     /**
-     * 轮询兜底：`GET /expenses?limit=20&cursor=null` 与上一次看到的最新 id 比较。
+     * 轮询兜底 + **变更检测**：实时通道不可用（服务端 WS 仍是 501）时，
+     * 这里就是「别人改了账 / 管理后台远程作废」传达到客户端的唯一通路。
      *
-     * 首次只记基线、不发通知；之后出现**新 id 且付款人不是自己**才通知；
-     * 拉取失败静默跳过（不打断页面）。实时通道先通知过的 id 会被
-     * [notifiedExpenseIds] 去重，所以两条通路不会重复响。
+     * 每 [POLL_INTERVAL_MS] 拉一次最新 [POLL_PAGE_SIZE] 条，算一个指纹
+     * `id:version:status`：指纹变了就静默重拉列表与统计、并刷新开着的详情页。
+     * 所以后台作废一笔账后，客户端最迟一个轮询周期就会显示「作废」，
+     * 不再需要用户手动下拉刷新（旧实现只比较「有没有新 id」，改账与作废永远发现不了）。
      */
     LaunchedEffect(user.id) {
         var baselineCaptured = false
+        var lastFingerprint: String? = null
         while (true) {
             delay(POLL_INTERVAL_MS)
             when (val result = AppGraph.expenseRepository.list(limit = POLL_PAGE_SIZE)) {
                 is ApiResult.Success -> {
                     val items = result.data.items
+                    val fingerprint = items.joinToString("|") { "${it.id}:${it.version}:${it.status}" }
+                    if (lastFingerprint != null && fingerprint != lastFingerprint) {
+                        billsViewModel.refreshQuietly()
+                        detailViewModel.reloadCurrent()
+                    }
+                    lastFingerprint = fingerprint
+
                     if (!baselineCaptured) {
                         // 首次只记基线：进入应用不该被历史账单轰炸
                         items.forEach { notifiedExpenseIds.add(it.id) }
@@ -222,6 +237,24 @@ fun MainScreen(
                 is ApiResult.Failure -> Unit
             }
         }
+    }
+
+    /**
+     * 回到前台立刻同步一次。
+     *
+     * 用户被管理员远程作废了账，通常是「切出去看后台、再切回 App」——
+     * 这一个观察者让那次切换本身就是一次刷新，不用等轮询，也不用下拉。
+     */
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, user.id) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                billsViewModel.refreshQuietly()
+                detailViewModel.reloadCurrent()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     /**
@@ -262,10 +295,18 @@ fun MainScreen(
         }
     }
 
-    when (page) {
-        MainPage.Tabs -> MainScaffold(
+    // 所有页面共用一层渐变柔光底：各页自己的 Scaffold 都是透明的，底子只在这里画一次
+    Box(modifier = Modifier.fillMaxSize()) {
+        AmbientBackdrop()
+        when (page) {
+            MainPage.Tabs -> MainScaffold(
             selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            onSelect = { index ->
+                val changed = index != selectedTab
+                selectedTab = index
+                // 切回「账单」tab 时静默同步一次：别人/后台刚改过的账立刻反映出来
+                if (changed && MainTab.entries[index] == MainTab.Bills) billsViewModel.refreshQuietly()
+            },
             backdrop = backdrop,
         ) { index ->
             when (MainTab.entries[index]) {
@@ -298,6 +339,8 @@ fun MainScreen(
                     },
                     onSetupTerm = { page = MainPage.DormDetail },
                     onSelectTerm = billsViewModel::selectTerm,
+                    // P15：全部 / 未还 / 待确认 / 已还
+                    onSelectSettleFilter = billsViewModel::selectSettleFilter,
                     // 导出的「拉全量」交给 ViewModel，写文件与分享留在屏幕层（那里有 Context）
                     onExportLoad = billsViewModel::loadAllForExport,
                 )
@@ -402,11 +445,17 @@ fun MainScreen(
                 // 状态丢失（进程恢复）时退回账单页，避免空页面
                 LaunchedEffect(Unit) { page = MainPage.Tabs }
             } else {
-                LaunchedEffect(Unit) { detailViewModel.load(expenseId) }
+                LaunchedEffect(Unit) {
+                    detailViewModel.load(expenseId)
+                    // P15：详情页要显示垫付人的收款码 / 谁是宿舍长，顺手把成员拉一次
+                    dormViewModel.refreshMembers()
+                }
                 ExpenseDetailScreen(
                     state = detailState,
                     // 只有宿舍长能改/作废；普通成员只读（服务端同样会拦，返回 3005）
                     canManage = dormState.isLeader,
+                    members = dormState.members,
+                    currentUserId = user.id,
                     onBack = {
                         detailViewModel.clear()
                         page = MainPage.Tabs
@@ -432,6 +481,22 @@ fun MainScreen(
                         }
                     },
                     onRefresh = { detailViewModel.load(expenseId) },
+                    // ---- P15：凭据与还款
+                    onAttach = { bytes, name, mime -> detailViewModel.attachFile(bytes, name, mime) },
+                    onRemoveAttachment = detailViewModel::removeAttachment,
+                    onRequestSettle = { bytes, name, mime, note ->
+                        detailViewModel.requestSettle(bytes, name, mime, note)
+                        billsViewModel.refreshQuietly()
+                    },
+                    onConfirmSettle = {
+                        detailViewModel.confirmSettle()
+                        billsViewModel.refreshQuietly()
+                    },
+                    onRejectSettle = { reason ->
+                        detailViewModel.rejectSettle(reason)
+                        billsViewModel.refreshQuietly()
+                    },
+                    onRemind = { detailViewModel.remind() },
                 )
             }
         }
@@ -486,13 +551,14 @@ fun MainScreen(
                 )
             }
         }
+        }
     }
 }
 
 /** 编辑页的兜底占位：详情还没拉回来时用，避免把「编辑」当成「新增」。 */
 @Composable
 private fun PageLoading(title: String, onBack: () -> Unit) {
-    Scaffold(topBar = { SmallTopAppBar(title = title) }) { paddingValues ->
+    Scaffold(containerColor = Color.Transparent, topBar = { SmallTopAppBar(color = Color.Transparent, title = title) }) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -557,8 +623,8 @@ private fun trimNotified(ids: LinkedHashSet<String>) {
     }
 }
 
-/** 通知轮询间隔（实时通道不可用时的兜底）。 */
-private const val POLL_INTERVAL_MS = 45_000L
+/** 轮询间隔：实时通道不可用时的兜底同步节奏（后台作废最迟这么久就会在客户端显示）。 */
+private const val POLL_INTERVAL_MS = 12_000L
 
 /** 轮询只拉最新 20 条：够判断「有没有新账」。 */
 private const val POLL_PAGE_SIZE = 20
@@ -579,12 +645,11 @@ private fun MainScaffold(
     val tabs = MainTab.entries
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 内容层：记录背景供玻璃导航栏采样
+        // 内容层：底层渐变由 MainScreen 统一绘制，这里只负责玻璃导航栏的背景采样
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
-                .background(MiuixTheme.colorScheme.background),
+                .layerBackdrop(backdrop),
         ) {
             Crossfade(targetState = selectedIndex, label = "main-tab") { index ->
                 content(index)

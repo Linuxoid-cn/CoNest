@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
+import com.kernixdev.conest.core.net.dto.DebtItemDto
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.TermDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
@@ -49,11 +50,13 @@ import com.kernixdev.conest.ui.common.StatusEmptyCard
 import com.kernixdev.conest.ui.common.StatusErrorCard
 import com.kernixdev.conest.ui.common.StatusHintCard
 import com.kernixdev.conest.ui.dorm.DormUiState
+import com.kernixdev.conest.ui.theme.AppShapes
 import com.kernixdev.conest.ui.theme.ErrorRed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -93,6 +96,7 @@ fun BillsScreen(
     onOpenExpense: (String) -> Unit,
     onSetupTerm: () -> Unit,
     onSelectTerm: (String?) -> Unit = {},
+    onSelectSettleFilter: (String?) -> Unit = {},
     onExportLoad: ((ExportPayload) -> Unit) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
@@ -109,6 +113,9 @@ fun BillsScreen(
     val exportChooserText = stringResource(R.string.bills_export_chooser)
     val statusActiveText = stringResource(R.string.bills_export_status_active)
     val statusRevokedText = stringResource(R.string.bills_export_status_revoked)
+    val settleSettledText = stringResource(R.string.bills_settle_settled)
+    val settlePendingText = stringResource(R.string.bills_settle_pending)
+    val settleUnsettledText = stringResource(R.string.bills_settle_unsettled)
     val dormName = dormState.dorm?.name.orEmpty()
 
     LaunchedEffect(exportNotice) {
@@ -150,6 +157,13 @@ fun BillsScreen(
                                     occurredAt = formatOccurredAt(expense.occurredAt),
                                     category = category,
                                     status = if (expense.isRevoked) statusRevokedText else statusActiveText,
+                                    // P16：导出里也能看出「已还 / 未还 / 待确认」
+                                    settleStatus = when {
+                                        expense.isRevoked -> "—"
+                                        expense.isSettled -> settleSettledText
+                                        expense.isSettlePending -> settlePendingText
+                                        else -> settleUnsettledText
+                                    },
                                 )
                             }
                             val bytes = BillExporter.buildWorkbook(rows)
@@ -173,9 +187,9 @@ fun BillsScreen(
         }
     }
 
-    Scaffold(
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
-            SmallTopAppBar(
+            SmallTopAppBar(color = Color.Transparent, 
                 title = stringResource(R.string.bills_title),
                 actions = {
                     if (dormState.hasDorm) {
@@ -235,6 +249,22 @@ fun BillsScreen(
                             onSelectTerm = onSelectTerm,
                             onSetupTerm = onSetupTerm,
                         )
+
+                        // P15：还款状态筛选（服务端过滤：全部 / 未还 / 待确认 / 已还）
+                        SettleFilterRow(
+                            selected = state.settleFilter,
+                            onSelect = onSelectSettleFilter,
+                        )
+
+                        // P16：谁欠谁多少（未还账单按人头拆开）
+                        if (state.debts.isNotEmpty()) {
+                            DebtCard(items = state.debts)
+                        }
+
+                        // P16：离线时用的是本机缓存
+                        if (state.fromCache) {
+                            StatusHintCard(text = stringResource(R.string.bills_offline_cache))
+                        }
 
                         // 导出结果提示：成功但被截断 / 本地写文件或分享失败
                         exportNotice?.let { notice ->
@@ -317,7 +347,7 @@ private fun SummaryCard(
     onSelectTerm: (String?) -> Unit,
     onSetupTerm: () -> Unit,
 ) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -419,7 +449,68 @@ private fun SummaryCard(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+
+                    // P15：这个区间还欠多少（只统计未还的账）；全部还清时给一句绿色肯定
+                    if (data.totals.isNotEmpty()) {
+                        val unsettled = data.unsettledTotals
+                        if (unsettled.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.summary_all_settled),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = SettledGreen,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(
+                                    R.string.summary_unsettled,
+                                    unsettled.joinToString(" + ") {
+                                        ExpenseValidation.formatAmount(it.totalMinor, it.currency)
+                                    },
+                                ),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = PendingAmber,
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * P15：还款状态筛选行 —— 全部 / 未还 / 待确认 / 已还。
+ *
+ * 过滤在服务端做（`GET /expenses?settle=`），所以列表、翻页、统计永远一致。
+ */
+@Composable
+private fun SettleFilterRow(selected: String?, onSelect: (String?) -> Unit) {
+    val options = listOf(
+        null to stringResource(R.string.bills_settle_all),
+        "unsettled" to stringResource(R.string.bills_settle_unsettled),
+        "pending" to stringResource(R.string.bills_settle_pending),
+        "settled" to stringResource(R.string.bills_settle_settled),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val active = value == selected
+            Surface(
+                onClick = { onSelect(value) },
+                shape = AppShapes.pill,
+                color = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
+                contentColor = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                border = if (active) null else BorderStroke(1.dp, MiuixTheme.colorScheme.outline),
+            ) {
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
             }
         }
     }
@@ -431,11 +522,10 @@ private fun PeriodChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-) {
-    Surface(
+) {    Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = AppShapes.control,
         color = if (selected) {
             MiuixTheme.colorScheme.primary
         } else {
@@ -463,7 +553,7 @@ private fun PeriodChip(
 private fun TermPill(text: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
+        shape = AppShapes.pill,
         color = if (selected) {
             MiuixTheme.colorScheme.primaryContainer
         } else {
@@ -496,7 +586,7 @@ private fun SummaryPeriod.labelRes(): Int = when (this) {
 /** 账单列表：一张卡里逐行排，行间用分隔线，避免每笔账一个卡片的视觉噪音。 */
 @Composable
 private fun ExpenseListCard(items: List<ExpenseDto>, onOpenExpense: (String) -> Unit) {
-    Card {
+    AppCard {
         Column(modifier = Modifier.fillMaxWidth()) {
             items.forEachIndexed { index, expense ->
                 if (index > 0) {
@@ -589,6 +679,20 @@ private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
                         contentColor = MiuixTheme.colorScheme.onErrorContainer,
                     )
                 }
+                // P15：还款状态（作废的账不显示，反正不用还了）
+                if (!revoked && expense.isSettled) {
+                    StateBadge(
+                        text = stringResource(R.string.bills_badge_settled),
+                        containerColor = SettledGreen.copy(alpha = 0.16f),
+                        contentColor = SettledGreen,
+                    )
+                } else if (!revoked && expense.isSettlePending) {
+                    StateBadge(
+                        text = stringResource(R.string.bills_badge_pending),
+                        containerColor = PendingAmber.copy(alpha = 0.18f),
+                        contentColor = PendingAmber,
+                    )
+                }
             }
         }
 
@@ -598,6 +702,53 @@ private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
             modifier = Modifier.size(14.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+    }
+}
+
+/**
+ * P16：谁欠谁多少。
+ *
+ * 只列前 5 条（最多的那几笔），其余在详情页里看；每条是「A → B ¥x · n 笔」。
+ */
+@Composable
+private fun DebtCard(items: List<DebtItemDto>) {
+    AppCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.debts_title),
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+            )
+            items.take(5).forEach { debt ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${debt.fromName} → ${debt.toName}",
+                        style = MiuixTheme.textStyles.body2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = ExpenseValidation.formatAmount(debt.amountMinor, debt.currency),
+                        style = MiuixTheme.textStyles.body2,
+                        color = PendingAmber,
+                    )
+                    Text(
+                        text = stringResource(R.string.debts_count, debt.count),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
     }
 }
 

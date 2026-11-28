@@ -33,19 +33,29 @@ class TerminalService(
     private val audit: AdminAuditStore,
 ) {
 
-    /** 当前目录（服务端单线程串行处理，`@Synchronized` 足够）。 */
-    private var cwd: String = pickInitialCwd()
+    /**
+     * 每个管理员**各自**的当前目录（P16：服务端改成多线程后，不能再全进程共享一个 cwd，
+     * 否则两个人会互相改对方的工作目录）。
+     */
+    private val cwds = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    fun info(): AdminTerminalInfoDto = synchronized(this) { systemInfo.terminalInfo(cwd) }
+    private fun cwdOf(key: String): String = cwds.getOrPut(key) { pickInitialCwd() }
+
+    private fun setCwd(key: String, path: String) {
+        cwds[key] = path
+    }
+
+    fun info(key: String = DEFAULT_KEY): AdminTerminalInfoDto =
+        synchronized(this) { systemInfo.terminalInfo(cwdOf(key)) }
 
     @Synchronized
-    fun exec(body: AdminTerminalExecBody, ip: String, requestId: String): AdminTerminalResultDto {
+    fun exec(key: String = DEFAULT_KEY, body: AdminTerminalExecBody, ip: String, requestId: String): AdminTerminalResultDto {
         val raw = body.cmd.trim()
         if (raw.isEmpty()) throw ApiException(ApiCodes.BAD_PARAM, "请输入命令")
         if (raw.length > 2000) throw ApiException(ApiCodes.BAD_PARAM, "单条命令最多 2000 个字符")
 
         body.cwd.trim().takeIf { it.isNotEmpty() }?.let { requested ->
-            cwd = resolveDirectory(requested).absolutePath
+            setCwd(key, resolveDirectory(key, requested).absolutePath)
         }
 
         val started = System.currentTimeMillis()
@@ -53,16 +63,16 @@ class TerminalService(
         // `cd` 自己处理：不启子进程，路径错误直接报 1001
         val cdTarget = parseCd(raw)
         if (cdTarget != null) {
-            val previous = cwd
-            cwd = resolveDirectory(cdTarget).absolutePath
+            val previous = cwdOf(key)
+            setCwd(key, resolveDirectory(key, cdTarget).absolutePath)
             audit.append(
                 action = AdminAuditActions.TERMINAL_EXEC,
                 targetType = "system",
                 targetId = "terminal",
                 targetName = "Web 终端",
-                summary = "cd ${cwd}",
+                summary = "cd ${cwdOf(key)}",
                 before = previous,
-                after = cwd,
+                after = cwdOf(key),
                 ip = ip,
                 requestId = requestId,
             )
@@ -71,7 +81,7 @@ class TerminalService(
                 stderr = "",
                 exitCode = 0,
                 durationMs = System.currentTimeMillis() - started,
-                cwd = cwd,
+                cwd = cwdOf(key),
             )
         }
 
@@ -89,7 +99,7 @@ class TerminalService(
 
         try {
             val process = ProcessBuilder(systemInfo.shellPrefix() + raw)
-                .directory(File(cwd))
+                .directory(File(cwdOf(key)))
                 .apply {
                     environment()["TERM"] = "xterm-256color"
                     environment()["LANG"] = environment()["LANG"] ?: "C.UTF-8"
@@ -140,8 +150,8 @@ class TerminalService(
             targetId = "terminal",
             targetName = "Web 终端",
             summary = "执行命令（exit $exitCode，${cost}ms）：" + raw.take(200),
-            before = cwd,
-            after = cwd,
+            before = cwdOf(key),
+            after = cwdOf(key),
             ip = ip,
             requestId = requestId,
         )
@@ -150,7 +160,7 @@ class TerminalService(
             stderr = stderr,
             exitCode = exitCode,
             durationMs = cost,
-            cwd = cwd,
+            cwd = cwdOf(key),
             truncated = truncated,
         )
     }
@@ -170,8 +180,8 @@ class TerminalService(
         return target.ifBlank { System.getProperty("user.home", "/") }
     }
 
-    private fun resolveDirectory(raw: String): File {
-        val file = File(raw).let { if (it.isAbsolute) it else File(cwd, raw) }
+    private fun resolveDirectory(key: String, raw: String): File {
+        val file = File(raw).let { if (it.isAbsolute) it else File(cwdOf(key), raw) }
         val canonical = runCatching { file.canonicalFile }.getOrElse {
             throw ApiException(ApiCodes.BAD_PARAM, "路径不合法：$raw")
         }
@@ -200,6 +210,9 @@ class TerminalService(
     }
 
     private companion object {
+        /** 没有会话 id 时的兜底 key（运维令牌 / 脚本）。 */
+        const val DEFAULT_KEY = "ops-terminal"
+
         const val DEFAULT_TIMEOUT_MS = 10_000L
         const val MAX_TIMEOUT_MS = 30_000L
         const val MAX_OUTPUT_CHARS = 200_000

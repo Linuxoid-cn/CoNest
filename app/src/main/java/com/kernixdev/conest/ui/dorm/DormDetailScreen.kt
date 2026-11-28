@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -46,6 +47,7 @@ import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.common.StatusEmptyCard
 import com.kernixdev.conest.ui.theme.ErrorRed
 import kotlinx.coroutines.delay
+import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -120,9 +122,9 @@ fun DormDetailScreen(
             }
     }
 
-    Scaffold(
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
-            SmallTopAppBar(
+            SmallTopAppBar(color = Color.Transparent, 
                 title = stringResource(R.string.dorm_detail_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -153,7 +155,7 @@ fun DormDetailScreen(
                 }
 
                 // 宿舍名 + 成员数 + 宿舍长
-                Card {
+                AppCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -333,7 +335,7 @@ private fun InviteCard(
     onCopy: () -> Unit,
     onEditTtl: () -> Unit,
 ) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -439,7 +441,7 @@ private fun inviteTtlText(expiry: InviteTtl.Expiry): String = when (expiry) {
 @Composable
 private fun MembersCard(state: DormUiState, onManage: (DormMemberDto) -> Unit) {
     val leaderId = state.dorm?.leaderId.orEmpty()
-    Card {
+    AppCard {
         Column(modifier = Modifier.fillMaxWidth()) {
             when {
                 state.membersLoading && state.members.isEmpty() -> Text(
@@ -557,7 +559,7 @@ private fun TermsCard(
     onDelete: (TermDto) -> Unit,
     onCreate: () -> Unit,
 ) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -676,7 +678,7 @@ private fun TermRow(
  */
 @Composable
 private fun AuditCard(state: DormUiState) {
-    Card {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

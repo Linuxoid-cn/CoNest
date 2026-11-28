@@ -9,6 +9,8 @@ import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.core.net.ApiResult
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.data.local.OfflineCache
+import com.kernixdev.conest.data.local.PendingExpense
 import com.kernixdev.conest.data.model.SummaryPeriod
 import com.kernixdev.conest.data.repository.DormRepository
 import com.kernixdev.conest.data.repository.ExpenseRepository
@@ -32,6 +34,7 @@ import java.util.UUID
 class BillsViewModel(
     private val repository: ExpenseRepository,
     private val dormRepository: DormRepository,
+    private val offlineCache: OfflineCache,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BillsUiState())
@@ -48,6 +51,9 @@ class BillsViewModel(
 
     /** 当前绑定（正在为其加载数据）的用户 id，用于识别换账号。 */
     private var boundUserId: String? = null
+
+    /** 待发队列是否正在补发（避免重入）。 */
+    private var pendingFlushing = false
 
     /**
      * 绑定当前登录用户并加载列表 + 统计。
@@ -70,28 +76,50 @@ class BillsViewModel(
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
-            when (val result = repository.list()) {
+            when (val result = repository.list(settle = _state.value.settleFilter)) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
                         loading = false,
                         items = result.data.items,
                         nextCursor = result.data.nextCursor,
                         error = null,
+                        fromCache = false,
                     )
-                }
+                }.also { offlineCache.writeExpenses(result.data.items) }
 
-                is ApiResult.Failure -> _state.update {
-                    it.copy(loading = false, error = result.error.message)
+                is ApiResult.Failure -> {
+                    // P16：离线兜底 —— 用上一次成功的缓存渲染，并标 fromCache
+                    val cached = offlineCache.readExpenses()
+                    if (cached.isNotEmpty()) {
+                        _state.update {
+                            it.copy(loading = false, items = cached, error = result.error.message, fromCache = true)
+                        }
+                    } else {
+                        _state.update { it.copy(loading = false, error = result.error.message) }
+                    }
                 }
             }
         }
+        // 先补发离线队列，再拉列表（补发成功后列表里就能看到）
+        flushPending()
         loadSummary()
+        loadDebts()
+    }
+
+    /** P16：拉「谁欠谁多少」（失败静默，不影响主列表）。 */
+    fun loadDebts() {
+        viewModelScope.launch {
+            when (val result = repository.debts()) {
+                is ApiResult.Success -> _state.update { it.copy(debts = result.data.items) }
+                is ApiResult.Failure -> Unit
+            }
+        }
     }
 
     /** 实时推送触发的静默刷新：不闪加载态；失败保持现状，不打断浏览。 */
     fun refreshQuietly() {
         viewModelScope.launch {
-            when (val result = repository.list()) {
+            when (val result = repository.list(settle = _state.value.settleFilter)) {
                 is ApiResult.Success -> _state.update {
                     it.copy(items = result.data.items, nextCursor = result.data.nextCursor, error = null)
                 }
@@ -102,13 +130,24 @@ class BillsViewModel(
         loadSummary()
     }
 
+    /**
+     * P15：切换「全部 / 未还 / 待确认 / 已还」。
+     *
+     * 过滤交给服务端（`GET /expenses?settle=`），所以翻页、统计与列表永远同一口径。
+     */
+    fun selectSettleFilter(filter: String?) {
+        if (_state.value.settleFilter == filter) return
+        _state.update { it.copy(settleFilter = filter, items = emptyList(), nextCursor = null) }
+        refresh()
+    }
+
     fun loadMore() {
         val cursor = _state.value.nextCursor ?: return
         val current = _state.value
         if (current.loading || current.loadingMore) return
         viewModelScope.launch {
             _state.update { it.copy(loadingMore = true) }
-            when (val result = repository.list(cursor = cursor)) {
+            when (val result = repository.list(cursor = cursor, settle = current.settleFilter)) {
                 is ApiResult.Success -> _state.update { latest ->
                     // 翻页期间可能有实时新增，按 id 去重，避免同一账出现两次
                     val seen = latest.items.mapTo(mutableSetOf()) { it.id }
@@ -198,7 +237,9 @@ class BillsViewModel(
                             payersLoading = false,
                             payers = members,
                             payersError = null,
-                            defaultPayerId = members.firstOrNull { member -> member.id == currentUserId }?.id
+                            // P15：默认由**宿舍长垫付**；没有标记（老服务端）就退回当前用户 / 第一位成员
+                            defaultPayerId = members.firstOrNull { member -> member.isLeader }?.id
+                                ?: members.firstOrNull { member -> member.id == currentUserId }?.id
                                 ?: members.firstOrNull()?.id,
                         )
                     }
@@ -211,6 +252,12 @@ class BillsViewModel(
         }
     }
 
+    /**
+     * 记一笔。
+     *
+     * P16：网络失败时把草稿**存进待发队列**（复用同一个 `Idempotency-Key`），
+     * 下一次 `refresh()` 会先补发再拉列表；界面提示「已暂存」而不是干巴巴报错。
+     */
     fun submit(draft: ExpenseDraft, onCreated: () -> Unit) {
         if (_editor.value.submitting) return
         val checked = checkDraft(draft) ?: return
@@ -236,9 +283,60 @@ class BillsViewModel(
                     onCreated()
                 }
 
-                is ApiResult.Failure -> _editor.update {
-                    it.copy(submitting = false, formError = result.error.message)
+                is ApiResult.Failure -> {
+                    val offline = result.error is com.kernixdev.conest.core.net.ApiError.Network
+                    if (offline) {
+                        offlineCache.enqueue(
+                            PendingExpense(
+                                idempotencyKey = key,
+                                amountMinor = checked.amountMinor,
+                                currency = draft.currency,
+                                note = checked.note,
+                                payerId = checked.payerId,
+                                occurredAt = occurredAt,
+                                category = checked.category,
+                                splitMemberIds = checked.splitMemberIds,
+                                createdAt = occurredAt,
+                            ),
+                        )
+                        draftKey = UUID.randomUUID().toString()
+                        _editor.update {
+                            it.copy(
+                                submitting = false,
+                                formError = "网络不可用：这笔账已暂存在本机，联网后自动补发",
+                            )
+                        }
+                    } else {
+                        _editor.update { it.copy(submitting = false, formError = result.error.message) }
+                    }
                 }
+            }
+        }
+    }
+
+    /** P16：把待发队列补发掉（在 [refresh] 里自动调用；失败就留着下次再试）。 */
+    private fun flushPending() {
+        if (pendingFlushing) return
+        pendingFlushing = true
+        viewModelScope.launch {
+            try {
+                offlineCache.readQueue().forEach { pending ->
+                    when (repository.create(
+                        amountMinor = pending.amountMinor,
+                        currency = pending.currency,
+                        note = pending.note,
+                        payerId = pending.payerId,
+                        occurredAt = pending.occurredAt,
+                        idempotencyKey = pending.idempotencyKey,
+                        category = pending.category,
+                        splitMemberIds = pending.splitMemberIds,
+                    )) {
+                        is ApiResult.Success -> offlineCache.removePending(pending.idempotencyKey)
+                        is ApiResult.Failure -> Unit
+                    }
+                }
+            } finally {
+                pendingFlushing = false
             }
         }
     }
@@ -395,7 +493,9 @@ class BillsViewModel(
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer { BillsViewModel(AppGraph.expenseRepository, AppGraph.dormRepository) }
+            initializer {
+                BillsViewModel(AppGraph.expenseRepository, AppGraph.dormRepository, AppGraph.offlineCache)
+            }
         }
     }
 }
