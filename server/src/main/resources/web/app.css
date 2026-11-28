@@ -461,7 +461,7 @@ tr:hover .copy-btn, .copy-btn:focus-visible { opacity: 1; }
 .tl-item { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--s3); padding: var(--s3) 0; }
 .tl-item::before {
   content: ""; position: absolute; left: 8px; top: 26px; bottom: -6px;
-  width: 1.5px; background: var(--line-strong);
+  width: 2px; background: var(--line-strong); border-radius: 1px;
 }
 .tl-item:last-child::before { display: none; }
 .tl-dot {
