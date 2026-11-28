@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
 import com.kernixdev.conest.ui.theme.AppTheme
+import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -35,7 +36,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val ErrorColor = Color(0xFFD7263D)
+private val ErrorColor = ErrorRed
 
 /**
  * 登录 / 注册页（P1）。

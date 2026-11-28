@@ -45,8 +45,16 @@
 
     <!-- 我的 -->
     <string name="profile_title">我的</string>
-    <string name="profile_account_section">账号</string>
-    <string name="profile_account_hint">修改昵称、换头像在 P2 阶段接入。</string>
+    <string name="profile_nickname_label">昵称</string>
+    <string name="profile_email_label">邮箱</string>
+    <string name="profile_edit_action">修改</string>
+    <string name="profile_change_avatar">更换头像</string>
+    <string name="profile_avatar_hint">点击头像从相册选图</string>
+    <string name="profile_avatar_uploading">头像处理中…</string>
+    <string name="profile_edit_nickname_title">修改昵称</string>
+    <string name="profile_save">保存</string>
+    <string name="profile_saving">保存中…</string>
+    <string name="profile_cancel">取消</string>
     <string name="profile_logout">退出登录</string>
 
     <!-- 通用操作 -->

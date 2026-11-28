@@ -127,6 +127,13 @@ class AuthRepository(
         _session.value = SessionState.LoggedOut
     }
 
+    /** 资料页改完昵称/头像后同步一次会话，避免主界面还显示旧资料。 */
+    fun updateUser(user: MeDto) {
+        if (_session.value is SessionState.LoggedIn) {
+            _session.value = SessionState.LoggedIn(user)
+        }
+    }
+
     private suspend fun applySession(session: AuthSessionDto): ApiResult<MeDto> {
         val user = session.user
             ?: return ApiResult.Failure(ApiError.Unexpected("登录响应缺少用户信息"))

@@ -6,7 +6,9 @@ import com.kernixdev.conest.core.net.AuthApi
 import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.NetworkModule
 import com.kernixdev.conest.core.net.TokenStore
+import com.kernixdev.conest.data.local.AvatarStore
 import com.kernixdev.conest.data.mock.MockConestApi
+import com.kernixdev.conest.data.mock.MockProfileStore
 import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.MeRepository
 
@@ -29,8 +31,15 @@ object AppGraph {
 
     val tokenStore: TokenStore by lazy { TokenStore(appContext) }
 
+    val avatarStore: AvatarStore by lazy { AvatarStore(appContext) }
+
+    private val mockProfileStore: MockProfileStore by lazy { MockProfileStore(appContext) }
+
     private val mockApi: MockConestApi by lazy {
-        MockConestApi(tokenProvider = { tokenStore.current?.accessToken })
+        MockConestApi(
+            profileStore = mockProfileStore,
+            tokenProvider = { tokenStore.current?.accessToken },
+        )
     }
 
     val authApi: AuthApi by lazy {

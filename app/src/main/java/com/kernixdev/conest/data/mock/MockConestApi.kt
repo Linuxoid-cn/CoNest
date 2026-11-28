@@ -6,12 +6,17 @@ import com.kernixdev.conest.core.net.AppJson
 import com.kernixdev.conest.core.net.AuthApi
 import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.dto.AuthSessionDto
+import com.kernixdev.conest.core.net.dto.AvatarPresetDto
+import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.EmailCodeDto
 import com.kernixdev.conest.core.net.dto.EmailCodeRequest
 import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
+import com.kernixdev.conest.core.net.dto.UpdateMeRequest
+import com.kernixdev.conest.core.net.dto.UploadTicketDto
+import com.kernixdev.conest.core.net.dto.UploadTicketRequest
 import com.kernixdev.conest.core.validation.AuthValidation
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
@@ -28,6 +33,7 @@ import java.util.Base64
  * - 用 `error@conest.local` 登录可复现「邮箱或密码错误（1004）」。
  */
 class MockConestApi(
+    private val profileStore: MockProfileStore,
     private val tokenProvider: () -> String? = { null },
 ) : ConestApi, AuthApi {
 
@@ -39,9 +45,51 @@ class MockConestApi(
 
     override suspend fun getMe(): ApiEnvelope<MeDto> {
         delay(NETWORK_DELAY_MS)
-        val user = tokenProvider()?.let(::decodeUser)
+        val tokenUser = tokenProvider()?.let(::decodeUser)
             ?: return fail(1005, "登录状态已失效，请重新登录")
-        return ok(user)
+        // 改过昵称/头像的用户以「服务端表」为准
+        return ok(profileStore.get(tokenUser.email) ?: tokenUser)
+    }
+
+    override suspend fun updateMe(body: UpdateMeRequest): ApiEnvelope<MeDto> {
+        delay(NETWORK_DELAY_MS)
+        val tokenUser = tokenProvider()?.let(::decodeUser)
+            ?: return fail(1005, "登录状态已失效，请重新登录")
+        val current = profileStore.get(tokenUser.email) ?: tokenUser
+        val nickname = body.nickname?.trim()?.takeIf { it.isNotEmpty() } ?: current.nickname
+        if (nickname.length > NICKNAME_MAX) return fail(1001, "昵称最多 20 个字符")
+        val updated = current.copy(
+            nickname = nickname,
+            avatarUrl = body.avatarUrl ?: current.avatarUrl,
+        )
+        profileStore.put(updated)
+        return ok(updated)
+    }
+
+    override suspend fun avatarPresets(): ApiEnvelope<AvatarPresetsDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        // 预留接口：真实后端下发内置头像图片地址，P2 只打通链路不做展示
+        val base = AppConfig.apiBaseUrl.trimEnd('/')
+        val items = (1..4).map { index ->
+            AvatarPresetDto(id = "preset_%02d".format(index), url = "$base/avatars/preset/$index.png")
+        }
+        return ok(AvatarPresetsDto(items = items))
+    }
+
+    override suspend fun requestUploadTicket(body: UploadTicketRequest): ApiEnvelope<UploadTicketDto> {
+        delay(NETWORK_DELAY_MS)
+        if (body.sizeBytes <= 0L) return fail(4001, "图片读取失败，请重新选择")
+        if (body.sizeBytes > AVATAR_MAX_BYTES) return fail(4001, "图片过大，请选择 5 MB 以内的图片")
+        val stamp = System.currentTimeMillis()
+        return ok(
+            UploadTicketDto(
+                uploadUrl = "https://openlist.mock.conest/api/fs/put",
+                method = "PUT",
+                headers = mapOf("Authorization" to "mock-ticket-$stamp"),
+                fileUrl = "https://cdn.mock.conest/avatars/$stamp.jpg",
+                expiresAt = null,
+            ),
+        )
     }
 
     // ------------------------------------------------------------------- AuthApi
@@ -144,5 +192,7 @@ class MockConestApi(
         const val TOKEN_TTL_MS = 60L * 60L * 1000L
         const val TOKEN_PREFIX = "mock"
         const val ERROR_EMAIL = "error@conest.local"
+        const val NICKNAME_MAX = 20
+        const val AVATAR_MAX_BYTES = 5L * 1024L * 1024L
     }
 }
