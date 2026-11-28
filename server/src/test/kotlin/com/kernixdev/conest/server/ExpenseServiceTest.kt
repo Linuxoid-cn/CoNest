@@ -106,6 +106,114 @@ class ExpenseServiceTest {
         assertTrue(error is ApiException) // 不是本宿舍成员 → 2003 / 3001
     }
 
+    // ------------------------------------------------ 用户口径：成员提交 → **垫付人**审核
+
+    private inline fun assertApiError(message: String = "应该被拒绝", block: () -> Unit) {
+        val error = runCatching { block() }.exceptionOrNull()
+        assertTrue("$message（实际：$error）", error is ApiException)
+    }
+
+    @Test
+    fun `payer cannot submit and the dorm leader cannot approve on the payer's behalf`() {
+        // 这笔是室友垫付的：宿舍长不是付款人
+        val id = newExpense(payerId = com.kernixdev.conest.server.store.UserIds.of(roommate))
+
+        // 垫付人不能给自己提交还款申请
+        assertApiError { service.requestSettle(roommate, id, SettleRequestBody()) }
+
+        // 欠款的宿舍长可以提交
+        val pending = service.requestSettle(leader, id, SettleRequestBody(note = "已转"))
+        assertEquals("pending", pending.settlement.status)
+
+        // 但他（宿舍长）不能自己审核 —— 只有垫付人能
+        assertApiError { service.confirmSettle(leader, id) }
+        assertApiError { service.rejectSettle(leader, id, SettleRejectBody(reason = "不行")) }
+
+        // 垫付人审核通过
+        val settled = service.confirmSettle(roommate, id)
+        assertEquals("settled", settled.settlement.status)
+    }
+
+    @Test
+    fun `confirm without a pending request is refused`() {
+        val id = newExpense()
+        assertApiError { service.confirmSettle(leader, id) }
+    }
+
+    @Test
+    fun `a member outside the split cannot submit a request`() {
+        val dorm = dorms.currentDormOf(leader)!!
+        val third = "third@example.com"
+        profiles.create(third, "Third", "Passw0rd123")
+        dorms.join(third, dorm.id)
+
+        // 显式分摊：只有宿舍长（垫付人）和室友
+        val id = service.create(
+            viewerEmail = leader,
+            idempotencyKey = null,
+            body = CreateExpenseBody(
+                amountMinor = 20_000,
+                currency = "CNY",
+                note = "只分给两个人",
+                payerId = com.kernixdev.conest.server.store.UserIds.of(leader),
+                splitMemberIds = dorm.memberEmails
+                    .filter { it != third }
+                    .map { com.kernixdev.conest.server.store.UserIds.of(it) },
+            ),
+        ).id
+
+        assertApiError { service.requestSettle(third, id, SettleRequestBody()) }
+        // 真被分摊到的人可以
+        assertEquals("pending", service.requestSettle(roommate, id, SettleRequestBody()).settlement.status)
+    }
+
+    @Test
+    fun `repayment overview groups to pay review and waiting with my share`() {
+        val dorm = dorms.currentDormOf(leader)!!
+        val memberIds = dorm.memberEmails.map { com.kernixdev.conest.server.store.UserIds.of(it) }
+        // 200 元、两人分摊：室友欠 100
+        val billId = service.create(
+            viewerEmail = leader,
+            idempotencyKey = null,
+            body = CreateExpenseBody(
+                amountMinor = 20_000,
+                currency = "CNY",
+                note = "水电",
+                payerId = com.kernixdev.conest.server.store.UserIds.of(leader),
+                splitMemberIds = memberIds,
+            ),
+        ).id
+
+        val mate = service.repayments(roommate)
+        assertEquals(1, mate.toPayCount)
+        assertEquals(0, mate.toReviewCount)
+        assertEquals(10_000L, mate.toPay[0].myShareMinor)
+        assertEquals(10_000L, mate.owesTotals.single().totalMinor)
+        assertEquals("pay", mate.toPay[0].direction)
+        assertEquals("Leader", mate.toPay[0].payerName)
+
+        // 垫付人自己：没有要还的
+        assertEquals(0, service.repayments(leader).toPayCount)
+        assertTrue(service.repayments(leader).toPay.isEmpty())
+
+        // 提交后：垫付人「等我审核」，提交人「我提交的」
+        service.requestSettle(roommate, billId, SettleRequestBody(note = "转了 100"))
+        val leaderView = service.repayments(leader)
+        assertEquals(1, leaderView.toReviewCount)
+        assertEquals("Mate", leaderView.toReview.single().requestedByName)
+        assertEquals("转了 100", leaderView.toReview.single().requestNote)
+
+        val mateView = service.repayments(roommate)
+        assertEquals(1, mateView.waitingCount)
+        assertEquals(0, mateView.toPayCount)
+        assertEquals("Leader", mateView.waiting.single().payerName)
+
+        // 审核通过后两边都不再有待办
+        service.confirmSettle(leader, billId)
+        assertTrue(service.repayments(leader).items.isEmpty())
+        assertTrue(service.repayments(roommate).items.isEmpty())
+    }
+
     @Test
     fun `attachments require an uploaded owned file`() {
         val id = newExpense()

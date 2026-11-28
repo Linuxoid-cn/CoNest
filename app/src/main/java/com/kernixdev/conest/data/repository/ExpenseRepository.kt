@@ -12,6 +12,7 @@ import com.kernixdev.conest.core.net.dto.ExpenseHistoryDto
 import com.kernixdev.conest.core.net.dto.ExpenseListDto
 import com.kernixdev.conest.core.net.dto.ExpenseSummaryDto
 import com.kernixdev.conest.core.net.dto.ExpenseVerifyDto
+import com.kernixdev.conest.core.net.dto.RepaymentOverviewDto
 import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
 import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SettleRejectRequest
@@ -165,6 +166,20 @@ class ExpenseRepository(private val api: ConestApi) {
 
     /** P16：谁欠谁多少。 */
     suspend fun debts(): ApiResult<DebtListDto> = apiCall { api.debts() }
+
+    /**
+     * 还款中心：我该还的 / 等我审核的 / 我提交的（服务端算好「我这一份」与合计）。
+     *
+     * 还没加入宿舍（2003）时返回空概览，让主页不会因为没宿舍而报错。
+     */
+    suspend fun repayments(): ApiResult<RepaymentOverviewDto> =
+        when (val result = apiCall { api.repayments() }) {
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                val code = (result.error as? ApiError.Business)?.code
+                if (code == CODE_NO_DORM) ApiResult.Success(RepaymentOverviewDto()) else result
+            }
+        }
 
     /** P16：一键催收。 */
     suspend fun remind(id: String): ApiResult<ExpenseDto> = apiCall { api.remind(id) }

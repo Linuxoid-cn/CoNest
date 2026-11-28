@@ -66,8 +66,9 @@ fun main() {
     val adminSessions = AdminSessionStore()
     val avatarLibrary = AvatarLibraryStore(config.dataDir)
 
-    // 首次启动：建超级管理员 CoNest（密码 16 位随机，只在下面的启动日志里打印一次）
-    val bootstrapped = adminAccounts.ensureBootstrap()
+    // 初始超级管理员：**每次启动**都换一个新的 16 位密码，只活在本进程内存里（不落盘）
+    val bootstrapAccount = adminAccounts.rotateBootstrap()
+    val bootPassword = adminAccounts.bootstrapPassword
 
     // 令牌密钥落盘：重启后旧 token 仍然有效
     val tokens = TokenService(secret, config.tokenTtlMinutes)
@@ -122,17 +123,18 @@ fun main() {
     println("  令牌有效期 ${config.tokenTtlMinutes} 分钟（refreshToken 30 天）")
     println("  请求处理  ${config.workerThreads} 线程并发")
     println("  已注册接口 ${router.size} 条")
-    val bootPassword = adminAccounts.bootstrapPassword
-    if (bootstrapped && bootPassword != null) {
-        println("  ┌─────────────────────────────────────────────────────────────")
-        println("  │ 初始超级管理员（只在首次启动打印一次，请立刻保存）")
-        println("  │   账号：${AdminAccountStore.BOOTSTRAP_USERNAME}")
-        println("  │   密码：$bootPassword")
-        println("  │   ＊ 别把这段复制进代码仓库；登录后可在这里新建普通管理员")
-        println("  └─────────────────────────────────────────────────────────────")
-    } else {
-        println("  后台账号  ${adminAccounts.count()} 个（含超级管理员 ${adminAccounts.superCount()} 个）；忘记密码见 server/README.md")
+    if (bootPassword != null) {
+        println()
+        println("  ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓")
+        println("  ┃ 初始超级管理员密码（每次启动重新生成 · 只打印在这里 · 不存任何文件）")
+        println("  ┃   账号：${bootstrapAccount.username}")
+        println("  ┃   密码：$bootPassword")
+        println("  ┃   数据目录里没有它：丢了就重启服务端看新密码（docker logs <容器名>）")
+        println("  ┃   它是初始超管，删不掉 / 改不了密码 / 禁不掉 —— 需要常驻账号请自己新建")
+        println("  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛")
+        println()
     }
+    println("  后台账号  ${adminAccounts.count()} 个（含超级管理员 ${adminAccounts.superCount()} 个；普通管理员在账号管理页维护）")
     if (config.adminToken.isNotBlank()) {
         println("  运维令牌  已启用（请求头 X-Admin-Token，等同超级管理员；建议只在脚本里用）")
     }

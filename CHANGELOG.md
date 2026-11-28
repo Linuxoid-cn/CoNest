@@ -270,3 +270,43 @@
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。
+
+## P14–P16 概要（补记，未提交）
+
+- **P14**：地址单一来源（`local.properties` → `local.properties`/`gradle.properties`/兜底）、远程作废/改账同步（12s 指纹轮询 `id:version:status`）、
+  后台动作显示修正（`ExpenseOpKind` + `origin/reason`）、仓库净化 + `tools/check-clean.ps1`、后台学校名单逐条分页、视觉改版
+  （云灰 `#F4F6FB` / 夜幕 `#12141A` + 靛蓝 `#4C6FFF` + `AmbientBackdrop` + 卡片 22dp）。
+- **P15**：后台口令鉴权（`adminToken` + `/login` + cookie + `X-Admin-Token` + `/health`）、服务端内置 8 张 PNG 头像、
+  文件直传 ≤5 MB、账单凭据附件、`settlement` 三态（未还/待确认/已还）+ 默认宿舍长垫付 + 每人收款码。
+- **P16**：后台账号密码登录 + 账号管理、默认头像上传/下发页、审计与 commit 可编辑/删除/清空、8 线程并发、
+  客户端离线缓存 + 待发队列、`GET /expenses/debts` 谁欠谁 + 一键催收 + Excel 还款列、服务端单测起步。
+
+## P17 — 超管不落盘 + 后台上传区 + 还款改「成员提交 → 垫付人审核」+ 还款页（本轮，未提交）
+
+- **初始超级管理员改成「每次启动重生成」**（用户要求「不存文件、只看日志」）：
+  `AdminAccountStore` 构造时 `rotateBootstrap()` —— 新 16 位密码只放内存里的 PBKDF2 摘要，明文只在启动日志打印；
+  `admin_accounts.json` 只存普通管理员，旧版本落盘的 `CoNest` 记录在加载时被清掉并回写。
+  超管 `PATCH` / `DELETE` → 403（store 层 `update` 返回 null、`delete` 返回 false），后台账号表的操作列改成说明文字；
+  登录页与「说明」卡同步改成「重启服务端看新密码」。启动日志永远打印（不再只在首启打印一次）——
+  之前找不到密码就是因为容器里已有超管记录，`ensureBootstrap` 走了 else 分支。
+- **后台「默认头像」上传区**：去掉原生 `<input type=file>`（渲染成一个突兀的输入框方框），改成
+  `.upload-drop` 虚线卡片：可点击/拖拽、圆形缩略图预览、文件名 + 大小、「浏览…」胶囊、拖拽高亮；
+  选图只预览，点「上传」才发请求（≤2 MB，图片类型校验）。
+- **还款语义按用户口径重做**：`request` 只允许分摊到这笔账且不是垫付人的成员；`confirm` / `reject` 只有垫付人
+  （宿舍长不再能代审）；`confirm` 必须先有 `pending`（否则 `3007`）。新增 `isParticipant` / `shareOf` 两个内部口径，
+  与 `debts()` 一致。
+- **新接口 `GET /settlements/mine`**：`items[]`（`direction = pay/review/waiting`，含 `myShareMinor`、`payerPayQrUrl`、
+  `proofUrl`、`rejectReason`）+ `owesTotals` + 三个计数；路由数 121 → 122。
+- **客户端还款页**（`ui/repayment/`）：概览（我还欠 / 全部还清 + 还款 + 查看订单）、等我审核（确认收款 / 驳回 / 看凭据）、
+  我提交的（等 XX 审核）、我该还的（还款 + 看收款码）；多笔时先弹「选一笔」。弹窗复用详情页的
+  `SettleProofDialog` / `RejectDialog` / `ImagePreviewDialog`（改成 `internal`）。
+- **主页还款卡**：待还合计 + 只列非零计数的副标题 + 「还款」（进还款页）与「查看订单」（切账单 tab）；
+  `detailOrigin` 让从还款页进的详情返回时回到还款页。
+- **详情页还款卡同步收紧**：`canConfirm = 垫付人 && pending`；垫付人看到「等成员提交申请」，非分摊成员看到
+  「没有分摊给你」；被驳回的显示原因。文案统一成「还款申请 / 确认收款」。
+- **验证**：`:server:test` 23 条（新增「垫付人才能审核」「垫付人不能自己提交」「没申请不能确认」「非分摊成员不能提交」
+  「还款概览分组与份额」5 条）；`:server:installDist` 绿、122 条路由；本地 8098 端到端：
+  成员提交 → 垫付人 `review=1` → 提交人 confirm 403 → 垫付人 confirm → `settled`、两边清空；
+  超管接口实测：登录 200、删除 403、改密 403、旧密码 401、错误密码 401、数据目录无 `admin_accounts.json`、重启后密码轮换；
+  `:app:assembleDebug` + 37 条单测绿；模拟器实测主页还款卡、还款页、提交申请、确认收款（浅色）。
+

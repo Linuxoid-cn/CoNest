@@ -64,8 +64,8 @@ CoNest/
 | `server/run.ps1` | 本机一键 `:server:run` 并打印仪表盘地址 |
 | `server/config/application.properties` | 端口 / 绑定地址 / 数据目录 / token 有效期（`-D` 可覆盖） |
 | `server/src/main/resources/web/index.html` | 管理后台外壳：内联 SVG 图标精灵、三组侧边栏（9 页）、顶栏、toast、主题预置 |
-| `server/src/main/resources/web/app.css` | 设计 token（浅/深色）+ 布局 + 控件 + 表格 + 时间线 + 柱状图 + 骨架/空态 + 弹层/表单/日志控制台/终端 + 响应式 |
-| `server/src/main/resources/web/app.js` | 原生 JS：路由（含旧链接别名）、fetch 封装、toast、概览/宿舍审计/接口/学校/系统 5 页、分页与搜索 |
+| `server/src/main/resources/web/app.css` | 设计 token（浅/深色）+ 布局 + 控件 + 表格 + 时间线 + 柱状图 + 骨架/空态 + 弹层/表单/日志控制台/终端 + 响应式 + **P17 `.upload-drop` 上传区** |
+| `server/src/main/resources/web/app.js` | 原生 JS：路由（含旧链接别名）、fetch 封装、toast、概览/宿舍审计/接口/学校/系统/默认头像/账号管理、分页与搜索；**P17 头像上传改成拖拽 + 预览，超管行的操作列只显示说明** |
 | `server/src/main/resources/web/admin-extras.js` | P12–P13 扩展页：邮箱系统 / 宿舍与用户 / 账单审计 / 终端 + 弹层、表单、日志控制台、终端（事件委托，复用 app.js 工具） |
 | `server/src/main/resources/web/favicon.svg` | 品牌图标（深浅色自适应） |
 | `server/scripts/smoke.ps1` | 115 项端到端冒烟断言（认证 / 宿舍 / 账单链 / 作废恢复 / 多学期 / 邀请码 TTL / 审计 / 仪表盘 / 错误码） |
@@ -106,14 +106,14 @@ CoNest/
 | `src/main/kotlin/.../server/image/PngEncoder.kt` | 手写 PNG 编码（IHDR/IDAT/IEND，零依赖） |
 | `src/main/kotlin/.../server/image/AvatarPresets.kt` | 8 张内置头像逐像素生成 + 进程内缓存 |
 | `src/main/kotlin/.../server/http/AdminLoginPage.kt` | 后台登录页（账号 + 密码，服务端渲染，无 JS） |
-| `src/main/kotlin/.../server/store/AdminAccountStore.kt` | 后台管理员账号（`admin_accounts.json`，PBKDF2，首次启动建超管 CoNest） |
+| `src/main/kotlin/.../server/store/AdminAccountStore.kt` | 后台管理员账号（`admin_accounts.json` 只存普通管理员，PBKDF2）；**P17：初始超管每次启动 `rotateBootstrap()` 只放内存、明文只进启动日志、删不掉改不了** |
 | `src/main/kotlin/.../server/auth/AdminSessionStore.kt` | 后台内存会话（8 小时，改密/禁用即踢） |
 | `src/main/kotlin/.../server/store/AvatarLibraryStore.kt` | 默认头像库（`avatars.json` + `data/avatars/`，上传/启停/排序/下发） |
 | `src/main/kotlin/.../server/http/AdminAccountDtos.kt` | 账号出参（永远不带哈希） |
 | `src/main/kotlin/.../server/http/AdminAvatarDtos.kt` | 默认头像出参（带可显示相对路径） |
 | `server/src/main/kotlin/.../server/service/AdminService.kt` | 管理后台：`web/` 静态资源 + 只读数据接口（概览/宿舍/账单/用户/审计/接口清单） |
 | `src/main/kotlin/.../server/service/DormService.kt` | 建/加入/当前/成员/改名/移除/转让/学期 |
-| `src/main/kotlin/.../server/service/ExpenseService.kt` | 列表(+settle 过滤)/新增/详情/编辑/作废/恢复/历史/校验/统计/凭据附件/还款状态（链写入全在服务端） |
+| `src/main/kotlin/.../server/service/ExpenseService.kt` | 列表(+settle 过滤)/新增/详情/编辑/作废/恢复/历史/校验/统计/凭据附件/还款状态（链写入全在服务端）+ **P17 还款中心 `repayments()`（pay/review/waiting + 我这一份）** |
 | `src/main/kotlin/.../server/service/SchoolService.kt` | 从 classpath 读学校名单 + catalog 版本 |
 
 ## app/src/main
@@ -167,7 +167,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `core/net/dto/MeDtos.kt` | PATCH /me 请求、头像预设、上传票据 DTO |
 | `core/net/dto/AuthDtos.kt` | 验证码/注册/登录/刷新/会话 DTO |
 | `core/net/dto/DormDtos.kt` | 创建/加入宿舍请求、宿舍 DTO（含 `leaderId` / `leaderName` / `role`）、转让宿舍长请求 |
-| `core/net/dto/ExpenseDtos.kt` | 账单 DTO：列表/详情（含 `status` / `lastOp` / `category` / `splits`）、新增、编辑、作废、历史 commit、校验、统计 |
+| `core/net/dto/ExpenseDtos.kt` | 账单 DTO：列表/详情（含 `status` / `lastOp` / `category` / `splits`）、新增、编辑、作废、历史 commit、校验、统计 + **P17 还款中心 `RepaymentItemDto` / `RepaymentOverviewDto`（含 `owesText` / `amountText`）** |
 | `core/net/dto/TermDtos.kt` | 学期 DTO（含 `id`）+ 增改请求与列表 |
 | `core/net/dto/MemberDtos.kt` | 成员与成员列表 DTO |
 | `core/net/dto/AuditDtos.kt` | `GET /dorms/current/audit` 事件出参 + 列表 || `core/net/dto/SchoolDtos.kt` | 名单版本 DTO |
@@ -203,15 +203,18 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | 文件 | 职责 |
 | --- | --- |
 | `ui/AppRoot.kt` | 会话 → 页面路由（Splash / 认证 / 主界面） |
-| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈 + **全局渐变底** + 实时连接与事件分发 + 通知 + **指纹轮询（12s，`id:version:status` 变化即静默刷新）+ 回前台/切 tab 同步** + 按 `user.id` 重载 |
+| `ui/MainScreen.kt` | 三 Tab 外壳 + 玻璃导航 + 页内页面栈（含 **还款页**，`detailOrigin` 决定详情返回落点）+ **全局渐变底** + 实时连接与事件分发 + 通知 + **指纹轮询（12s，`id:version:status` 变化即静默刷新）+ 回前台/切 tab 同步** + 按 `user.id` 重载 |
 | `ui/navigation/MainTab.kt` | 主页 / 账单 / 我的（含图标） |
 | `ui/session/SessionViewModel.kt` | 全局会话 + 登出 |
 | `ui/auth/AuthScreen.kt` | 登录/注册一页双态、倒计时、密码可见 |
 | `ui/auth/AuthViewModel.kt` | 表单状态与提交、验证码冷却 |
 | `ui/auth/AuthFormState.kt` | 认证表单状态模型 |
-| `ui/home/HomeScreen.kt` | 接口自检卡 + 宿舍卡 |
+| `ui/home/HomeScreen.kt` | 接口自检卡 + 宿舍卡 + **还款卡（待还合计 + 还款 / 查看订单）** |
 | `ui/home/HomeUiState.kt` | `Loading / Ready / Failed` |
 | `ui/home/HomeViewModel.kt` | 拉 `GET /me` |
+| `ui/repayment/RepaymentScreen.kt` | P17 还款页：概览（我还欠 / 全部还清 + 还款 + 查看订单）+ 等我审核（确认收款 / 驳回）+ 我提交的 + 我该还的 + 选账单弹窗 |
+| `ui/repayment/RepaymentViewModel.kt` | 拉 `GET /settlements/mine` + 提交申请 / 确认收款 / 驳回（`busyExpenseId` 只锁当前那笔） |
+| `ui/repayment/RepaymentHint.kt` | 还款卡/还款页共用的副标题（只列非零计数） |
 | `ui/dorm/DormSetupScreen.kt` | 创建 / 邀请码加入（同屏两卡） |
 | `ui/dorm/DormDetailScreen.kt` | 宿舍名（改名）、宿舍长徽标与「管理」弹窗（转让/移除）、邀请码 + 有效期、多学期列表、**管理日志** |
 | `ui/dorm/DormUiState.kt` | 宿舍 + 成员 + 多学期 + 审计 + 宿舍长状态（`isLeader`） |
@@ -225,7 +228,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/common/RemovedNoticeCard.kt` | 「你已被移出 X（时间，操作人）」红色提示卡（宿舍空态用） |
 | `ui/common/AppCard.kt` | 统一卡片：`Card` + `AppShapes.CARD_RADIUS_DP`（22dp），全站卡片都走它 |
 | `ui/common/RemoteImages.kt` | `RemoteImage`：服务端图片（凭据/收款码）缩略图，自动补绝对地址 + 失败占位 |
-| `ui/bills/SettlementSection.kt` | P15/P16：`SettlementCard`（已还/未还/待确认 + 收款码 + 确认/驳回 + 催收）+ `AttachmentsCard`（凭据增删）+ 三个弹窗 |
+| `ui/bills/SettlementSection.kt` | P15/P16：`SettlementCard`（已还/未还/待确认 + 收款码 + 确认/驳回 + 催收，**P17 起确认/驳回只给垫付人**）+ `AttachmentsCard`（凭据增删）+ 三个弹窗（`SettleProofDialog` / `RejectDialog` / `ImagePreviewDialog`，`internal` 供还款页复用） |
 | `data/local/OfflineCache.kt` | P16：列表缓存（断网可看）+ 待发队列（记账重放） |
 | `ui/theme/Shapes.kt` | 圆角口径：卡片 22 / 控件 14 / 徽标 10 / 全胶囊 / 弹层 28（`AppShapes`） |
 | `ui/theme/Backdrop.kt` | `AmbientBackdrop()`：页面底色的竖向渐变 + 左上冷光 + 右下暖光（深色自动压低） |

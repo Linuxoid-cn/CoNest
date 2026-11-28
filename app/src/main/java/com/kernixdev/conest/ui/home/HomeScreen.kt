@@ -35,6 +35,8 @@ import com.kernixdev.conest.ui.common.Pill
 import com.kernixdev.conest.ui.common.RemovedNoticeCard
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.dorm.DormUiState
+import com.kernixdev.conest.ui.repayment.RepaymentUiState
+import com.kernixdev.conest.ui.repayment.repaymentHint
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
@@ -58,9 +60,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun HomeScreen(
     state: HomeUiState,
     dormState: DormUiState,
+    repayment: RepaymentUiState,
     onRetry: () -> Unit,
     onOpenDorm: () -> Unit,
     onRefreshDorm: () -> Unit,
+    onOpenRepayment: () -> Unit = {},
+    onViewOrders: () -> Unit = {},
 ) {
     val backdrop = rememberLayerBackdrop()
     val scheme = MiuixTheme.colorScheme
@@ -110,6 +115,13 @@ fun HomeScreen(
                         state = dormState,
                         onOpen = onOpenDorm,
                         onRefresh = onRefreshDorm,
+                    )
+
+                    // 还款：待还合计 + 「还款 / 查看订单」两个入口（成员提交 → 垫付人审核）
+                    RepaymentCard(
+                        state = repayment,
+                        onOpenRepayment = onOpenRepayment,
+                        onViewOrders = onViewOrders,
                     )
 
                     EnvironmentCard(state = state, onRetry = onRetry)
@@ -229,6 +241,108 @@ private fun DormCard(
     }
 }
 
+/**
+ * 主页的还款卡：**我还欠多少** + 「还款」「查看订单」两个按钮。
+ *
+ * 数据与服务端 `GET /settlements/mine` 同一份（我还欠的合计、待我审核的笔数）；
+ * 「还款」进还款页（提交申请 / 审核都在那里），「查看订单」直接切到账单 tab。
+ */
+@Composable
+private fun RepaymentCard(
+    state: RepaymentUiState,
+    onOpenRepayment: () -> Unit,
+    onViewOrders: () -> Unit,
+) {
+    val overview = state.overview
+    val owes = overview.owesText
+    val scheme = MiuixTheme.colorScheme
+
+    AppCard {
+        Box {
+            // 一层柔光渐变：用主题色压出来，深浅色都不刺眼
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                scheme.primary.copy(alpha = 0.16f),
+                                scheme.tertiaryContainer.copy(alpha = 0.5f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SectionLabel(stringResource(R.string.settle_title))
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (overview.toReviewCount > 0) {
+                        Pill(
+                            text = stringResource(R.string.repayment_home_review, overview.toReviewCount),
+                            containerColor = Color(0xFFB25E00).copy(alpha = 0.16f),
+                            contentColor = Color(0xFFB25E00),
+                        )
+                    }
+                }
+
+                Text(
+                    text = when {
+                        state.loading && overview.items.isEmpty() -> stringResource(R.string.repayment_loading)
+                        owes.isNotBlank() -> owes
+                        else -> stringResource(R.string.repayment_all_clear)
+                    },
+                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                    color = if (owes.isNotBlank()) scheme.onSurface else Color(0xFF1F9D55),
+                )
+                Text(
+                    text = repaymentHint(overview),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = scheme.onSurfaceVariantSummary,
+                )
+                state.error?.let { message ->
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = scheme.error,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = onOpenRepayment,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.repayment_action_pay))
+                    }
+                    Button(
+                        onClick = onViewOrders,
+                        colors = ButtonDefaults.buttonColors(
+                            color = scheme.surfaceContainerHigh,
+                            contentColor = scheme.primary,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.repayment_action_orders))
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 运行环境卡：Mock/真实、接口地址、一次 `/me` 的结果。 */
 @Composable
 private fun EnvironmentCard(state: HomeUiState, onRetry: () -> Unit) {
@@ -317,6 +431,7 @@ private fun HomeScreenPreview() {
                     memberCount = 4,
                 ),
             ),
+            repayment = RepaymentUiState(),
             onRetry = {},
             onOpenDorm = {},
             onRefreshDorm = {},

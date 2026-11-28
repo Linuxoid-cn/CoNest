@@ -19,7 +19,7 @@
 **验证方法**（一条命令，看会不会有大文件/数据被跟踪）：
 
 ```powershell
-cd D:\Project\APP
+cd <仓库根>
 git ls-files | Select-String "server/data|local.properties|\.keystore|\.env"
 # 没有任何输出 = 干净
 ```
@@ -28,11 +28,11 @@ git ls-files | Select-String "server/data|local.properties|\.keystore|\.env"
 
 | 原来 | 现在 |
 | --- | --- |
-| `PROJECT.md` 里的账号 `3891955863@qq.com`、`roomie`、`ame`、`docker` | 换成「自己注册的账号」这类描述 |
-| 测试宿舍 `Docker－Do－rm512`、邀请码 `86BEWP` | 换成「测试宿舍A」/ 直接删掉 |
-| 内网 IP `10.96.229.191` | 从 `gradle.properties` 移除，改放 `local.properties`（不入库） |
-| `D:\Project\APP\server\data` 这类本机绝对路径 | 换成 `<仓库根>/server/data` |
-| `HomeScreen` Preview 里的真名 `Kernix` / `3 号楼 512` | `preview@example.com` / 「同学」/ 「示例宿舍」 |
+| `PROJECT.md` 里的个人邮箱、测试昵称 | 换成「自己注册的账号」这类描述 |
+| 测试宿舍名、6 位邀请码 | 换成「测试宿舍A」/ 直接删掉 |
+| 本机内网 IP（形如 `192.168.x.x`） | 从 `gradle.properties` 移除，改放 `local.properties`（不入库） |
+| 本机绝对路径（如 `…\\Users\\...`、`…\\Project\\...`） | 换成 `<仓库根>/server/data` 这类相对路径 |
+| `HomeScreen` Preview 里的真名与宿舍号 | `preview@example.com` / 「同学」/ 「示例宿舍」 |
 
 > 说明：`@conest.local`、`@example.com`、`127.0.0.1`、`10.0.2.2`、`192.168.1.20` 这类
 > **示例/协议地址**是保留的 —— 它们是文档里的占位符，不是你的数据。
@@ -40,7 +40,7 @@ git ls-files | Select-String "server/data|local.properties|\.keystore|\.env"
 ## 3. 每次 push 之前跑一次检查
 
 ```powershell
-cd D:\Project\APP
+cd <仓库根>
 .\tools\check-clean.ps1
 ```
 
@@ -51,16 +51,16 @@ cd D:\Project\APP
 
 | 规则 | 例子 |
 | --- | --- |
-| 具体内网 IP（白名单：`127.0.0.1` / `10.0.2.2` / `192.168.1.20` 等示例） | `10.96.229.191` |
+| 具体内网 IP（白名单：`127.0.0.1` / `10.0.2.2` / `192.168.1.20` 等示例） | 某个具体的 `192.168.x.x` |
 | 个人邮箱域名 | `@qq.com`、`@gmail.com`、`@163.com` |
-| 测试口令 / 邀请码 / 宿舍名 | `conest123`、`86BEWP`、`Docker－Do－rm512` |
-| Windows 绝对路径 | `D:\Users\...`、`D:\Project\...` |
+| 测试口令 / 邀请码 / 宿舍名 | 写死的测试密码、6 位邀请码、真实宿舍名 |
+| Windows 绝对路径 | `…\\Users\\...`、`…\\Project\\...` |
 | 私钥与写死的凭证 | `BEGIN … PRIVATE KEY`、`password = "…"`、后台口令 `conest-…` |
 
 ## 4. 第一次推送到 GitHub 的完整顺序
 
 ```powershell
-cd D:\Project\APP
+cd <仓库根>
 .\tools\check-clean.ps1                    # 1. 必须先干净
 git status --short                         # 2. 确认改动清单符合预期
 git add -A
@@ -92,9 +92,9 @@ git clone --mirror . ../CoNest-backup.git
 pip install git-filter-repo
 git filter-repo --replace-text replacements.txt
 # replacements.txt 每行一条：旧内容==>新内容
-#   3891955863@qq.com==>you@example.com
-#   10.96.229.191==>192.168.1.20
-#   Docker－Do－rm512==>测试宿舍A
+#   <个人邮箱>==>you@example.com
+#   <本机内网 IP>==>192.168.1.20
+#   <测试宿舍名>==>测试宿舍A
 git push --force --all
 git push --force --tags
 ```

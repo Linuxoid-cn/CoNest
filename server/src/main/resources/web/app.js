@@ -1083,9 +1083,10 @@ async function renderSystem(view, token) {
 
 /* ── 17 页面：默认头像（P16：上传 → 下发，客户端「预设头像」里就能选到） ── */
 
-const avatarState = { version: 1, items: [] };
+const avatarState = { version: 1, items: [], pending: null };
 
 async function renderAvatars(view, token) {
+  avatarState.pending = null;
   view.innerHTML = skeletonCards(2) + skeletonTable(4, 5);
   const data = await api(API + '/admin/avatars');
   if (token !== viewToken) return;
@@ -1116,8 +1117,21 @@ function paintAvatars(view) {
         <div class="card-pad">
           <div class="field">
             <span class="field-label">选择图片</span>
-            <input class="input" type="file" id="avatarFile" accept="image/*">
-            <span class="field-hint">上传后默认启用；点右上角「下发」通知客户端刷新（客户端每次打开头像选择器都会拉一次）。</span>
+            <label class="upload-drop" id="avatarDrop" for="avatarFile">
+              <span class="upload-preview" id="avatarPreview">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+                </svg>
+              </span>
+              <span class="upload-text">
+                <span class="upload-title" id="avatarFileName">点击选择，或把图片拖进来</span>
+                <span class="upload-sub">选好后这里会显示预览；上传后默认启用</span>
+              </span>
+              <span class="upload-cta">浏览…</span>
+            </label>
+            <input class="upload-input" type="file" id="avatarFile" accept="image/*">
+            <span class="field-hint">点右上角「下发到客户端」通知客户端刷新（客户端每次打开头像选择器都会拉一次）。</span>
           </div>
           <div class="field mt2">
             <span class="field-label">显示名称（可选）</span>
@@ -1157,12 +1171,61 @@ function paintAvatars(view) {
   const fileInput = $('#avatarFile', view);
   const nameInput = $('#avatarName', view);
   const uploadBtn = $('#avatarUpload', view);
+  const drop = $('#avatarDrop', view);
+  const previewBox = $('#avatarPreview', view);
+  const fileLabel = $('#avatarFileName', view);
+
+  /** 选/拖进来的文件先只做预览，点「上传」才真的发出去。 */
+  const setPicked = (file) => {
+    if (!file) return;
+    if (file.type && !file.type.startsWith('image/')) {
+      toast('只能选图片（PNG / JPG / WebP）', 'error');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast('图片不能超过 2 MB', 'error');
+      return;
+    }
+    avatarState.pending = file;
+    if (fileLabel) fileLabel.textContent = `${file.name} · ${fmtBytes(file.size)}`;
+    if (previewBox) {
+      const url = URL.createObjectURL(file);
+      previewBox.innerHTML = `<img src="${url}" alt="">`;
+      previewBox.classList.add('has-image');
+    }
+    if (drop) drop.classList.add('is-picked');
+    if (nameInput && !nameInput.value) nameInput.value = '';
+  };
+
+  if (fileInput) {
+    fileInput.addEventListener('change', () => {
+      setPicked(fileInput.files && fileInput.files[0]);
+    });
+  }
+
+  if (drop) {
+    ['dragenter', 'dragover'].forEach((type) => drop.addEventListener(type, (e) => {
+      e.preventDefault();
+      drop.classList.add('is-drag');
+    }));
+    ['dragleave', 'dragend'].forEach((type) => drop.addEventListener(type, () => {
+      drop.classList.remove('is-drag');
+    }));
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      drop.classList.remove('is-drag');
+      const dropped = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (dropped) setPicked(dropped);
+    });
+  }
+
   if (uploadBtn) {
     uploadBtn.addEventListener('click', async () => {
-      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+      const file = avatarState.pending || (fileInput && fileInput.files ? fileInput.files[0] : null);
       if (!file) { toast('先选一张图片', 'info'); return; }
       if (file.size > 2 * 1024 * 1024) { toast('图片不能超过 2 MB', 'error'); return; }
       uploadBtn.disabled = true;
+      uploadBtn.textContent = '上传中…';
       try {
         const dataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -1175,12 +1238,14 @@ function paintAvatars(view) {
           mime: file.type || 'image/png',
           dataBase64: dataUrl,
         });
+        avatarState.pending = null;
         toast('已上传，记得点「下发到客户端」', 'success');
         await renderAvatars(view, viewToken);
       } catch (err) {
         toast('上传失败：' + errorDetail(err), 'error');
       } finally {
         uploadBtn.disabled = false;
+        uploadBtn.textContent = '上传';
       }
     });
   }
@@ -1245,19 +1310,25 @@ async function renderAccounts(view, token) {
 }
 
 function paintAccounts(view) {
-  const rows = accountState.items.map((a) => `<tr>
-      <td class="cell-strong">${esc(a.username)}${a.id === (accountState.me && accountState.me.id) ? ' <span class="tag tag-accent">我</span>' : ''}</td>
+  const rows = accountState.items.map((a) => {
+    const isMe = a.id === (accountState.me && accountState.me.id);
+    const actions = a.bootstrap
+      ? `<span class="cell-sub">初始超管：每次启动重生成密码，删不掉 / 改不了密码</span>`
+      : `<button class="btn btn-sm" type="button" data-pwd="${esc(a.id)}">重置密码</button>
+         <button class="btn btn-sm" type="button" data-toggle="${esc(a.id)}" data-disabled="${a.disabled}">
+           ${a.disabled ? '启用' : '禁用'}</button>
+         <button class="btn btn-sm btn-danger" type="button" data-del="${esc(a.id)}">删除</button>`;
+    return `<tr>
+      <td class="cell-strong">${esc(a.username)}${isMe ? ' <span class="tag tag-accent">我</span>' : ''}</td>
       <td>${esc(a.displayName || '—')}</td>
-      <td><span class="tag ${a.isSuper ? 'tag-warn' : ''}">${a.isSuper ? '超级管理员' : '普通管理员'}</span></td>
-      <td><span class="status"><span class="dot ${a.disabled ? 'dot-bad' : 'dot-ok'}"></span>${a.disabled ? '已禁用' : '正常'}</span></td>
+      <td><span class="tag ${a.isSuper ? 'tag-warn' : ''}">${a.isSuper ? '超级管理员' : '普通管理员'}</span>${
+        a.bootstrap ? ' <span class="tag tag-ok">初始</span>' : ''}</td>
+      <td><span class="status"><span class="dot ${a.disabled ? 'dot-bad' : 'dot-ok'}"></span>${
+        a.disabled ? '已禁用' : '正常'}</span></td>
       <td class="cell-sub">${a.lastLoginAt ? esc(fmtDateTime(a.lastLoginAt)) : '—'}</td>
-      <td class="col-right">
-        <button class="btn btn-sm" type="button" data-pwd="${esc(a.id)}">重置密码</button>
-        <button class="btn btn-sm" type="button" data-toggle="${esc(a.id)}" data-disabled="${a.disabled}">
-          ${a.disabled ? '启用' : '禁用'}</button>
-        <button class="btn btn-sm btn-danger" type="button" data-del="${esc(a.id)}">删除</button>
-      </td>
-    </tr>`).join('');
+      <td class="col-right">${actions}</td>
+    </tr>`;
+  }).join('');
 
   view.innerHTML = `
     <div class="grid-2">
@@ -1283,8 +1354,12 @@ function paintAccounts(view) {
       <section class="card">
         <div class="card-head"><span class="card-title">说明</span></div>
         <div class="card-pad">
-          <p class="muted">这里的管理员是**服务器控制台**账号，和 App 里的宿舍账号完全隔离：删掉它不影响任何宿舍数据。</p>
-          <p class="card-hint mt2">超级管理员的初始账号是 <code class="mono">CoNest</code>，密码在首次启动日志里；忘了可以删数据目录的 <code class="mono">admin_accounts.json</code> 重新生成（会清空所有后台账号）。</p>
+          <p class="muted">这里的管理员是 <b>服务器控制台</b> 账号，和 App 里的宿舍账号完全隔离：删掉它不影响任何宿舍数据。</p>
+          <p class="card-hint mt2"><b>初始超级管理员 <code class="mono">CoNest</code></b>：密码由服务端
+            <b>每次启动重新生成</b>，只打印在启动日志里（<code class="mono">docker logs conest-server 2>&1 | grep -A5 初始超级管理员</code>），
+            数据目录里没有它 —— 所以它删不掉、改不了密码、禁不掉，丢了就重启服务端看新密码。</p>
+          <p class="card-hint mt2">要一个密码稳定的常驻账号，就在这里新建一个（建议角色选「超级管理员」）。
+            普通管理员的密码是落盘的 PBKDF2 摘要，重启后照旧可用。</p>
         </div>
       </section>
     </div>

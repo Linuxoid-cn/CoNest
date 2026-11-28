@@ -714,7 +714,7 @@ DELETE /expenses/{id}/attachments/{attachmentId}
 - 作废的账不能再挂（`3006`）；附件不写 commit，但会写宿舍审计（`expense.attachment_added` / `_removed`）；
 - 两个接口都返回**更新后的完整账单**（同 §6.1 单项），客户端不用再拉一次。
 
-### 6.11 还款状态（P15：已还 / 未还 / 待确认）
+### 6.11 还款状态（P15：已还 / 未还 / 待确认；P17：**成员提交 → 垫付人审核**）
 
 ```http
 POST /expenses/{id}/settle/request   { "proofFileId": "file_9f3a…", "note": "微信转了 66" }
@@ -724,15 +724,46 @@ POST /expenses/{id}/settle/reject    { "reason": "没收到" }
 
 | 动作 | 谁能做 | 前置状态 | 结果 |
 | --- | --- | --- | --- |
-| `request`（我已转账） | 宿舍任意成员 | `unsettled` 或 `pending` | `pending`（记 `requestedAt/By`、留言、凭据） |
-| `confirm`（确认已收到） | 付款人或宿舍长 | `pending`（`settled` 再确认 → `3007`） | `settled`（记 `settledAt/By`） |
-| `reject`（驳回） | 付款人或宿舍长 | `pending`（其它状态 → `3007`） | 回到 `unsettled`，记 `rejectReason` |
+| `request`（提交还款申请） | **分摊到这笔账、且不是垫付人的成员** | `unsettled`，或本人已提交的 `pending` | `pending`（记 `requestedAt/By`、留言、凭据） |
+| `confirm`（审核通过） | **只有垫付人**（`payerEmail`） | `pending` | `settled`（记 `settledAt/By`） |
+| `reject`（驳回申请） | **只有垫付人** | `pending` | 回到 `unsettled`，记 `rejectReason` |
 
-- 作废的账三种动作都拒绝（`3006`）；没有权限 → `1007`；
+- **宿舍长不能代替垫付人审核**：钱是垫付人自己掏的，`confirm` / `reject` 只认这笔账的付款人（否则 `1007`）；
+- 垫付人不能给自己提交申请（`1007`）；同一笔账同时只挂一份申请，别人已提交且待审核时再提交 → `3007`；
+- 作废的账三种动作都拒绝（`3006`）；`confirm` 在没有待审核申请时直接调 → `3007`；
 - 默认 **未还**，`payerId` 就是这个「垫付人」；`POST /expenses` 不传 `payerId` 时服务端直接取**宿舍长**
   （客户端也会把默认付款人选成宿舍长，两端一致）；
 - `GET /expenses/summary` 多三个字段：`unsettledTotals`（同区间未还合计，按币种）、
   `pendingCount`、`settledCount` —— 账单页顶部「还没还 ¥x」就是它。
+
+### 6.11.1 还款中心（P17）
+
+```http
+GET /settlements/mine
+→ {
+    items: [ RepaymentItemDto ],
+    owesTotals: [ { currency, totalMinor, count } ],   // 我还欠多少（按币种）
+    toPayCount, toReviewCount, waitingCount
+  }
+```
+
+`RepaymentItemDto`：
+
+```
+{
+  expenseId, note, currency, amountMinor, myShareMinor,
+  payerId, payerName, payerPayQrUrl,
+  status,            // unsettled / pending
+  direction,         // pay（我该还的）/ review（等我审核）/ waiting（我提交的）
+  occurredAt, requestedAt, requestedByName, requestNote, proofUrl, rejectReason
+}
+```
+
+- 一次把主页「还款」卡与还款页要的东西都算好：`myShareMinor` 是我这一份（分摊人头均分，垫付人自己那份不算），
+  `owesTotals` 只累加 `direction = pay` 的份额；
+- `review` 只出现在**我是垫付人**、且有人提交了申请时；`waiting` 是我提交、等对方审核；
+- 排序：待审核的排最前，其余按 `occurredAt` 倒序；未加入宿舍 → `2003`（客户端当空概览处理）。
+
 
 ### 6.12 谁欠谁 / 催收（P16）
 

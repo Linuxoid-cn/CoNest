@@ -79,7 +79,15 @@ fun SettlementCard(
     val settlement = expense.settlement
     val payer = members.firstOrNull { it.id == expense.payerId }
     val isPayer = expense.payerId == currentUserId
-    val canConfirm = isPayer || canManage
+    /** 用户口径：**只有垫付人能审核**（宿舍长也不行 —— 钱是垫付人自己掏的）。 */
+    val canConfirm = isPayer && expense.isSettlePending
+    /**
+     * 我在这笔账里是不是欠款人：分摊里有我；没设分摊时「宿舍里除垫付人之外的人都算」。
+     *
+     * 与服务端 `isParticipant` 同一口径，避免 UI 给出一个点下去必然 403 的按钮。
+     */
+    val amParticipant = !isPayer &&
+        (expense.splits.any { it.memberId == currentUserId } || expense.splits.isEmpty())
 
     var showPayDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
@@ -241,33 +249,55 @@ fun SettlementCard(
                 }
 
                 else -> {
-                    // 未还：任何成员都能点「我已转账」（实际欠钱的就是分摊成员）
-                    Text(
-                        text = stringResource(R.string.settle_unsettled_hint, expense.payerName),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { showPayDialog = true },
-                            enabled = !busy,
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.settle_request_action))
-                        }
-                        if (!payer?.payQrUrl.isNullOrBlank()) {
-                            TextButton(
-                                text = stringResource(R.string.settle_show_qr),
-                                onClick = { showQrDialog = true },
+                    // 未还：只有**分摊到这笔账的成员**能提交还款申请；垫付人只等审核
+                    when {
+                        isPayer -> Text(
+                            text = stringResource(R.string.settle_payer_waiting),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+
+                        !amParticipant -> Text(
+                            text = stringResource(R.string.settle_not_participant),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+
+                        else -> {
+                            Text(
+                                text = stringResource(R.string.settle_unsettled_hint, expense.payerName),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
-                        }
-                        if (!isPayer) {
-                            TextButton(
-                                text = stringResource(R.string.settle_remind_action),
-                                onClick = onRemind,
-                                enabled = !busy,
-                            )
+                            // 被垫付人驳回过的：把原因留在按钮上方，免得重复提交同一张图
+                            if (settlement.rejectReason.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.settle_rejected_hint, settlement.rejectReason),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = ErrorRed,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { showPayDialog = true },
+                                    enabled = !busy,
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.settle_request_action))
+                                }
+                                if (!payer?.payQrUrl.isNullOrBlank()) {
+                                    TextButton(
+                                        text = stringResource(R.string.settle_show_qr),
+                                        onClick = { showQrDialog = true },
+                                    )
+                                }
+                                TextButton(
+                                    text = stringResource(R.string.settle_remind_action),
+                                    onClick = onRemind,
+                                    enabled = !busy,
+                                )
+                            }
                         }
                     }
                 }
@@ -472,7 +502,7 @@ private fun AttachmentRow(
 
 /** 「我已转账」弹窗：可选上传凭据 + 留言。 */
 @Composable
-private fun SettleProofDialog(
+internal fun SettleProofDialog(
     onDismiss: () -> Unit,
     onConfirm: (bytes: ByteArray?, name: String, mime: String, note: String) -> Unit,
 ) {
@@ -566,7 +596,7 @@ private fun SettleProofDialog(
 }
 
 @Composable
-private fun RejectDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun RejectDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var reason by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = AppShapes.sheet, color = MiuixTheme.colorScheme.surface) {
@@ -608,7 +638,7 @@ private fun RejectDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
 
 /** 全屏看图（收款码 / 凭据）：点任意位置关闭。 */
 @Composable
-private fun ImagePreviewDialog(url: String, title: String, onDismiss: () -> Unit) {
+internal fun ImagePreviewDialog(url: String, title: String, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = AppShapes.sheet, color = MiuixTheme.colorScheme.surface) {
             Column(

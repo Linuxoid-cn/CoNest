@@ -18,6 +18,7 @@ import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.core.net.dto.MemberListDto
 import com.kernixdev.conest.core.net.dto.PayQrRequest
 import com.kernixdev.conest.core.net.dto.RemovedDormListDto
+import com.kernixdev.conest.core.net.dto.RepaymentOverviewDto
 import com.kernixdev.conest.core.net.dto.RestoreExpenseRequest
 import com.kernixdev.conest.core.net.dto.RevokeExpenseRequest
 import com.kernixdev.conest.core.net.dto.SchoolCatalogDto
@@ -250,6 +251,14 @@ interface ConestApi {
     /** `GET /expenses/debts` — P16：谁欠谁多少（未还账单按人头拆）。 */
     @GET("expenses/debts")
     suspend fun debts(): ApiEnvelope<DebtListDto>
+
+    /**
+     * `GET /settlements/mine` — 还款中心：我该还的 / 等我审核的 / 我提交的。
+     *
+     * 主页「还款」卡片和还款页共用这一份数据（服务端算好「我这一份」与合计）。
+     */
+    @GET("settlements/mine")
+    suspend fun repayments(): ApiEnvelope<RepaymentOverviewDto>
 
     /** `POST /expenses/{id}/remind` — P16：一键催收（写宿舍审计，对方下次打开能看到）。 */
     @POST("expenses/{id}/remind")

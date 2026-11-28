@@ -65,9 +65,10 @@ object EndpointCatalog {
         // P15：凭据附件 + 已还 / 未还
         put("POST /api/v1/expenses/{id}/attachments", Hint("挂一个已上传的文件当凭据（图片或 ≤5 MB 文件，单笔最多 6 个）", APP))
         put("DELETE /api/v1/expenses/{id}/attachments/{attachmentId}", Hint("删除凭据（上传者或宿舍长）", APP))
-        put("POST /api/v1/expenses/{id}/settle/request", Hint("欠款人点「我已转账」：标记待确认，可附凭据与留言", APP))
-        put("POST /api/v1/expenses/{id}/settle/confirm", Hint("付款人 / 宿舍长确认收到钱：标记已还清", APP))
-        put("POST /api/v1/expenses/{id}/settle/reject", Hint("付款人驳回还款：回到未还并记原因", APP))
+        put("POST /api/v1/expenses/{id}/settle/request", Hint("欠款成员提交还款申请（可附凭据与留言），垫付人审核", APP))
+        put("POST /api/v1/expenses/{id}/settle/confirm", Hint("垫付人审核通过还款申请：标记已还清", APP))
+        put("POST /api/v1/expenses/{id}/settle/reject", Hint("垫付人驳回还款申请：回到未还并记原因", APP))
+        put("GET /api/v1/settlements/mine", Hint("还款中心：我该还的 / 等我审核的 / 我提交的（含我欠合计）", APP))
 
         // ---------------------------------------------------------------- 学校 / 实时
         put("GET /api/v1/schools/catalog", Hint("学校名单版本号（客户端比对后决定是否下载）", APP))

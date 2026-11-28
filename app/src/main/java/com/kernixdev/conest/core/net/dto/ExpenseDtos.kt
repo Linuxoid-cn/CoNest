@@ -1,5 +1,6 @@
 package com.kernixdev.conest.core.net.dto
 
+import com.kernixdev.conest.core.validation.ExpenseValidation
 import kotlinx.serialization.Serializable
 
 /**
@@ -124,6 +125,71 @@ data class DebtItemDto(
     val amountMinor: Long = 0L,
     val count: Int = 0,
 )
+
+// ---------------------------------------------------------------- 还款中心（主页「还款」）
+
+/**
+ * 还款中心的一条（`GET /settlements/mine`）。
+ *
+ * `direction` 决定落哪个分组、给什么按钮：
+ * - `pay`：我该还的 → 「还款」（提交还款申请）；
+ * - `review`：我垫付、别人提交了申请 → 「确认收款 / 驳回」（**只有垫付人能审核**）；
+ * - `waiting`：我提交的 → 只显示「等 XX 审核」。
+ */
+@Serializable
+data class RepaymentItemDto(
+    val expenseId: String = "",
+    val note: String = "",
+    val currency: String = "CNY",
+    val amountMinor: Long = 0L,
+    /** 我这一份（`pay` 才有意义）。 */
+    val myShareMinor: Long = 0L,
+    val payerId: String = "",
+    val payerName: String = "",
+    val payerPayQrUrl: String? = null,
+    /** `unsettled` / `pending`。 */
+    val status: String = "unsettled",
+    /** `pay` / `review` / `waiting`。 */
+    val direction: String = "pay",
+    val occurredAt: String = "",
+    val requestedAt: String? = null,
+    val requestedByName: String = "",
+    val requestNote: String = "",
+    val proofUrl: String? = null,
+    val rejectReason: String = "",
+) {
+    val isReview: Boolean get() = direction == "review"
+    val isWaiting: Boolean get() = direction == "waiting"
+
+    /** 还款按钮上显示的金额：我该还的那一份。 */
+    val amountText: String
+        get() = ExpenseValidation.formatAmount(
+            if (myShareMinor > 0) myShareMinor else amountMinor,
+            currency,
+        )
+}
+
+/** `GET /settlements/mine` 响应：三个分组 + 「我还欠多少」。 */
+@Serializable
+data class RepaymentOverviewDto(
+    val items: List<RepaymentItemDto> = emptyList(),
+    val owesTotals: List<CurrencyTotalDto> = emptyList(),
+    val toPayCount: Int = 0,
+    val toReviewCount: Int = 0,
+    val waitingCount: Int = 0,
+) {
+    val toPay: List<RepaymentItemDto> get() = items.filter { it.direction == "pay" }
+    val toReview: List<RepaymentItemDto> get() = items.filter { it.direction == "review" }
+    val waiting: List<RepaymentItemDto> get() = items.filter { it.direction == "waiting" }
+
+    /** 「我还欠 ¥12.34」；全都还清时返回空串。 */
+    val owesText: String
+        get() = owesTotals.joinToString(" + ") {
+            ExpenseValidation.formatAmount(it.totalMinor, it.currency)
+        }
+}
+
+
 
 /** `GET /expenses/debts` 响应。 */
 @Serializable

@@ -387,6 +387,13 @@ data class AdminAccountDto(
     val mustChangePassword: Boolean = false,
     /** 只有「新建时没填密码、由服务端生成」这一种情况会带回来一次。 */
     val initialPassword: String? = null,
+    /**
+     * `true` = 每次启动重生成密码的**初始超级管理员**（`CoNest`）。
+     *
+     * 它不在 `admin_accounts.json` 里、也不能被删除 / 改密 / 禁用 / 降级，
+     * 后台页面据此把它的操作按钮置灰并给出说明。
+     */
+    val bootstrap: Boolean = false,
 )
 
 @Serializable
@@ -573,6 +580,57 @@ data class ExpenseAttachmentDto(
     /** 是否图片（客户端决定画缩略图还是文件条）。 */
     val isImage: Boolean = false,
 )
+
+// ---------------------------------------------------------------- 还款中心（主页「还款」）
+
+/**
+ * 还款中心的一条（`GET /api/v1/settlements/mine`）。
+ *
+ * `direction` 决定这条落在哪个分组，也决定按钮：
+ * - `pay`：我该还的 → 客户端给「还款」按钮（提交申请）；
+ * - `review`：我垫付、别人提交了申请 → 客户端给「确认收款 / 驳回」（**只有垫付人能审核**）；
+ * - `waiting`：我提交的 → 只显示「等 XX 审核」。
+ */
+@Serializable
+data class RepaymentItemDto(
+    val expenseId: String = "",
+    val note: String = "",
+    val currency: String = "CNY",
+    /** 账单总额。 */
+    val amountMinor: Long = 0L,
+    /** 我这一份（`pay` 有意义；其它方向为 0）。 */
+    val myShareMinor: Long = 0L,
+    val payerId: String = "",
+    val payerName: String = "",
+    /** 垫付人的收款码（没有就为空，客户端隐藏「看收款码」）。 */
+    val payerPayQrUrl: String? = null,
+    /** `unsettled` / `pending`。 */
+    val status: String = "unsettled",
+    /** `pay` / `review` / `waiting`。 */
+    val direction: String = "pay",
+    val occurredAt: String = "",
+    val requestedAt: String? = null,
+    val requestedByName: String = "",
+    val requestNote: String = "",
+    val proofUrl: String? = null,
+    /** 上一次被驳回的原因（重新提交前给个上下文）。 */
+    val rejectReason: String = "",
+)
+
+/** `GET /api/v1/settlements/mine` 响应：三个分组 + 「我还欠多少」。 */
+@Serializable
+data class RepaymentOverviewDto(
+    val items: List<RepaymentItemDto> = emptyList(),
+    /** 我该还的合计（按币种，不做汇率换算）。 */
+    val owesTotals: List<CurrencyTotalDto> = emptyList(),
+    val toPayCount: Int = 0,
+    val toReviewCount: Int = 0,
+    val waitingCount: Int = 0,
+) {
+    val toPay: List<RepaymentItemDto> get() = items.filter { it.direction == "pay" }
+    val toReview: List<RepaymentItemDto> get() = items.filter { it.direction == "review" }
+    val waiting: List<RepaymentItemDto> get() = items.filter { it.direction == "waiting" }
+}
 
 /** `GET /expenses` 响应：`occurredAt` 倒序，`nextCursor == null` 表示没有更多。 */
 @Serializable

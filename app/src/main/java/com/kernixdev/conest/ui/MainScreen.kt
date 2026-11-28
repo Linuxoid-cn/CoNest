@@ -51,6 +51,8 @@ import com.kernixdev.conest.ui.navigation.MainTab
 import com.kernixdev.conest.ui.notify.NotificationHelper
 import com.kernixdev.conest.ui.profile.ProfileScreen
 import com.kernixdev.conest.ui.profile.ProfileViewModel
+import com.kernixdev.conest.ui.repayment.RepaymentScreen
+import com.kernixdev.conest.ui.repayment.RepaymentViewModel
 import com.kernixdev.conest.ui.school.SchoolListScreen
 import com.kernixdev.conest.ui.school.SchoolTypeScreen
 import com.kernixdev.conest.ui.theme.AmbientBackdrop
@@ -72,7 +74,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 主界面内部的页面栈（宿舍 + 选校 + 记账详情/编辑）。 */
+/** 主界面内部的页面栈（宿舍 + 选校 + 记账详情/编辑 + 还款）。 */
 private enum class MainPage {
     Tabs,
     DormSetup,
@@ -81,6 +83,7 @@ private enum class MainPage {
     SchoolList,
     ExpenseDetail,
     ExpenseEditor,
+    Repayment,
 }
 
 /**
@@ -99,6 +102,7 @@ fun MainScreen(
     profileViewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
     billsViewModel: BillsViewModel = viewModel(factory = BillsViewModel.Factory),
     detailViewModel: ExpenseDetailViewModel = viewModel(factory = ExpenseDetailViewModel.Factory),
+    repaymentViewModel: RepaymentViewModel = viewModel(factory = RepaymentViewModel.Factory),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var page by rememberSaveable { mutableStateOf(MainPage.Tabs) }
@@ -106,6 +110,9 @@ fun MainScreen(
 
     /** 正在查看的账单 id（详情页）。 */
     var selectedExpenseId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    /** 详情页是从哪进来的：从还款页点进去的，返回要回还款页而不是首页。 */
+    var detailOrigin by rememberSaveable { mutableStateOf(MainPage.Tabs) }
 
     /** 非空 = 进「编辑账单」而不是「记一笔」。 */
     var editingExpenseId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -116,6 +123,7 @@ fun MainScreen(
     val billsState by billsViewModel.state.collectAsStateWithLifecycle()
     val editorState by billsViewModel.editor.collectAsStateWithLifecycle()
     val detailState by detailViewModel.state.collectAsStateWithLifecycle()
+    val repaymentState by repaymentViewModel.state.collectAsStateWithLifecycle()
 
     // 换账号（退出后重新登录）时，这三个 ViewModel 是 Activity 作用域的旧实例，
     // 必须按用户 id 重新拉一次，否则首页自检 / 宿舍 / 账单会停留在上一个账号。
@@ -125,6 +133,7 @@ fun MainScreen(
         homeViewModel.refresh()
         dormViewModel.refresh()
         billsViewModel.bindUser(user.id)
+        repaymentViewModel.refresh()
     }
 
     // 实时通道：进入主界面即连接，离开（登出/销毁）断开。
@@ -251,6 +260,7 @@ fun MainScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 billsViewModel.refreshQuietly()
                 detailViewModel.reloadCurrent()
+                repaymentViewModel.refresh(quiet = true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -278,7 +288,7 @@ fun MainScreen(
             MainPage.SchoolType -> MainPage.Tabs
             MainPage.ExpenseDetail -> {
                 detailViewModel.clear()
-                MainPage.Tabs
+                detailOrigin
             }
 
             MainPage.ExpenseEditor -> {
@@ -313,11 +323,20 @@ fun MainScreen(
                 MainTab.Home -> HomeScreen(
                     state = homeState,
                     dormState = dormState,
+                    repayment = repaymentState,
                     onRetry = homeViewModel::refresh,
                     onOpenDorm = {
                         page = if (dormState.hasDorm) MainPage.DormDetail else MainPage.DormSetup
                     },
                     onRefreshDorm = dormViewModel::refresh,
+                    onOpenRepayment = {
+                        repaymentViewModel.refresh(quiet = true)
+                        page = MainPage.Repayment
+                    },
+                    onViewOrders = {
+                        selectedTab = MainTab.Bills.ordinal
+                        billsViewModel.refreshQuietly()
+                    },
                 )
 
                 MainTab.Bills -> BillsScreen(
@@ -334,6 +353,7 @@ fun MainScreen(
                     },
                     onSelectPeriod = billsViewModel::selectPeriod,
                     onOpenExpense = { expenseId ->
+                        detailOrigin = MainPage.Tabs
                         selectedExpenseId = expenseId
                         page = MainPage.ExpenseDetail
                     },
@@ -458,7 +478,7 @@ fun MainScreen(
                     currentUserId = user.id,
                     onBack = {
                         detailViewModel.clear()
-                        page = MainPage.Tabs
+                        page = detailOrigin
                     },
                     onEdit = {
                         editingExpenseId = expenseId
@@ -487,18 +507,61 @@ fun MainScreen(
                     onRequestSettle = { bytes, name, mime, note ->
                         detailViewModel.requestSettle(bytes, name, mime, note)
                         billsViewModel.refreshQuietly()
+                        repaymentViewModel.refresh(quiet = true)
                     },
                     onConfirmSettle = {
                         detailViewModel.confirmSettle()
                         billsViewModel.refreshQuietly()
+                        repaymentViewModel.refresh(quiet = true)
                     },
                     onRejectSettle = { reason ->
                         detailViewModel.rejectSettle(reason)
                         billsViewModel.refreshQuietly()
+                        repaymentViewModel.refresh(quiet = true)
                     },
                     onRemind = { detailViewModel.remind() },
                 )
             }
+        }
+
+        MainPage.Repayment -> {
+            // 进来就静默拉一次：主页卡片上的数字可能已经旧了
+            LaunchedEffect(Unit) { repaymentViewModel.refresh(quiet = true) }
+            RepaymentScreen(
+                state = repaymentState,
+                onBack = { page = MainPage.Tabs },
+                onViewOrders = {
+                    page = MainPage.Tabs
+                    selectedTab = MainTab.Bills.ordinal
+                    billsViewModel.refreshQuietly()
+                },
+                onRefresh = { repaymentViewModel.refresh() },
+                onRequestSettle = { expenseId, bytes, name, mime, note ->
+                    repaymentViewModel.requestSettle(expenseId, bytes, name, mime, note) {
+                        billsViewModel.refreshQuietly()
+                        detailViewModel.reloadCurrent()
+                    }
+                },
+                onConfirm = { expenseId ->
+                    repaymentViewModel.confirm(expenseId) {
+                        billsViewModel.refreshQuietly()
+                        detailViewModel.reloadCurrent()
+                    }
+                },
+                onReject = { expenseId, reason ->
+                    repaymentViewModel.reject(expenseId, reason) {
+                        billsViewModel.refreshQuietly()
+                        detailViewModel.reloadCurrent()
+                    }
+                },
+                onClearNotice = repaymentViewModel::clearNotice,
+                onOpenExpense = { expenseId ->
+                    detailOrigin = MainPage.Repayment
+                    selectedExpenseId = expenseId
+                    page = MainPage.ExpenseDetail
+                    detailViewModel.load(expenseId)
+                },
+            )
         }
 
         MainPage.ExpenseEditor -> {

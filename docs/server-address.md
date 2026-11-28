@@ -7,12 +7,12 @@
 
 ## 1. 你要改的那一串链接在哪
 
-文件：**`D:\Project\APP\local.properties`**（仓库根目录，和 `settings.gradle.kts` 同一层）
+文件：**`local.properties`**（仓库根目录，和 `settings.gradle.kts` 同一层）
 
 打开后找到这一行：
 
 ```properties
-conest.apiBaseUrl=http://10.96.229.191:8080/api/v1/
+conest.apiBaseUrl=http://<你服务器的IP>:8080/api/v1/
 ```
 
 把它改成新服务器地址，例如：
@@ -30,7 +30,7 @@ conest.apiBaseUrl=http://192.168.1.20:8080/api/v1/
 改完执行一次重新打包：
 
 ```powershell
-cd D:\Project\APP
+cd <仓库根>
 .\gradlew.bat :app:assembleDebug
 ```
 

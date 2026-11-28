@@ -45,6 +45,8 @@ APP/
 | **账单导出 Excel**（`.xlsx`，零依赖手写）、**本地通知**（新账单/室友变动，含轮询兜底） | ✅ P10 |
 | **网络头像**（Coil 3）、「改」徽标改紫色底 | ✅ P10 |
 | **Docker 化 + 管理仪表盘**（`http://localhost:8080/`，41 条路由、计数与审计） | ✅ P10 |
+| **管理后台账号密码登录**（超管 `CoNest` 密码每次启动重生成、不落盘）+ 账号管理 + 默认头像下发 + Web 终端 | ✅ P15–P17 |
+| **还款 = 成员提交申请 → 垫付人审核**：主页还款卡（还款 / 查看订单）+ 还款页 + `GET /settlements/mine` | ✅ P17 |
 
 ## 技术栈
 
@@ -93,18 +95,24 @@ Mock 约定：验证码固定 `123456`，任意合法邮箱可登录，`error@co
 
 ## 部署服务端（Docker）
 
+完整步骤、备份/恢复、升级与排障见 **[docs/server-deploy.md](docs/server-deploy.md)**，最短路径：
+
 ```bash
 cd server
 docker compose up -d --build     # 首次构建约 3–5 分钟（容器内跑 gradle）
-docker compose logs -f
-# 管理后台：http://localhost:8080/
-docker compose down
+docker compose ps                # 等到 (healthy)
+# 管理后台：http://localhost:8080/  初始超管 CoNest，密码看启动日志：
+docker logs conest-server 2>&1 | grep -A5 初始超级管理员
+docker compose down              # 数据在 volume conest-data，不会丢
 ```
 
 - 镜像也可手工构建：`docker build -f server/Dockerfile -t conest-server .`（**构建上下文必须是仓库根**）。
-- 服务端监听 `0.0.0.0:8080`，数据目录 `/data`（volume `conest-data`），健康检查打 `/api/v1/admin/overview`。
+- 服务端监听 `0.0.0.0:8080`，数据目录容器内 `/data`（命名卷 `conest-data`），健康检查打公开接口 `GET /api/v1/health`。
+- **初始超管 `CoNest` 的密码每次启动重新生成，只打印在容器日志里**（不落盘、删不掉、改不了密码）；
+  忘了就 `docker restart conest-server` 看新的一行。要密码稳定的常驻账号，登录后在「账号管理」新建。
+- 后台 `/` 与 `/api/v1/admin/**` 需要账号密码登录（8 小时内存会话 + HttpOnly cookie）；
+  `server/.env` 的 `CONEST_ADMIN_TOKEN` 是运维旁路（请求头 `X-Admin-Token`），建议只留在服务器本地。
 - 客户端连本机服务端：在 `local.properties` 写 `conest.mockApi=false` + `conest.apiBaseUrl=http://<电脑局域网IP>:8080/api/v1/`（模拟器与真机同一条路）。
-- 管理后台 `/` 与 `/api/v1/admin/**` **无鉴权**，只在本机/内网使用。
 
 ## 管理后台
 
@@ -125,6 +133,7 @@ docker compose down
 | [`TODO.md`](TODO.md) | 待办、已知缺陷、技术债 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 各期变更与验收记录 |
 | [`docs/api.md`](docs/api.md) | v1 接口契约（响应包/错误码/认证/宿舍/学期/账单/WS/学校） |
+| [`docs/server-deploy.md`](docs/server-deploy.md) | **服务端 Docker 部署**：构建/启动/超管密码/数据卷备份/升级/排障 |
 | [`docs/expense-versions.md`](docs/expense-versions.md) | 账单 commit 与哈希链规范 |
 
 ## 字体

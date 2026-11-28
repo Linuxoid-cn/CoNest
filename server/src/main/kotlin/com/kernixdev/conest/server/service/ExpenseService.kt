@@ -22,6 +22,8 @@ import com.kernixdev.conest.server.http.ExpenseSnapshotDto
 import com.kernixdev.conest.server.http.ExpenseSplitDto
 import com.kernixdev.conest.server.http.ExpenseSummaryDto
 import com.kernixdev.conest.server.http.ExpenseVerifyDto
+import com.kernixdev.conest.server.http.RepaymentItemDto
+import com.kernixdev.conest.server.http.RepaymentOverviewDto
 import com.kernixdev.conest.server.http.SettleRejectBody
 import com.kernixdev.conest.server.http.SettleRequestBody
 import com.kernixdev.conest.server.http.UpdateExpenseBody
@@ -574,18 +576,33 @@ class ExpenseService(
     // ------------------------------------------------------------------ P15：还款状态
 
     /**
-     * `POST /expenses/{id}/settle/request`：欠款人点「我已转账」。
+     * `POST /expenses/{id}/settle/request`：**欠款成员**提交还款申请（「我已转账」）。
      *
-     * 任何宿舍成员都能发起（垫付人也可能自己标记「已收到转账」→ 那应该走 confirm）；
-     * 已经还清的不允许再发起，待确认状态可以重复发起（换一张凭据）。
+     * 规则（用户口径：成员提交 → 垫付人审核）：
+     * - 只有**分摊到这笔账、且不是垫付人**的成员能提交 —— 垫付人不能给自己提交申请；
+     * - 同一笔账同时只挂一份申请：别人已经提交、还在待审核时不能再抢一单；
+     * - 已还清的不允许再发起；被驳回（回到 `unsettled`）后可以重新提交并换凭据。
      */
     @Synchronized
     fun requestSettle(viewerEmail: String, id: String, body: SettleRequestBody): ExpenseDto {
         val dorm = requireDorm(viewerEmail)
         val record = requireExpense(id, dorm)
         if (record.status == STATUS_REVOKED) throw ApiException(ApiCodes.EXPENSE_REVOKED, "已作废的账不用还款")
+        val me = viewerEmail.trim().lowercase()
+        val isPayer = record.payerEmail.equals(me, ignoreCase = true)
+        if (isPayer) {
+            throw ApiException(ApiCodes.FORBIDDEN, "这笔账是你垫付的，等成员提交还款申请后由你审核", 403)
+        }
+        if (!isParticipant(record, dorm, me)) {
+            throw ApiException(ApiCodes.FORBIDDEN, "这笔账没有分摊给你，不用还款", 403)
+        }
         if (record.settlement.status == SETTLE_SETTLED) {
             throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账已经还清了")
+        }
+        if (record.settlement.status == SETTLE_PENDING &&
+            !record.settlement.requestedByEmail.equals(me, ignoreCase = true)
+        ) {
+            throw ApiException(ApiCodes.SETTLE_INVALID, "已经有成员提交了还款申请，等垫付人审核")
         }
         val proof = body.proofFileId.trim().takeIf { it.isNotEmpty() }?.let { fileId ->
             val file = files.find(fileId) ?: throw ApiException(ApiCodes.BAD_PARAM, "凭据文件不存在或已过期")
@@ -599,7 +616,7 @@ class ExpenseService(
         val settlement = record.settlement.copy(
             status = SETTLE_PENDING,
             requestedAt = now,
-            requestedByEmail = viewerEmail.trim().lowercase(),
+            requestedByEmail = me,
             requestNote = body.note.trim().take(NOTE_MAX),
             proofFileId = proof?.id.orEmpty(),
             proofName = proof?.name.orEmpty(),
@@ -614,22 +631,30 @@ class ExpenseService(
             type = DormEventTypes.EXPENSE_SETTLE_REQUESTED,
             actorEmail = viewerEmail,
             actorName = profiles.displayName(viewerEmail),
-            detail = "标记「已转账」，等待 ${profiles.displayName(record.payerEmail)} 确认",
+            detail = "提交还款申请（${formatMinor(shareOf(record, dorm, me), record.currency)}），等待 " +
+                "${profiles.displayName(record.payerEmail)} 审核",
         )
         return updated.toDto()
     }
 
-    /** `POST /expenses/{id}/settle/confirm`：付款人（或宿舍长）确认收到钱。 */
+    /**
+     * `POST /expenses/{id}/settle/confirm`：**垫付人**审核通过，账单标记已还清。
+     *
+     * 只有垫付人（`payerEmail`）能审核；宿舍长也不行 —— 钱是垫付人自己掏的。
+     * 必须存在待审核的还款申请（`pending`），不能凭空空确认一笔。
+     */
     @Synchronized
     fun confirmSettle(viewerEmail: String, id: String): ExpenseDto {
         val dorm = requireDorm(viewerEmail)
         val record = requireExpense(id, dorm)
         if (record.status == STATUS_REVOKED) throw ApiException(ApiCodes.EXPENSE_REVOKED, "已作废的账不用还款")
         val isPayer = record.payerEmail.equals(viewerEmail.trim(), ignoreCase = true)
-        val isLeader = dorm.leaderEmail.equals(viewerEmail.trim(), ignoreCase = true)
-        if (!isPayer && !isLeader) throw ApiException(ApiCodes.FORBIDDEN, "只有付款人或宿舍长能确认收款")
+        if (!isPayer) throw ApiException(ApiCodes.FORBIDDEN, "只有这笔账的垫付人能审核还款申请", 403)
         if (record.settlement.status == SETTLE_SETTLED) {
             throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账已经还清了")
+        }
+        if (record.settlement.status != SETTLE_PENDING) {
+            throw ApiException(ApiCodes.SETTLE_INVALID, "还没有成员提交还款申请，不能确认收款")
         }
         val now = OffsetDateTime.now().toString()
         val settlement = record.settlement.copy(
@@ -647,21 +672,20 @@ class ExpenseService(
             type = DormEventTypes.EXPENSE_SETTLE_CONFIRMED,
             actorEmail = viewerEmail,
             actorName = profiles.displayName(viewerEmail),
-            detail = "确认收款，账单标记已还清",
+            detail = "审核通过 ${profiles.displayName(settlement.requestedByEmail)} 的还款申请，账单标记已还清",
         )
         return updated.toDto()
     }
 
-    /** `POST /expenses/{id}/settle/reject`：付款人否认收到钱（附原因），回到未还。 */
+    /** `POST /expenses/{id}/settle/reject`：垫付人驳回还款申请（附原因），回到未还。 */
     @Synchronized
     fun rejectSettle(viewerEmail: String, id: String, body: SettleRejectBody): ExpenseDto {
         val dorm = requireDorm(viewerEmail)
         val record = requireExpense(id, dorm)
         val isPayer = record.payerEmail.equals(viewerEmail.trim(), ignoreCase = true)
-        val isLeader = dorm.leaderEmail.equals(viewerEmail.trim(), ignoreCase = true)
-        if (!isPayer && !isLeader) throw ApiException(ApiCodes.FORBIDDEN, "只有付款人或宿舍长能驳回")
+        if (!isPayer) throw ApiException(ApiCodes.FORBIDDEN, "只有这笔账的垫付人能驳回还款申请", 403)
         if (record.settlement.status != SETTLE_PENDING) {
-            throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账现在没有待确认的还款")
+            throw ApiException(ApiCodes.SETTLE_INVALID, "这笔账现在没有待审核的还款申请")
         }
         val now = OffsetDateTime.now().toString()
         val settlement = record.settlement.copy(
@@ -677,9 +701,77 @@ class ExpenseService(
             type = DormEventTypes.EXPENSE_SETTLE_REJECTED,
             actorEmail = viewerEmail,
             actorName = profiles.displayName(viewerEmail),
-            detail = "驳回了还款确认：${settlement.rejectReason}",
+            detail = "驳回了还款申请：${settlement.rejectReason}",
         )
         return updated.toDto()
+    }
+
+    // ------------------------------------------------------------------ 还款中心（主页「还款」）
+
+    /**
+     * `GET /settlements/mine`：主页还款页需要的全部数据，一次拉完。
+     *
+     * 三个方向：
+     * - `pay`：**我该还的**（别人垫付、我分摊到了、还没提交申请）；
+     * - `review`：**等我审核的**（我垫付、别人提交了还款申请）；
+     * - `waiting`：**我提交的**（已提交、等垫付人审核）。
+     *
+     * `myShareMinor` 是这笔账里我这一份（按分摊人头均分，垫付人自己那份不算欠款）。
+     */
+    fun repayments(viewerEmail: String): RepaymentOverviewDto {
+        val dorm = requireDorm(viewerEmail)
+        val me = viewerEmail.trim().lowercase()
+        val items = expenses.listOf(dorm.id)
+            .asSequence()
+            .filter { it.status != STATUS_REVOKED }
+            .mapNotNull { bill ->
+                val isPayer = bill.payerEmail.equals(me, ignoreCase = true)
+                val myShare = if (!isPayer && isParticipant(bill, dorm, me)) shareOf(bill, dorm, me) else 0L
+                val pending = bill.settlement.status == SETTLE_PENDING
+                val direction = when {
+                    pending && isPayer -> "review"
+                    pending && bill.settlement.requestedByEmail.equals(me, ignoreCase = true) -> "waiting"
+                    bill.settlement.status == SETTLE_UNSETTLED && !isPayer && myShare > 0 -> "pay"
+                    else -> null
+                } ?: return@mapNotNull null
+                RepaymentItemDto(
+                    expenseId = bill.id,
+                    note = bill.note,
+                    currency = bill.currency,
+                    amountMinor = bill.amountMinor,
+                    myShareMinor = myShare,
+                    payerId = UserIds.of(bill.payerEmail),
+                    payerName = profiles.displayName(bill.payerEmail),
+                    payerPayQrUrl = profiles.payQrOf(bill.payerEmail),
+                    status = bill.settlement.status,
+                    direction = direction,
+                    occurredAt = bill.occurredAt,
+                    requestedAt = bill.settlement.requestedAt,
+                    requestedByName = profiles.displayName(bill.settlement.requestedByEmail),
+                    requestNote = bill.settlement.requestNote,
+                    proofUrl = bill.settlement.proofFileId.takeIf { it.isNotBlank() }?.let(files::publicPath),
+                    rejectReason = bill.settlement.rejectReason,
+                )
+            }
+            .sortedWith(compareBy<RepaymentItemDto> { it.direction != "review" }.thenByDescending { it.occurredAt })
+            .toList()
+
+        val owes = LinkedHashMap<String, LongArray>()
+        items.filter { it.direction == "pay" }.forEach { item ->
+            val slot = owes.getOrPut(item.currency) { LongArray(2) }
+            slot[0] += item.myShareMinor
+            slot[1] += 1
+        }
+
+        return RepaymentOverviewDto(
+            items = items,
+            owesTotals = owes.map { (currency, value) ->
+                CurrencyTotalDto(currency = currency, totalMinor = value[0], count = value[1].toInt())
+            },
+            toPayCount = items.count { it.direction == "pay" },
+            toReviewCount = items.count { it.direction == "review" },
+            waitingCount = items.count { it.direction == "waiting" },
+        )
     }
 
     // ------------------------------------------------------------------ P16：谁欠谁 / 催收
@@ -764,6 +856,46 @@ class ExpenseService(
     private fun requireExpense(id: String, dorm: StoredDorm): StoredExpense =
         expenses.findById(id)?.takeIf { it.dormId == dorm.id }
             ?: throw ApiException(ApiCodes.EXPENSE_NOT_FOUND, "账单不存在")
+
+    /**
+     * 这个人在这笔账里是不是「欠款成员」= 分摊到了、且不是垫付人。
+     *
+     * 没有填分摊时，口径与 `debts()` 一致：宿舍里除垫付人之外的所有人都算。
+     */
+    private fun isParticipant(record: StoredExpense, dorm: StoredDorm, email: String): Boolean {
+        val me = email.trim()
+        if (record.payerEmail.equals(me, ignoreCase = true)) return false
+        val participants = record.splitEmails.ifEmpty {
+            dorm.memberEmails.filterNot { it.equals(record.payerEmail, ignoreCase = true) }
+        }
+        return participants.any { it.equals(me, ignoreCase = true) }
+    }
+
+    /** 我在这笔账里该还多少（分摊人头均分，余数从前往后各 +1 分）。 */
+    private fun shareOf(record: StoredExpense, dorm: StoredDorm, email: String): Long {
+        val participants = record.splitEmails.ifEmpty {
+            dorm.memberEmails.filterNot { it.equals(record.payerEmail, ignoreCase = true) }
+        }
+        if (participants.isEmpty()) return 0L
+        val index = participants.indexOfFirst { it.equals(email.trim(), ignoreCase = true) }
+        if (index < 0) return 0L
+        return ExpenseValidation.splitShares(record.amountMinor, participants.size).getOrElse(index) { 0L }
+    }
+
+    /** 金额展示：整数「分」→ `¥12.34`（只用于审计文案，不参与任何计算）。 */
+    private fun formatMinor(amountMinor: Long, currency: String): String {
+        val symbol = when (currency.uppercase()) {
+            "CNY", "RMB" -> "¥"
+            "USD" -> "$"
+            "EUR" -> "€"
+            "JPY" -> "¥"
+            "GBP" -> "£"
+            else -> "$currency "
+        }
+        val sign = if (amountMinor < 0) "-" else ""
+        val abs = kotlin.math.abs(amountMinor)
+        return "$sign$symbol${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
+    }
 
     private fun requireLeader(dorm: StoredDorm, viewerEmail: String, message: String) {
         if (!dorm.leaderEmail.equals(viewerEmail.trim(), ignoreCase = true)) {

@@ -316,6 +316,10 @@ object Routes {
         router.post("$PREFIX/expenses/{id}/remind") { ctx ->
             okBody(expense.remind(ctx.requireUser().email, ctx.param("id")), ctx.requestId)
         }
+        // 还款中心（主页「还款」）：我该还的 / 等我审核的 / 我提交的，一次拉完
+        router.get("$PREFIX/settlements/mine") { ctx ->
+            okBody(expense.repayments(ctx.requireUser().email), ctx.requestId)
+        }
 
         // ------------------------------------------------------------ 学校名单
         router.get("$PREFIX/schools/catalog") { ctx -> okBody(school.catalog(), ctx.requestId) }
@@ -416,6 +420,14 @@ object Routes {
             val id = ctx.param("id")
             val body = ctx.decodeBody<AdminUpdateAccountBody>()
             val target = adminAccounts.byId(id) ?: throw ApiException(ApiCodes.NOT_FOUND, "账号不存在", 404)
+            // 初始超管（CoNest）是每次启动内存生成的：不允许改密码 / 降级 / 禁用
+            if (adminAccounts.isBootstrap(id)) {
+                throw ApiException(
+                    ApiCodes.FORBIDDEN,
+                    "初始超级管理员由服务端每次启动生成，不能改密码、降级或禁用（要常驻账号请新建一个）",
+                    403,
+                )
+            }
             // 不能把自己降级 / 禁用，避免把自己锁在门外
             if (session != null && session.accountId == id) {
                 if (body.role != null && body.role != "super") {
@@ -441,6 +453,13 @@ object Routes {
             val session = ctx.requireSuper()
             val id = ctx.param("id")
             val target = adminAccounts.byId(id) ?: throw ApiException(ApiCodes.NOT_FOUND, "账号不存在", 404)
+            if (adminAccounts.isBootstrap(id)) {
+                throw ApiException(
+                    ApiCodes.FORBIDDEN,
+                    "初始超级管理员不能删除（它每次启动重新生成，重启服务端即可换密码）",
+                    403,
+                )
+            }
             if (session != null && session.accountId == id) {
                 throw ApiException(ApiCodes.FORBIDDEN, "不能删除自己", 403)
             }

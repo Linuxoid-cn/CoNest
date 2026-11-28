@@ -85,18 +85,20 @@ object AdminLoginPage {
     </div>
     <h1>管理员登录</h1>
     <p class="hint">这是服务器控制台的账号，和 App 里的宿舍账号是两套。<br>
-      首次部署的超级管理员账号是 <code>CoNest</code>，随机密码在 Docker 启动日志里。</p>
+      初始超级管理员账号是 <code>CoNest</code>，密码<strong>每次启动服务端都会重新生成</strong>，
+      只打印在启动日志里（不存文件、不显示在任何页面）。</p>
     ${if (error != null) """<p class="error">${escape(error)}</p>""" else ""}
     <label for="username">账号</label>
     <input id="username" name="username" type="text" autocomplete="username"
            value="${escape(username)}" placeholder="CoNest" autofocus required>
     <label for="password">密码</label>
     <input id="password" name="password" type="password" autocomplete="current-password"
-           placeholder="16 位随机密码（见启动日志）" required>
+           placeholder="16 位随机密码（见本次启动日志）" required>
     <button type="submit">登录控制台</button>
     <p class="foot">看不到密码？在服务器上执行
-      <code>docker logs conest-server | grep -A2 初始超级管理员</code>，
-      或删掉数据卷里的 <code>admin_accounts.json</code> 重新生成。</p>
+      <code>docker logs conest-server 2>&1 | grep -A5 初始超级管理员</code>
+      （容器刚重建过就看最近一次的日志）。密码丢了最简单的是
+      <code>docker restart conest-server</code>：重启会生成新密码并再打印一行。</p>
   </form>
 </body>
 </html>

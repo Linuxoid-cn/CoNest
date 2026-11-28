@@ -44,6 +44,8 @@ foreach ($rel in $files) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
     if ((Get-Item -LiteralPath $path).Length -gt 2MB) { continue }   # assets/*.json school lists
     if ($rel -match '\.(png|jpg|jpeg|webp|ttf|otf|jar|apk|keystore|jks)$') { continue }
+    # The rule list below must literally contain the forbidden strings, so skip this file itself.
+    if ($rel -eq 'tools/check-clean.ps1') { continue }
 
     $lines = Get-Content -LiteralPath $path -Encoding UTF8 -ErrorAction SilentlyContinue
     for ($i = 0; $i -lt $lines.Count; $i++) {

@@ -228,7 +228,7 @@ class ExpenseDetailViewModel(
             when (val result = repository.requestSettle(id = id, proofFileId = proofFileId, note = note)) {
                 is ApiResult.Success -> {
                     _state.update {
-                        it.copy(settling = false, expense = result.data, settleNotice = "已标记「我已转账」，等付款人确认")
+                        it.copy(settling = false, expense = result.data, settleNotice = "还款申请已提交，等垫付人审核")
                     }
                     loadHistory(id)
                 }

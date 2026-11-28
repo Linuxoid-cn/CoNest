@@ -36,6 +36,7 @@ import com.kernixdev.conest.core.net.dto.MemberListDto
 import com.kernixdev.conest.core.net.dto.PayQrRequest
 import com.kernixdev.conest.core.net.dto.SettleRejectRequest
 import com.kernixdev.conest.core.net.dto.SettleRequestRequest
+import com.kernixdev.conest.core.net.dto.RepaymentOverviewDto
 import com.kernixdev.conest.core.net.dto.RefreshRequest
 import com.kernixdev.conest.core.net.dto.RegisterRequest
 import com.kernixdev.conest.core.net.dto.RemovedDormDto
@@ -404,6 +405,9 @@ class MockConestApi(
         fail(5000, "离线 Mock 不支持还款状态，请连接真实后端")
 
     override suspend fun debts(): ApiEnvelope<DebtListDto> = fail(5000, "离线 Mock 不支持债务汇总，请连接真实后端")
+
+    override suspend fun repayments(): ApiEnvelope<RepaymentOverviewDto> =
+        fail(5000, "离线 Mock 不支持还款中心，请连接真实后端")
 
     override suspend fun remind(id: String): ApiEnvelope<ExpenseDto> = fail(5000, "离线 Mock 不支持催收，请连接真实后端")
 

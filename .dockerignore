@@ -1,0 +1,14 @@
+# 构建上下文 = 仓库根（Dockerfile 需要 settings.gradle.kts / gradle/ / shared/ / server/ / app assets）。
+# 下面这些不进上下文：本机构建产物、缓存、私有配置与预览数据。
+.preview/
+build/
+app/build/
+server/build/
+shared/build/
+.gradle/
+.kotlin/
+.idea/
+*.log
+local.properties
+server/data/
+server/.env

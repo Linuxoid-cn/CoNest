@@ -9,12 +9,37 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P16 完成（P14/P15/P16 未提交，`main` 最新 commit `6eeebb1`）。** 121 条服务端路由、37 条客户端单测 + 16 条服务端单测全绿；
+**P0–P17 完成（P14–P17 未提交，`main` 最新 commit `d473678`）。** 122 条服务端路由、37 条客户端单测 + 23 条服务端单测全绿；
 管理后台 9 个页面**已加口令鉴权**（`adminToken`，浏览器登录页 + 脚本 `X-Admin-Token`）。
-本轮新增（P16）：**后台账号密码登录**（与 App 账号隔离、初始超管 `CoNest`、可加普通管理员、侧栏「账号管理」）、**默认头像上传/下发页**、**审计与 commit 可编辑/删除/清空**、**8 线程并发**、**离线缓存 + 待发队列**、**谁欠谁 + 催收 + Excel 还款列**、服务端 16 条单测。
+本轮新增（P17）：**初始超管改成「每次启动内存生成、只打日志、不落盘、删不掉改不了」**、**后台上传区换成拖拽/预览**、
+**还款改成「成员提交申请 → 垫付人审核」并新增还款页 + 主页还款卡（还款 / 查看订单）**、`GET /settlements/mine`、
+服务端 23 条单测。
 **详细说明见 [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md)；换服务器只改 `local.properties` 一行，见 [docs/server-address.md](docs/server-address.md)。**
 
-## 本期（P16 · 2026-11-29）交接摘要
+## 本期（P17 · 2026-11-29）交接摘要
+
+- **初始超级管理员不再落盘（用户明确要求）**：`AdminAccountStore` 每次启动 `rotateBootstrap()` 生成新的 16 位密码，
+  只放在内存 + **打印在启动日志**（`docker logs <容器> 2>&1 | grep -A5 初始超级管理员`），
+  `admin_accounts.json` 里**只有普通管理员**；旧版本落盘过的那条超管记录会在构造时被清掉。
+  超管**删不掉 / 改不了密码 / 禁不掉 / 降不了级**（`PATCH` `DELETE /admin/accounts/{id}` → 403；
+  store 层 `update` 返回 null、`delete` 返回 false），后台账号表上它的操作列直接显示说明文字。
+- **后台「默认头像」上传区重做**：去掉原生 `<input type=file>` 那个突兀的方框，改成 `.upload-drop`
+  虚线卡片（可点击 / 可拖拽）+ 圆形缩略图预览 + 文件名与大小 + 「浏览…」胶囊 + 拖拽高亮；
+  选图只做预览，点「上传」才真的发（≤2 MB）。
+- **还款改成「普通成员提交申请 → 垫付人审核」**（用户口径）：`request` 只允许**分摊到这笔账、且不是垫付人**的成员；
+  `confirm` / `reject` **只有垫付人**能做（宿舍长也不行），没有 `pending` 时确认 → `3007`。
+- **新接口 `GET /api/v1/settlements/mine`**：一次返回 `pay`（我该还的，带 `myShareMinor`）/ `review`（等我审核）/
+  `waiting`（我提交的）+ `owesTotals` 合计。
+- **客户新页面「还款」**（`ui/repayment/`）：顶部渐变概览（我还欠多少 + 还款 + 查看订单）→ 等我审核（确认收款 / 驳回）
+  → 我提交的（等 XX 审核）→ 我该还的（还款按钮，可看收款码）；弹窗复用详情页的「提交还款申请 / 驳回 / 看图」。
+- **主页新增还款卡**：待还合计 + 非零计数副标题 + 「还款」（进还款页）与「查看订单」（切到账单 tab）两个按钮；
+  从还款页点账单进详情，返回回到还款页（`detailOrigin`）。
+- **验证**：`:server:test` 23 条、`:server:installDist` 绿；`GET /settlements/mine` 端到端跑通
+  （成员提交 → 垫付人 review=1 → 提交人 confirm 被 403 → 垫付人 confirm → settled，两边清空）；
+  超管接口实测（登录 200 / 删除 403 / 改密 403 / 旧密码 401 / 数据目录里没有 `admin_accounts.json` / 重启后密码轮换）；
+  `:app:assembleDebug` + 37 条单测绿；模拟器实测主页还款卡、还款页、提交申请、确认收款。
+
+## 上一期（P16 · 2026-11-29）交接摘要
 
 - **后台改成账号密码登录（与客户端账号完全隔离）**：新增 `admin_accounts.json` + `AdminAccountStore`
   （PBKDF2 摘要）；首次启动自动建超级管理员 **`CoNest`**，密码 **16 位随机**，**只在启动日志打印一次**
@@ -142,6 +167,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P14 | **地址单一来源**（`local.properties` 优先）、**远程作废/改账同步**（指纹轮询 + 回前台刷新）、**后台动作显示修正**（`ExpenseOpKind` + `origin/reason`）、**仓库净化 + 检查脚本**、**后台学校名单逐条列表**、**视觉改版**（云灰/夜幕 + 靛蓝 + 渐变 + 更大圆角） | ✅ 完成（未提交） |
 | P15 | **后台口令鉴权**（登录页 + cookie + `X-Admin-Token` + `/health`）、**服务端内置头像（PNG）**、**文件直传 ≤5 MB**、**账单凭据附件**、**已还/未还/待确认 + 默认宿舍长垫付 + 收款码** | ✅ 完成（未提交） |
 | P16 | **后台账号密码登录 + 账号管理（超管/普通管理员）**、**默认头像上传下发页**、**审计与 commit 可编辑/删除/清空**、**8 线程并发**、**离线缓存 + 待发队列**、**谁欠谁 + 催收 + Excel 还款列**、**服务端 16 条单测** | ✅ 完成（未提交） |
+| P17 | **初始超管「每次启动重生成、只打日志、不落盘、不可删改」**、**后台上传区改拖拽/预览**、**还款 = 成员提交 → 垫付人审核**、**`GET /settlements/mine` + 还款页 + 主页还款卡（还款 / 查看订单）**、**服务端 20 条单测** | ✅ 完成（未提交） |
 | 修复 | 模拟器联调：`adb reverse` / `10.0.2.2` 都不可用 → 客户端改走宿主机 LAN IP（4 个文件未提交） | ✅ 完成 |
 | 测试 | 纯 JVM 单测：版本链 / 金额 / 分摊 / 类别 / 邀请码有效期 / xlsx 导出 / 学期（37 条） | ✅ 完成 |
 | — | 下一步待定：接真实设备/局域网部署，或新功能（先问用户） | ⬜ 待定 |
@@ -171,16 +197,16 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · 99 条路由（含 42 条 admin 接口）· Docker 部署 |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · 122 条路由（含 44 条 admin 接口）· Docker 部署 |
 | 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + **11 页**（新增「默认头像」「账号管理」）· 侧栏三组（数据/开发/系统）· **账号密码登录**（`/login` + 内存会话 + HttpOnly cookie；脚本 `X-Admin-Session` / 运维 `X-Admin-Token`）· 表格/时间线/柱状图/日志控制台/Web 终端/学校名单/头像下发/账号管理 |
 | 文件与头像 | 内置头像 8 张（`server/image/AvatarPresets` 逐像素生成 PNG，公开可缓存）· 直传票 `POST /files/upload-ticket` → `PUT /files/{id}` → `GET /files/{id}?sig=`（单文件 ≤5 MB，元数据 `files.json`，本体 `data/files/`） |
-| 还款口径 | 账单默认「未还」，`payerId` = 垫付人（不传就取宿舍长）· `settlement.status`：`unsettled / pending / settled` · 凭据与还款状态**不进版本链**，但都写宿舍审计 |
+| 还款口径 | 账单默认「未还」，`payerId` = 垫付人（不传就取宿舍长）· `settlement.status`：`unsettled / pending / settled` · **成员提交申请（`request`）→ 垫付人审核（`confirm` / `reject`）**，宿舍长不能代审核 · `GET /settlements/mine` 给主页还款卡与还款页 · 凭据与还款状态**不进版本链**，但都写宿舍审计 |
 | 视觉规范 | 客户端：云灰底 `#F4F6FB`（深色 `#12141A`）+ 靛蓝 `#4C6FFF`（深色 `#7C93FF`）+ `AmbientBackdrop` 渐变 + 卡片 22dp / 控件 14dp / 徽标 10dp（`ui/theme/Shapes.kt`）；后台：卡片 18dp、玻璃侧栏与顶栏、KPI 渐变数字 |
 | Web 终端 | `POST /api/v1/admin/terminal/exec` · 容器内 `sh -c` · cwd 保留 / 环境不保留 · 200k 输出上限 / 10s 超时 · 每条命令进 `admin_audit.json` |
 | 邮箱系统 | `server/data/mail.json`（config / template / codes / logs）· 捕获模式默认 · SMTP `ssl`/`starttls`/`plain` · 模板占位符 10 个 · 日志上限 3000 条 |
 | 运营审计 | `server/data/admin_audit.json`（append-only，before/after 快照）· `GET /api/v1/admin/audit-ops` |
 | 客户端连服务端 | **只改一处**：`local.properties` 的 `conest.apiBaseUrl=http://<服务器IP>:8080/api/v1/`（本机私有、已 git 忽略；漏写 `/` 会自动补）。`gradle.properties` 里那份是入库的出厂默认值 `http://127.0.0.1:8080/api/v1/`。本机 API 37 模拟器上 `adb reverse` 数据通道不通、应用 UID 访问 `10.0.2.2` 会超时，所以模拟器与真机都直接用 LAN IP；换网络后改 `local.properties` 并重新 `assembleDebug` |
-| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 `conest-server:0.13.0`，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`。**后台账号 `CoNest`，初始 16 位密码只在首次启动日志里**（`docker logs conest-server | grep -A2 初始超级管理员`）；`server/.env` 的 `CONEST_ADMIN_TOKEN` 是可选运维旁路，不入库 |
+| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 `conest-server:0.13.0`，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`。**后台初始超管 `CoNest` 的密码每次启动重新生成、只打印在启动日志**（`docker logs conest-server 2>&1 \| grep -A5 初始超级管理员`），不落盘、不显示在任何页面、删不掉也改不了 —— 忘了就 `docker restart conest-server` 看新密码；需要常驻账号请在「账号管理」新建。`server/.env` 的 `CONEST_ADMIN_TOKEN` 是可选运维旁路，不入库 |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
@@ -246,6 +272,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | [docs/api.md](docs/api.md) | 契约 | 改接口前必读 | 接口增删改时 |
 | [docs/expense-versions.md](docs/expense-versions.md) | 契约 | 做账单编辑/校验时 | 链规则变化时 |
 | [docs/server-address.md](docs/server-address.md) | 操作 | 换服务器 / 换网络 / 连接不通时 | 地址机制或排查步骤变化时 |
+| [docs/server-deploy.md](docs/server-deploy.md) | 操作 | 部署 / 升级 / 备份服务端容器时 | Docker 流程、超管密码规则、卷与端口变化时 |
 | [docs/publish-clean.md](docs/publish-clean.md) | 操作 | 每次 push 到 GitHub 前 | 新增敏感文件类型时 |
 | [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md) | 体检 | 排期前先看 P0/P1 清单 | 每轮体检后追加/划掉 |
 | [README.md](README.md) | 对外 | — | 能力/技术栈/构建方式变化时 |
