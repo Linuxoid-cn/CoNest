@@ -1,18 +1,19 @@
 # CoNest 交接文档（HANDOFF）
 
 > 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
-> 更新时间：2026-11-28（P0 已完成）
+> 更新时间：2026-11-28（P0、P1 已完成）
 
 ---
 
 ## 0. 一句话现状
 
-`D:\Project\APP` 已从演示工程（Miuix + 液态玻璃 + 26k 学校名单）改造为 **CoNest** 的前端骨架：
-包名 `com.kernixdev.conest`、应用名 `CoNest`、单 Activity + 三 Tab 导航壳、主题保留 Miuix/MiSans/玻璃、
-**网络层（Retrofit 3 + OkHttp 5 + kotlinx.serialization）已通，Mock / 真实后端一键切换**，
-接口契约冻结在 `docs/api.md`，账单版本链设计冻结在 `docs/expense-versions.md`。
+`D:\Project\APP` 是 **CoNest**（宿舍账本 App）的原生 Android 工程：
+包名 `com.kernixdev.conest`、应用名 `CoNest`、单 Activity + 三 Tab 导航壳、Miuix 主题、Retrofit 3 + OkHttp 5 接口层（Mock / 真实后端一键切换）。
 
-P0 已验证：`gradlew :app:assembleDebug` 通过；Pixel 10 Pro AVD（API 37）安装启动无崩溃，首页自检卡片显示 Mock 返回的 `GET /me` 数据。
+- **P0 完成**：工程改造、接口层、Mock 可切换、`docs/api.md` 契约冻结。
+- **P1 完成**：邮箱+密码+验证码注册/登录、60s 倒计时、token 持久化（DataStore）、401 自动刷新、登出、中文错误提示。
+
+已推送私有仓库：`https://github.com/Linuxoid-cn/CoNest`（仓库名沿用应用名 CoNest）。
 
 ## 1. 技术栈（已确定，沿用现有工程）
 
@@ -27,6 +28,7 @@ P0 已验证：`gradlew :app:assembleDebug` 通过；Pixel 10 Pro AVD（API 37�
 | 改造方式 | 在现有工程上改造（已完成 P0 的一次性重构） |
 | 字体/玻璃 | MiSans 字体族保留；玻璃保留 `GlassSupport` 运行时探测 + 降级 |
 | 网络 | **Retrofit 3.0.0 + OkHttp 5.5.1 + kotlinx.serialization 1.13.0**（用户已选 Retrofit） |
+| 本地存储 | **androidx.datastore:datastore-preferences 1.3.0**（只存 accessToken/refreshToken/expiresAt） |
 | 实时 | **WebSocket**（OkHttp WebSocket，P4 接入） |
 
 ## 2. 后端规划（P0 只做接口层，后端未实现）
@@ -87,7 +89,7 @@ P0 已验证：`gradlew :app:assembleDebug` 通过；Pixel 10 Pro AVD（API 37�
 | 阶段 | 交付内容 | 状态 |
 | --- | --- | --- |
 | **P0 改造与接口层** | 包名/应用名、移除演示业务、主题、单 Activity 导航壳、Retrofit+OkHttp 网络层（统一响应/错误/加载态）、Mock 可切换、`docs/api.md` | ✅ **已完成**（2026-11-28） |
-| **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | 未开始 |
+| **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | ✅ **已完成**（2026-11-28） |
 | **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | 未开始 |
 | **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | 未开始 |
 | **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
@@ -101,6 +103,16 @@ P0 验收记录：
 - `emulator-5554`（Pixel 10 Pro AVD / API 37）安装启动，无 `FATAL EXCEPTION`；首页显示
   「环境：Mock 数据源 / 接口地址：https://api.example.com/api/v1/ / 已连通：Kernix（kernix@conest.local）」，
   玻璃导航栏在着色器不可用的模拟器上正确降级为纯色。
+
+P1 验收记录（同一台 AVD，adb 实际操作 + uiautomator dump 校验）：
+
+- 登录：`kernix@conest.local` + 密码 → 进入主界面，自检卡片显示邮箱前缀昵称。
+- 错误：`error@conest.local` → 红字「邮箱或密码错误」（Mock 返回业务码 1004）。
+- 注册：`发送验证码` → 倒计时 60→56→39→31s 递减 + 提示「验证码已发送（Mock 固定 123456）」；
+  填 `123456` + 密码 + 昵称 `Kernix` → 注册成功并自动登录，主页昵称显示 `Kernix`。
+- 会话持久化：`am force-stop` 后重启 → 直接进主界面（DataStore 令牌 + `/me` 校验）。
+- 登出：「我的」→ 退出登录 → 回到登录页，表单已清空（含密码）。
+- 自动刷新：`TokenAuthenticator` 在 401 时用 refreshToken 换新会话并重放请求（Mock 不产生 401，真实后端生效）。
 
 ## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
 
@@ -128,37 +140,47 @@ P0 验收记录：
 
 1. 工作目录设为 `D:\Project\APP`；
 2. 先读本文件 + `docs/api.md`（账单相关再读 `docs/expense-versions.md`）；
-3. 从 **P1（认证）** 开始，一次只做一期；
-4. 每期结束更新本文件的「分期计划」状态与验收记录。
+3. 从 **P2（个人资料：昵称修改、字母头像、相册选图 + Mock 上传）** 开始，一次只做一期；
+4. 每期结束更新本文件的「分期计划」状态与验收记录，并推送到 `origin/main`。
 
-## 8. P0 交付物清单
+## 8. 交付物清单
 
 ```
 app/src/main/java/com/kernixdev/conest/
-├── MainActivity.kt                     单 Activity 入口
+├── CoNestApp.kt                         Application：只做 AppGraph.init
+├── MainActivity.kt                      单 Activity 入口
 ├── core/
-│   ├── AppGraph.kt                     手工依赖装配 + Mock/真实后端开关
-│   ├── config/AppConfig.kt             BuildConfig 注入：mockApi / apiBaseUrl / Mock 验证码
+│   ├── AppGraph.kt                      手工依赖装配 + Mock/真实后端开关
+│   ├── config/AppConfig.kt              BuildConfig 注入：mockApi / apiBaseUrl / Mock 验证码
+│   ├── validation/AuthValidation.kt     邮箱/密码/验证码/昵称校验（UI 与 Mock 共用）
 │   └── net/
-│       ├── ApiEnvelope.kt              统一响应包
-│       ├── ApiError.kt                 Business / Http / Network / Unexpected
-│       ├── ApiResult.kt                Success / Failure + map/dataOrNull
-│       ├── ApiCall.kt                  apiCall {}：异常收敛成 ApiResult
-│       ├── AppJson.kt                  全局 Json 配置
-│       ├── ConestApi.kt                Retrofit 接口声明（P0 只有 GET /me）
-│       ├── JsonConverterFactory.kt     自定义 kotlinx.serialization 转换器
-│       ├── NetworkModule.kt            OkHttp/Retrofit 装配
-│       └── dto/MeDto.kt
+│       ├── ApiEnvelope.kt               统一响应包
+│       ├── ApiError.kt                  Business / Http / Network / Unexpected
+│       ├── ApiResult.kt                 Success / Failure + map/dataOrNull
+│       ├── ApiCall.kt                   apiCall {} / apiCallUnit {}：异常收敛成 ApiResult
+│       ├── AppJson.kt                   全局 Json 配置
+│       ├── ConestApi.kt                 业务接口（P0：GET /me）
+│       ├── AuthApi.kt                   认证接口（P1：code / register / login / refresh / logout）
+│       ├── TokenStore.kt                DataStore 持久化 + 内存 StateFlow（拦截器同步读）
+│       ├── AuthInterceptor.kt           附加 Authorization: Bearer
+│       ├── TokenAuthenticator.kt        401 → refreshToken 换新会话 → 重放（限一次）
+│       ├── JsonConverterFactory.kt      自定义 kotlinx.serialization 转换器
+│       ├── NetworkModule.kt             authClient / apiClient 两套 OkHttp + Retrofit
+│       └── dto/{MeDto,AuthDtos}.kt
 ├── data/
-│   ├── mock/MockConestApi.kt           实现同一个 ConestApi 的假数据源
-│   └── repository/MeRepository.kt
+│   ├── mock/MockConestApi.kt            同时实现 ConestApi + AuthApi 的假数据源
+│   ├── repository/MeRepository.kt
+│   ├── repository/AuthRepository.kt     注册/登录/验证码/登出/启动恢复
+│   └── session/SessionState.kt          Loading / LoggedOut / LoggedIn(user)
 └── ui/
-    ├── AppRoot.kt                      应用级路由（P0 只有 Main）
-    ├── MainScreen.kt                   内容区 + 玻璃胶囊导航栏
-    ├── navigation/MainTab.kt           主页 / 账单 / 我的
+    ├── AppRoot.kt                       会话 → 页面路由（Splash / 认证 / 主界面）
+    ├── MainScreen.kt                    内容区 + 玻璃胶囊导航栏
+    ├── navigation/MainTab.kt            主页 / 账单 / 我的
+    ├── session/SessionViewModel.kt      全局会话 + 登出
+    ├── auth/{AuthScreen,AuthViewModel,AuthFormState}.kt   登录/注册（60s 倒计时）
     ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt
-    ├── bills/BillsScreen.kt            占位（P5/P6）
-    ├── profile/ProfileScreen.kt        占位（P2）
+    ├── bills/BillsScreen.kt             占位（P5/P6）
+    ├── profile/ProfileScreen.kt         账号信息 + 字母头像 + 退出登录
     └── theme/{Theme,Type,GlassSupport}.kt
 
 docs/api.md              接口契约（含错误码、学期、账单版本链、WS）

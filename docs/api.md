@@ -489,8 +489,19 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 | 邮箱验证码 | 固定 `123456` |
 | 接口基地址 | 占位 `https://api.example.com/api/v1/` |
 | 延迟 | 每个 Mock 方法 250–400ms，保证加载态真实可见 |
-| 数据 | 内存态，杀进程重置；不落盘 |
+| 数据 | 内存态，杀进程重置；不落盘（令牌除外，由 App 的 DataStore 保存） |
 | 实时推送 | P4 用定时器模拟 `member.*` 事件 |
+
+### 8.1 认证相关的 Mock 行为（P1）
+
+| 场景 | 行为 |
+| --- | --- |
+| 验证码 | 任意 `purpose` 都返回成功，实际校验值固定 `123456` |
+| 注册 | 邮箱/昵称/密码按 §2 规则校验；验证码错 → `1003`；同邮箱二次注册 → `1002` |
+| 登录 | 任意合法邮箱 + 合法密码即可登录（未注册邮箱也能进，便于联调）；`error@conest.local` → `1004` |
+| 令牌 | `mock.<base64(用户 JSON)>.<过期时间戳>`，`GET /me` 直接从令牌还原用户，因此杀进程重开仍是登录态 |
+| 刷新 | `POST /auth/refresh` 用令牌里的用户重新签发；令牌过期/被改 → `1005` |
+| 登出 | 返回 `code = 0`、`data = null` |
 
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 

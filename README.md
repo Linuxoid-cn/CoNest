@@ -4,7 +4,7 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0 完成**（工程改造 + 接口层 + Mock 可切换）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0、P1 完成**（工程改造 + 接口层 + Mock 可切换；邮箱注册/登录 + token 持久化 + 自动刷新 + 登出）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
 
 ---
 
@@ -27,6 +27,7 @@
 | **Retrofit** | **3.0.0** | 接口声明式定义 |
 | **OkHttp** | **5.5.1** | 含 `logging-interceptor`（Debug 生效） |
 | **kotlinx.serialization** | **1.13.0** | JSON + 自定义 Retrofit Converter |
+| **DataStore** | **1.3.0** | token 持久化（Preferences DataStore） |
 
 ### Miuix 兼容性结论
 
@@ -53,10 +54,11 @@
     ├── AndroidManifest.xml         # INTERNET 权限、单 Activity
     ├── res/                        # MiSans 字体、主题、图标
     └── java/com/kernixdev/conest/
+        ├── CoNestApp.kt            # Application：装配 AppGraph
         ├── MainActivity.kt
-        ├── core/                   # 配置 + 接口层基础设施 + 依赖装配
-        ├── data/                   # Mock 数据源 / Repository
-        └── ui/                     # 路由壳、导航栏、三个 Tab 页、主题
+        ├── core/                   # 配置 + 校验 + 接口层（含 token 存储/拦截器/自动刷新）
+        ├── data/                   # Mock 数据源 / Repository / 会话状态
+        └── ui/                     # 路由壳、认证页、导航栏、三个 Tab 页、主题
 ```
 
 分层约定：
@@ -89,9 +91,10 @@ conest.apiBaseUrl=https://api.example.com/api/v1/    # 必须以 / 结尾
 | `core/net/ApiResult.kt` | `Success` / `Failure` + `map()` / `dataOrNull()` |
 | `core/net/ApiCall.kt` | `apiCall { api.xxx() }`：把 HTTP 异常、业务码、断网、解析失败统一收敛 |
 | `core/net/JsonConverterFactory.kt` | 自定义 Retrofit 转换器（kotlinx.serialization，泛型由 `serializer(Type)` 解析） |
-| `core/net/NetworkModule.kt` | OkHttp（超时、公共头、Debug 日志）+ Retrofit 装配 |
-| `core/net/ConestApi.kt` | 接口声明；P0 只有 `GET /me`，P1 起按分期追加 |
-| `data/mock/MockConestApi.kt` | 假数据源，带 350ms 延迟，验证码固定 `123456` |
+| `core/net/NetworkModule.kt` | 两套 OkHttp/Retrofit：`authClient`（无令牌）+ `apiClient`（带令牌与 401 刷新） |
+| `core/net/ConestApi.kt` | 业务接口声明；P0 只有 `GET /me`，P1 起按分期追加 |
+| `core/net/AuthApi.kt` | 认证接口：验证码 / 注册 / 登录 / 刷新 / 登出 |
+| `data/mock/MockConestApi.kt` | 假数据源，同时实现 `ConestApi` + `AuthApi`，验证码固定 `123456` |
 
 ### P0 自检
 
@@ -105,6 +108,19 @@ Mock 模式下应出现：
 ```
 
 接口契约见 [`docs/api.md`](docs/api.md)，账单版本链见 [`docs/expense-versions.md`](docs/expense-versions.md)。
+
+---
+
+## 认证（P1）
+
+- **入口**：`ui/AppRoot.kt` 按会话状态路由 —— `Loading`（启动占位）→ `LoggedOut`（登录/注册页）→ `LoggedIn`（主界面）。
+- **登录**：邮箱 + 密码；服务端若返回 `code = 1010`，页面会展开验证码输入框让用户补验证码。
+- **注册**：邮箱 + 验证码（`发送验证码` 后 60s 倒计时）+ 密码 + 昵称，成功即自动登录。
+- **校验**：`core/validation/AuthValidation.kt` 统一规则（邮箱格式；密码 8–64 位且含字母与数字；验证码 6 位数字；昵称 ≤ 20 字），**UI 与 Mock 共用**，本地先拦、服务端再校验。
+- **持久化**：`core/net/TokenStore.kt` 用 Preferences DataStore 只存 `accessToken` / `refreshToken` / `expiresAt`（不存密码、不存用户资料），杀进程重开仍登录。
+- **自动刷新**：`AuthInterceptor` 附 `Bearer`；`TokenAuthenticator` 收到 401 时用 refreshToken 换新会话并重放原请求（只重试一次），刷新失败则清空令牌 → 自动回登录页。
+- **登出**：`AuthRepository.logout()` 先通知服务端吊销，再清本地令牌（服务端失败也照样退出，避免卡住）。
+- **Mock 约定**：验证码固定 `123456`；任意合法邮箱 + 合法密码可直接登录；用 `error@conest.local` 登录可复现「邮箱或密码错误（1004）」；令牌为 `mock.<base64(用户 JSON)>.<过期戳>`，`GET /me` 直接从令牌还原用户。
 
 ---
 
@@ -127,12 +143,23 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 
 ---
 
-## P0 验证记录（Pixel 10 Pro AVD · Android 17 / API 37）
+## 验证记录（Pixel 10 Pro AVD · Android 17 / API 37）
+
+**P0**
 
 - `:app:assembleDebug` → BUILD SUCCESSFUL。
 - `adb install` + 启动 → 无 `FATAL EXCEPTION`；首页自检卡片显示 Mock `GET /me` 数据；
   底部玻璃导航栏在模拟器（SkSL 不支持玻璃着色器）上正确降级为纯色，未崩溃。
-- 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
+
+**P1**
+
+- 登录 `kernix@conest.local` → 进主界面；错误账号 → 红字「邮箱或密码错误」。
+- `发送验证码` → 倒计时 60→56→39→31s + 提示「验证码已发送（Mock 固定 123456）」；
+  填 `123456` + 密码 + 昵称 → 注册成功并自动登录（主页昵称 = 填的昵称）。
+- `am force-stop` 后重启 → 直接进主界面（令牌持久化生效）。
+- 「我的」→ 退出登录 → 回登录页，表单（含密码）已清空。
+
+验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 
 ---
 
