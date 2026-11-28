@@ -126,12 +126,13 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/dorm/DormUiState.kt` | 宿舍 + 成员列表 + 学期状态 |
 | `ui/dorm/DormViewModel.kt` | 拉宿舍 / 创建 / 加入 / 成员加载与静默刷新 / 学期读写 |
 | `ui/school/SchoolTypeScreen.kt` | 选中学 / 大学 |
-| `ui/school/SchoolListScreen.kt` | 名单：搜索 + 分组 + 索引条 + 来源提示 + 触发同步 |
+| `ui/school/SchoolListScreen.kt` | 名单：搜索 + 分组 + 索引条 + 来源提示 + 触发同步 + 加载失败重试 |
 | `ui/common/AlphabetIndexBar.kt` | 字母索引条（按下即跳转） |
+| `ui/common/StatusCards.kt` | 加载 / 空 / 错误三态的统一卡片（`StatusHintCard` / `StatusErrorCard` / `StatusEmptyCard`） |
 | `ui/common/AvatarBadge.kt` | 圆形头像（本地图 / 首字母），资料页与成员列表共用 |
 | `ui/profile/ProfileScreen.kt` | 头像、昵称弹窗、学校入口、退出登录 |
 | `ui/profile/ProfileViewModel.kt` | 昵称/头像/学校保存与会话同步 |
-| `ui/bills/BillsScreen.kt` | 统计卡（周期切换）+ 账单列表（倒序 / 分页 / 空态 / 无宿舍引导 / 错误态 / 点击进详情） |
+| `ui/bills/BillsScreen.kt` | 统计卡（周期切换）+ 账单列表（倒序 / 触底自动翻页 / 空态 / 无宿舍引导 / 错误态 / 点击进详情） |
 | `ui/bills/BillsUiState.kt` | 列表 + 统计 + 新增/编辑页状态 + `ExpenseDraft` |
 | `ui/bills/BillsViewModel.kt` | 列表分页、统计周期、静默刷新、`bindUser()`、新增提交、编辑（只传变化字段） |
 | `ui/bills/BillFormat.kt` | `occurredAt` → 设备时区的短格式 |

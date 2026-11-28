@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.ExpenseCommitDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
+import com.kernixdev.conest.ui.common.StatusErrorCard
+import com.kernixdev.conest.ui.common.StatusHintCard
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -73,28 +75,14 @@ fun ExpenseDetailScreen(
                 val expense = state.expense
                 when {
                     state.loading && expense == null -> {
-                        HintCard(text = stringResource(R.string.expense_detail_loading))
+                        StatusHintCard(text = stringResource(R.string.expense_detail_loading))
                     }
 
                     state.error != null && expense == null -> {
-                        Card {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.expense_detail_error, state.error),
-                                    color = ErrorRed,
-                                )
-                                TextButton(
-                                    text = stringResource(R.string.action_retry),
-                                    onClick = onRefresh,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
+                        StatusErrorCard(
+                            message = stringResource(R.string.expense_detail_error, state.error),
+                            onRetry = onRefresh,
+                        )
                     }
 
                     expense != null -> {
@@ -260,17 +248,5 @@ private fun HistoryRow(commit: ExpenseCommitDto) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-    }
-}
-
-@Composable
-private fun HintCard(text: String) {
-    Card {
-        Text(
-            text = text,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-        )
     }
 }

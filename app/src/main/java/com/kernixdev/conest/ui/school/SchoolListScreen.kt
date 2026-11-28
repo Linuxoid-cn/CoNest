@@ -31,6 +31,9 @@ import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.data.model.School
 import com.kernixdev.conest.data.model.SchoolType
 import com.kernixdev.conest.ui.common.AlphabetIndexBar
+import com.kernixdev.conest.ui.common.StatusEmptyCard
+import com.kernixdev.conest.ui.common.StatusErrorCard
+import com.kernixdev.conest.ui.common.StatusHintCard
 import com.kernixdev.conest.ui.theme.ErrorRed
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -62,10 +65,13 @@ fun SchoolListScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var schools by remember { mutableStateOf<List<School>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableStateOf(0) }
     val meta by AppGraph.schoolRepository.meta.collectAsStateWithLifecycle()
 
-    LaunchedEffect(type) {
+    LaunchedEffect(type, reloadKey) {
         // 先尝试与服务端比对版本（离线/失败则静默，继续用本地名单）
+        loadError = null
+        schools = null
         AppGraph.schoolRepository.syncIfNeeded()
         AppGraph.schoolRepository.load(type)
             .onSuccess { schools = it }
@@ -119,21 +125,20 @@ fun SchoolListScreen(
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
-                        loadError != null -> Text(
-                            text = stringResource(R.string.school_load_failed, loadError.orEmpty()),
-                            color = ErrorRed,
-                            modifier = Modifier.padding(20.dp),
-                        )
+                        loadError != null -> Box(modifier = Modifier.padding(20.dp)) {
+                            StatusErrorCard(
+                                message = stringResource(R.string.school_load_failed, loadError.orEmpty()),
+                                onRetry = { reloadKey += 1 },
+                            )
+                        }
 
-                        schools == null -> Text(
-                            text = stringResource(R.string.school_loading),
-                            modifier = Modifier.padding(20.dp),
-                        )
+                        schools == null -> Box(modifier = Modifier.padding(20.dp)) {
+                            StatusHintCard(text = stringResource(R.string.school_loading))
+                        }
 
-                        filtered.isEmpty() -> Text(
-                            text = stringResource(R.string.school_empty),
-                            modifier = Modifier.padding(20.dp),
-                        )
+                        filtered.isEmpty() -> Box(modifier = Modifier.padding(20.dp)) {
+                            StatusEmptyCard(title = stringResource(R.string.school_empty))
+                        }
 
                         else -> LazyColumn(
                             state = listState,

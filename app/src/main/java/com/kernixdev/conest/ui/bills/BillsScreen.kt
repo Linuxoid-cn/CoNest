@@ -15,6 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,10 +31,11 @@ import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.data.model.SummaryPeriod
 import com.kernixdev.conest.ui.common.AvatarBadge
+import com.kernixdev.conest.ui.common.StatusEmptyCard
+import com.kernixdev.conest.ui.common.StatusErrorCard
+import com.kernixdev.conest.ui.common.StatusHintCard
 import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.theme.ErrorRed
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -45,14 +50,14 @@ import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 账单页（P5 + P6）：统计卡 + 倒序列表 + 分页 + 新增入口。
+ * 账单页（P5 + P6 + P7）：统计卡 + 倒序列表 + 触底自动翻页 + 新增入口。
  *
  * 三种前置态都分开处理，避免用「错误」表达「还没准备好」：
  * - 宿舍还没读出来 → 加载态；宿舍不存在 → 引导去创建/加入（记账的前提是宿舍）；
  * - 有宿舍但一条账都没有 → 空态引导记第一笔；
  * - 请求失败 → 错误态 + 重试。
  *
- * 统计（P6）跟着列表刷新：`term` 没配置时服务端回落到「本月」并给 `fallback`，
+ * 统计跟着列表刷新：`term` 没配置时服务端回落到「本月」并给 `fallback`，
  * 这里提示用户去宿舍页设置学期。
  */
 @Composable
@@ -67,6 +72,22 @@ fun BillsScreen(
     onOpenExpense: (String) -> Unit,
     onSetupTerm: () -> Unit,
 ) {
+    val scrollState = rememberScrollState()
+
+    // 触底自动翻页：滚动到距底部 AUTO_LOAD_THRESHOLD_PX 以内就加载下一页。
+    // 用 snapshotFlow 而不是把 scrollState.value 当 LaunchedEffect 的 key：
+    // 在组合期读 value 会让整个页面按像素重组，列表越长越卡（P7 实测踩过）。
+    val latestHasMore by rememberUpdatedState(state.hasMore)
+    val latestLoadingMore by rememberUpdatedState(state.loadingMore)
+    val latestLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.value to scrollState.maxValue }
+            .collect { (value, max) ->
+                val nearBottom = max > 0 && value >= max - AUTO_LOAD_THRESHOLD_PX
+                if (nearBottom && latestHasMore && !latestLoadingMore) latestLoadMore()
+            }
+    }
+
     Scaffold(
         topBar = {
             SmallTopAppBar(
@@ -88,17 +109,22 @@ fun BillsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when {
                     dormState.loading && !dormState.hasDorm -> {
-                        HintCard(text = stringResource(R.string.dorm_loading))
+                        StatusHintCard(text = stringResource(R.string.dorm_loading))
                     }
 
                     !dormState.hasDorm -> {
-                        NoDormCard(onOpenDorm = onOpenDorm)
+                        StatusEmptyCard(
+                            title = stringResource(R.string.bills_no_dorm_title),
+                            body = stringResource(R.string.bills_no_dorm_body),
+                            actionText = stringResource(R.string.bills_open_dorm),
+                            onAction = onOpenDorm,
+                        )
                     }
 
                     else -> {
@@ -110,15 +136,23 @@ fun BillsScreen(
 
                         when {
                             state.loading && state.items.isEmpty() -> {
-                                HintCard(text = stringResource(R.string.bills_loading))
+                                StatusHintCard(text = stringResource(R.string.bills_loading))
                             }
 
                             state.error != null && state.items.isEmpty() -> {
-                                ErrorCard(message = state.error, onRetry = onRefresh)
+                                StatusErrorCard(
+                                    message = stringResource(R.string.bills_load_failed, state.error),
+                                    onRetry = onRefresh,
+                                )
                             }
 
                             state.items.isEmpty() -> {
-                                EmptyCard(onAddExpense = onAddExpense)
+                                StatusEmptyCard(
+                                    title = stringResource(R.string.bills_empty_title),
+                                    body = stringResource(R.string.bills_empty_body),
+                                    actionText = stringResource(R.string.bills_add),
+                                    onAction = onAddExpense,
+                                )
                             }
 
                             else -> {
@@ -132,9 +166,16 @@ fun BillsScreen(
                                 }
 
                                 if (state.hasMore) {
-                                    LoadMoreRow(
-                                        loading = state.loadingMore,
-                                        onLoadMore = onLoadMore,
+                                    Text(
+                                        text = if (state.loadingMore) {
+                                            stringResource(R.string.bills_loading_more)
+                                        } else {
+                                            stringResource(R.string.bills_more_hint)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
                             }
@@ -318,98 +359,5 @@ private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun HintCard(text: String) {
-    Card {
-        Text(
-            text = text,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun NoDormCard(onOpenDorm: () -> Unit) {
-    Card {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.bills_no_dorm_title))
-            Text(stringResource(R.string.bills_no_dorm_body))
-            Button(
-                onClick = onOpenDorm,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-            ) {
-                Text(stringResource(R.string.bills_open_dorm))
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyCard(onAddExpense: () -> Unit) {
-    Card {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.bills_empty_title))
-            Text(stringResource(R.string.bills_empty_body))
-            Button(
-                onClick = onAddExpense,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-            ) {
-                Text(stringResource(R.string.bills_add))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ErrorCard(message: String, onRetry: () -> Unit) {
-    Card {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.bills_load_failed, message),
-                color = ErrorRed,
-            )
-            TextButton(
-                text = stringResource(R.string.action_retry),
-                onClick = onRetry,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LoadMoreRow(loading: Boolean, onLoadMore: () -> Unit) {
-    TextButton(
-        text = if (loading) {
-            stringResource(R.string.bills_loading_more)
-        } else {
-            stringResource(R.string.bills_load_more)
-        },
-        onClick = onLoadMore,
-        enabled = !loading,
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
+/** 距底部多远开始自动加载下一页（像素；约 1 个卡片高度）。 */
+private const val AUTO_LOAD_THRESHOLD_PX = 600

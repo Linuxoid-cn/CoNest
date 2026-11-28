@@ -52,6 +52,9 @@
 | D30 | 本地链校验只作提示、不阻断查看；历史按单页 100 版拉取 | 校验失败可能是服务端被改，也可能是客户端实现 bug，按 `docs/expense-versions.md` §5.2 只提示；超过 100 版的部分暂不校验（记在 TODO） |
 | D31 | 清空账单说明用空字符串表达（不是 `null`） | `kotlinx.serialization` 无法在同一 DTO 区分「缺省」与「显式 null」；空串 trim 后等价于空说明，已在 `docs/api.md` §6.4 注明 |
 | D32 | 学期未配置时 `GET /dorms/current/term` 返回空串字段而不是 `data: null` | 客户端 `apiCall` 把 `data: null` 当异常；空串让「没配过」是一个正常状态，界面直接引导设置 |
+| D33 | 加载 / 空 / 错误三态收敛成 `ui/common/StatusCards` 三个组件 | 四处各写一套导致文案与留白不一致；现在页面只说「说什么、要不要按钮」 |
+| D34 | 账单列表翻页由滚动位置（距底 600px）触发，监听写在 `snapshotFlow` 里 | 手动「加载更多」多点一次；把 `scrollState.value` 读进组合会让整页按像素重组，列表越长越卡 |
+| D35 | 性能以 `dumpsys gfxinfo` 采样，且承认 AVD 是软件渲染 | 本机 AVD `ro.hardware.egl=emulation`，宿舍详情（无列表）已 ~101ms/帧，无法代表真机；只用来判断「有没有数量级恶化」，真机结论另测（TODO） |
 
 ## 工具链
 

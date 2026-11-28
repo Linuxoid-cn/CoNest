@@ -94,7 +94,10 @@ RealtimeClient (interface)
   `LaunchedEffect(user.id)` 无条件驱动。ViewModel 是 Activity 作用域的，退出登录会让 `MainScreen` 离开组合、
   `remember` 状态清空，所以「只在 id 变化时刷新」的写法在重新登录的那一帧会失效（P5 踩过）。
 - 玻璃着色器可用性由 `ui/theme/GlassSupport` 运行时探测，不可用则降级纯色（**不要删**）。
-- 共用组件：`ui/common/AvatarBadge`（本地图 / 昵称首字母）、`ui/common/AlphabetIndexBar`（按下即跳转的字母索引）。
+- 共用组件：`ui/common/AvatarBadge`（本地图 / 昵称首字母）、`ui/common/AlphabetIndexBar`（按下即跳转的字母索引）、
+  `ui/common/StatusCards`（加载 / 空 / 错误三态，页面只说「说什么、要不要按钮」）。
+- 账单列表的翻页靠滚动位置触发（距底部 600px），监听写在 `snapshotFlow` 里而不是把 `scrollState.value`
+  读进组合：后者会让整页按像素重组，列表越长越卡。
 
 ## 8. Mock 与真实后端切换
 

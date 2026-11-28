@@ -104,6 +104,7 @@
     <string name="bills_load_failed">账单加载失败：%1$s</string>
     <string name="bills_load_more">加载更多</string>
     <string name="bills_loading_more">正在加载…</string>
+    <string name="bills_more_hint">继续上滑加载更多</string>
     <string name="bills_empty_title">还没有账单</string>
     <string name="bills_empty_body">记下第一笔，室友也能看到。金额按「分」存，不会出现小数误差。</string>
     <string name="bills_no_dorm_title">还没有宿舍</string>

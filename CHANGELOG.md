@@ -58,7 +58,7 @@
 - 验收：停留 20 秒自动出现 `roommate1/2`；到 4 人停止；重启后「4 位成员」与列表一致。
 - 修复：`member.joined` 原本只刷成员列表，「N 位成员」不同步。
 
-## P5 — 记账（未提交）
+## P5 — 记账（commit `5383797`）
 
 - 接口：`GET /expenses`（`limit` / `cursor` / `tz`，`occurredAt` 倒序）、`POST /expenses`（`Idempotency-Key`）；`docs/api.md` 补 §8.6 Mock 行为与变更记录。
 - 新增账单页：金额（最多 9 位整数 + 2 位小数，提交时才转整数「分」）、币种三选一（CNY/USD/HKD，符号跟着变）、说明（≤200）、付款人（必须本宿舍成员，默认自己）。
@@ -68,7 +68,7 @@
 - 修复（P5 验收时发现）：退出登录再登录后首页/宿舍/账单仍是上一个账号的数据 —— 原 `lastUserId` 守卫在「MainScreen 已离开组合」后失效；改为 `LaunchedEffect(user.id)` 无条件重载，账单用 `bindUser(userId)` 换账号清空并重拉（ViewModel 不再在 `init` 里只拉一次）。
 - 验收：AVD 实测 —— 记两笔（¥32.50 付款人 roommate1 / $12.00 无说明）、倒序正确、`run-as` 核对落盘 JSON 与 hash；塞 25 条后首屏 20 条 + 「加载更多」→ 25 条且按钮消失；`force-stop` 重开数据仍在；新账号进账单是「还没有宿舍」引导；切回 ame 两笔账自动回来。
 
-## P6 — 统计 + 账单详情 + 编辑历史（未提交）
+## P6 — 统计 + 账单详情 + 编辑历史（commit `5383797`）
 
 - 接口：`GET /expenses/{id}`、`PATCH /expenses/{id}`（`expectedVersion` 乐观锁）、`GET .../history`（`order=asc`）、`GET .../verify`、`GET /expenses/summary`、`GET/PUT /dorms/current/term`；`docs/api.md` 补 §5 空配置、§6.4 清空说明、§8.7 Mock 行为与变更记录。
 - 哈希链：`data/mock/ExpenseCommitHash` 提升为 `core/validation/ExpenseChain`（canonical + hash + 整链校验），Mock 写入、服务端校验、客户端本地校验**共用同一套规则**；P5 旧数据在加载时补 v1 创世 commit 并重算链头。
@@ -79,6 +79,14 @@
 - 实时：`expense.edited` 除刷列表/统计外，详情页开着时按 id 静默重拉；`dorm.updated` 同时重拉学期。
 - 修复：学期保存成功后表单不收起（`state.term` 更新时同步收起编辑态）。
 - 验收：AVD 实测 —— 月/日/周/年范围与合计正确（周为 11-23~11-29，ISO 周一）；学期卡写入 `mock_dorms.json` 后统计范围变 2026-09-01~2027-01-31；详情显示 v1 + 链校验通过（1 版）；编辑金额 32.50→35.00、说明追加后变成 v2、历史 2 版、链校验通过（2 版）；`docs/expense-versions.md` §3.2 三条测试向量 + 篡改检测用临时 `kotlinc` 跑通；`run-as` 取出 `mock_expenses.json` 后用 PowerShell 独立实现重算三版 hash **全部匹配**；手工改库里 v1 的 `amountMinor` 后重启，详情页如期显示「第 1 版校验失败」。
+
+## P7 — 打磨（commit 待补）
+
+- **三态统一**：新增 `ui/common/StatusCards`（`StatusHintCard` / `StatusErrorCard` / `StatusEmptyCard`），账单、账单详情、宿舍详情、选校四处替换各写一套的提示卡片；学校名单加载失败现在有「重试」。
+- **触底自动翻页**：账单列表滚动到距底部 600px 内自动拉下一页，去掉手动「加载更多」按钮；滚动监听用 `snapshotFlow`，不把 `scrollState.value` 读在组合期（避免每像素重组整页）。
+- **回归**：在 Pixel 10 Pro AVD（API 37）按 主页 → 账单（统计 5 周期）→ 详情 → 编辑 → 宿舍（成员 + 学期）→ 选校 → 我的 全流程走查；空态（清空 `mock_expenses.json`）显示「还没有账单」+ 记一笔入口；新建 ¥12.50 / $8.00 两笔账、统计与列表同步。
+- **性能测量**：`dumpsys gfxinfo` 采样 —— 本 AVD 的 `ro.hardware.egl=emulation`（软件渲染），宿舍详情页（无列表）滑动中位数已 ~101ms/帧，账单列表（60 行）~129ms/帧，说明这台模拟器无法代表真机帧率；只确认了「列表未引入数量级恶化」，真机帧率需要另测（记在 TODO）。
+- 剩余待用户决策项不变（跨币种、编辑权限、作废、学期历史等），见 `TODO.md`。
 
 ## 文档体系（commit 待补）
 

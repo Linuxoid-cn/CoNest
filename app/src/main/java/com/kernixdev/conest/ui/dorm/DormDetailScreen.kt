@@ -32,6 +32,7 @@ import com.kernixdev.conest.R
 import com.kernixdev.conest.core.net.dto.DormMemberDto
 import com.kernixdev.conest.core.validation.TermValidation
 import com.kernixdev.conest.ui.common.AvatarBadge
+import com.kernixdev.conest.ui.common.StatusEmptyCard
 import com.kernixdev.conest.ui.theme.ErrorRed
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
@@ -79,11 +80,10 @@ fun DormDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (dorm == null) {
-                    Text(stringResource(R.string.dorm_empty_hint))
-                    TextButton(
-                        text = stringResource(R.string.dorm_back_home),
-                        onClick = onBack,
-                        modifier = Modifier.fillMaxWidth(),
+                    StatusEmptyCard(
+                        title = stringResource(R.string.dorm_empty_hint),
+                        actionText = stringResource(R.string.dorm_back_home),
+                        onAction = onBack,
                     )
                     return@Column
                 }
