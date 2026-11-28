@@ -1,0 +1,170 @@
+# CoNest 交接文档（HANDOFF）
+
+> 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
+> 更新时间：2026-11-28（P0 已完成）
+
+---
+
+## 0. 一句话现状
+
+`D:\Project\APP` 已从演示工程（Miuix + 液态玻璃 + 26k 学校名单）改造为 **CoNest** 的前端骨架：
+包名 `com.kernixdev.conest`、应用名 `CoNest`、单 Activity + 三 Tab 导航壳、主题保留 Miuix/MiSans/玻璃、
+**网络层（Retrofit 3 + OkHttp 5 + kotlinx.serialization）已通，Mock / 真实后端一键切换**，
+接口契约冻结在 `docs/api.md`，账单版本链设计冻结在 `docs/expense-versions.md`。
+
+P0 已验证：`gradlew :app:assembleDebug` 通过；Pixel 10 Pro AVD（API 37）安装启动无崩溃，首页自检卡片显示 Mock 返回的 `GET /me` 数据。
+
+## 1. 技术栈（已确定，沿用现有工程）
+
+| 项 | 值 |
+| --- | --- |
+| 语言 / UI | Kotlin + Jetpack Compose + **Miuix**（不用 Material3） |
+| 构建 | AGP 9.5.3 / Gradle 9.9.2 / Kotlin 2.4.21 / Version Catalog |
+| 编译 | compileSdk 37 (minor 2) / **minSdk 26** / targetSdk 37 |
+| 包名 | **com.kernixdev.conest**（已改） |
+| 应用名 | **CoNest**（已改） |
+| 深色模式 | **不做开关**，仅跟随系统 |
+| 改造方式 | 在现有工程上改造（已完成 P0 的一次性重构） |
+| 字体/玻璃 | MiSans 字体族保留；玻璃保留 `GlassSupport` 运行时探测 + 降级 |
+| 网络 | **Retrofit 3.0.0 + OkHttp 5.5.1 + kotlinx.serialization 1.13.0**（用户已选 Retrofit） |
+| 实时 | **WebSocket**（OkHttp WebSocket，P4 接入） |
+
+## 2. 后端规划（P0 只做接口层，后端未实现）
+
+- **自建 API**（用户自有服务器），**PostgreSQL** 存业务数据。
+- **文件存储走 OpenList**（Alist 分支）：图片上传先向业务后端要「直传票据」，再直传 OpenList。
+- 统一接口协议：JSON over HTTPS，`/api/v1` 前缀，契约见 **`docs/api.md`**。
+- 实时同步：成员/账单变更 **秒级**（WebSocket）。
+- **本期只做前端 + 接口层**，后端接口用 Mock 实现，可一键切真实后端。
+
+### 2.1 统一响应包
+
+```json
+{ "code": 0, "message": "ok", "data": {}, "requestId": "..." }
+```
+
+- `code == 0` 成功；非 0 为业务错误码，`message` 可直接展示（中文）。错误码表见 `docs/api.md` §1.1。
+- 认证：`Authorization: Bearer <accessToken>`，另有 refreshToken（轮换）。
+- 分页：`cursor` + `limit`；创建类接口带 `Idempotency-Key` 防重复。
+- **金额一律用整数「分」传**（`amountMinor: long`）+ `currency`（CNY/USD/HKD），前端显示两位小数。
+- 时间一律 ISO-8601 带时区；查询可传 `tz=Asia/Shanghai`（默认取设备时区）。
+
+### 2.2 接口清单（完整字段见 `docs/api.md`）
+
+| 域 | 接口 |
+| --- | --- |
+| 认证 | `POST /auth/email/code`、`POST /auth/register`、`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout` |
+| 个人资料 | `GET /me`（**P0 已实现**）、`PATCH /me`、`GET /avatars/presets`、`POST /files/upload-ticket` |
+| 宿舍 | `POST /dorms`、`POST /dorms/join`、`GET /dorms/current`、`GET /dorms/current/members` |
+| 学期 | `GET /dorms/current/term`、`PUT /dorms/current/term` |
+| 账单 | `GET /expenses`、`POST /expenses`、`GET /expenses/{id}`、**`PATCH /expenses/{id}`（编辑＝新 commit）**、`GET /expenses/{id}/history`、`GET /expenses/{id}/verify`、`GET /expenses/summary` |
+| 实时 | `WS /realtime`：`member.joined`、`member.updated`、`dorm.updated`、`expense.created`、`expense.edited` |
+
+### 2.3 业务规则（已确认）
+
+1. 注册/登录：**邮箱 + 密码 + 邮箱验证码**（短信、第三方登录以后再说）。Mock 验证码固定 **123456**。
+2. 一个用户**只能属于一个宿舍**。
+3. 邀请码：**6 位大写字母 + 数字，永久有效**；将来后端有域名后再做「域名分享链接」。
+4. 宿舍人数：**不设上限**；**暂不做角色/权限**。
+5. 记账：金额两位小数；**支持人民币 / 美元 / 港元切换**；有说明；**付款人必须从本宿舍成员中选择**。
+6. 账单：**前端可编辑**（用户 2026-11-28 确认，不再只读）；每次编辑提交一次 **commit**，由**服务端**生成版本号与哈希并写入哈希链，**客户端不能提交 hash/版本号**；服务器管理员仍可直接改库（哈希链用于取证与发现局部篡改，不做强制拦截）。
+7. 统计：本日 / 本周 / 本月 / 本年 / **本学期**（学期区间由用户在宿舍级配置里自行选择，见 `docs/api.md` §5）。
+8. 列表：按时间**倒序**（同时间按创建时间、id 兜底，保证稳定）。
+9. 成员之间**秒级同步**（WebSocket）。
+10. 头像：默认**昵称首字母字母头像**；可从**相册选图上传**；预留「后端下发内置头像」接口。
+11. **不擅自增加任何功能**，新想法必须先问用户。
+12. 统计**不做跨币种汇率换算**（未确认），按币种分开返回。
+
+## 3. 约束（必须遵守）
+
+- 只做已确认的功能，**不提前实现**后续阶段内容。
+- 不要一次性生成全部代码；**按分期交付**，每期可运行、可验证。
+- 架构保持简单：分层（ui / data / 接口层），**不引入过度设计**（不提前上 Hilt、多模块、复杂抽象）。
+- 每个新依赖必须先说明理由并在 `libs.versions.toml` 统一管理。
+
+## 4. 分期计划
+
+| 阶段 | 交付内容 | 状态 |
+| --- | --- | --- |
+| **P0 改造与接口层** | 包名/应用名、移除演示业务、主题、单 Activity 导航壳、Retrofit+OkHttp 网络层（统一响应/错误/加载态）、Mock 可切换、`docs/api.md` | ✅ **已完成**（2026-11-28） |
+| **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | 未开始 |
+| **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | 未开始 |
+| **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | 未开始 |
+| **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
+| **P5 记账** | 新增账单页（金额两位小数 + 币种切换 + 说明 + 付款人选择）、账单列表（倒序、时区） | 未开始 |
+| **P6 统计与详情** | 日/周/月/年/学期总额、账单详情 + **编辑（提交 commit）** + 历史只读列表（可本地校验哈希链） | 未开始 |
+| **P7 打磨** | 空态/错误态/弱网提示、API 37 兼容回归、性能检查 | 未开始 |
+
+P0 验收记录：
+
+- `gradlew.bat :app:assembleDebug` → BUILD SUCCESSFUL，产物 `app/build/outputs/apk/debug/app-debug.apk`（19.6 MB）。
+- `emulator-5554`（Pixel 10 Pro AVD / API 37）安装启动，无 `FATAL EXCEPTION`；首页显示
+  「环境：Mock 数据源 / 接口地址：https://api.example.com/api/v1/ / 已连通：Kernix（kernix@conest.local）」，
+  玻璃导航栏在着色器不可用的模拟器上正确降级为纯色。
+
+## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
+
+| # | 问题 | 结论 |
+| --- | --- | --- |
+| 1 | 「本学期」定义 | **第一/第二学期由用户自行选择起止时间**，按宿舍保存（`GET/PUT /dorms/current/term`）；统计 `period=term` 用该区间 |
+| 2 | 前端账单只读？ | **改为可编辑**。每次编辑 → 服务端生成一个 commit 写入 JSON 哈希链；**只有服务器能写**版本数据；管理员仍可改库（哈希链=取证，不拦人）。见 `docs/expense-versions.md` |
+| 3 | 实时通道 | **WebSocket** 可以 |
+| 4 | Mock 验证码 | **固定 123456** |
+| 5 | 接口基地址 | 先用占位 **`https://api.example.com/api/v1/`**，等域名再换 |
+| 6 | 网络库 | **Retrofit + OkHttp**（Retrofit 3.0.0 / OkHttp 5.5.1 / kotlinx.serialization） |
+
+## 6. 已知环境坑（务必保留处理）
+
+- `miuix-glass` 的 RuntimeShader 在 **Pixel 10 Pro AVD（API 37）** 上 SkSL 编译失败会直接崩进程。
+  `ui/theme/GlassSupport.kt` 做运行时探测 + 降级，**不要删掉**。
+- 本机工具链：JDK 用 Android Studio 自带 JBR（`C:\Users\Kernix\AppData\Local\android-toolchain\android-studio\jbr`），
+  SDK 在 `...\android-toolchain\sdk`；构建命令 `gradlew :app:assembleDebug`。
+- Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像（`settings.gradle.kts`）。
+- 设备：`adb devices` 当前有 `48cd964f`（真机）与 `emulator-5554`（AVD）。
+- **往 `libs.versions.toml` 写文件时注意 BOM**：Windows PowerShell 的 `Set-Content -Encoding utf8` 会写 BOM，
+  Gradle 解析 TOML 直接报 `Unexpected '\ufeff'`；用无 BOM 的 UTF-8 写入。
+
+## 7. 新对话怎么继续
+
+1. 工作目录设为 `D:\Project\APP`；
+2. 先读本文件 + `docs/api.md`（账单相关再读 `docs/expense-versions.md`）；
+3. 从 **P1（认证）** 开始，一次只做一期；
+4. 每期结束更新本文件的「分期计划」状态与验收记录。
+
+## 8. P0 交付物清单
+
+```
+app/src/main/java/com/kernixdev/conest/
+├── MainActivity.kt                     单 Activity 入口
+├── core/
+│   ├── AppGraph.kt                     手工依赖装配 + Mock/真实后端开关
+│   ├── config/AppConfig.kt             BuildConfig 注入：mockApi / apiBaseUrl / Mock 验证码
+│   └── net/
+│       ├── ApiEnvelope.kt              统一响应包
+│       ├── ApiError.kt                 Business / Http / Network / Unexpected
+│       ├── ApiResult.kt                Success / Failure + map/dataOrNull
+│       ├── ApiCall.kt                  apiCall {}：异常收敛成 ApiResult
+│       ├── AppJson.kt                  全局 Json 配置
+│       ├── ConestApi.kt                Retrofit 接口声明（P0 只有 GET /me）
+│       ├── JsonConverterFactory.kt     自定义 kotlinx.serialization 转换器
+│       ├── NetworkModule.kt            OkHttp/Retrofit 装配
+│       └── dto/MeDto.kt
+├── data/
+│   ├── mock/MockConestApi.kt           实现同一个 ConestApi 的假数据源
+│   └── repository/MeRepository.kt
+└── ui/
+    ├── AppRoot.kt                      应用级路由（P0 只有 Main）
+    ├── MainScreen.kt                   内容区 + 玻璃胶囊导航栏
+    ├── navigation/MainTab.kt           主页 / 账单 / 我的
+    ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt
+    ├── bills/BillsScreen.kt            占位（P5/P6）
+    ├── profile/ProfileScreen.kt        占位（P2）
+    └── theme/{Theme,Type,GlassSupport}.kt
+
+docs/api.md              接口契约（含错误码、学期、账单版本链、WS）
+docs/expense-versions.md 账单 commit / 哈希链规范 + 服务端写入流程 + 前端校验
+tools/expense_chain_ref.py 哈希链参考实现与测试向量
+```
+
+启动自检方式：改 `gradle.properties` 的 `conest.mockApi=false` + `conest.apiBaseUrl=<真实地址>`，
+接口层零代码改动；首页「接口层自检」卡片会显示当前环境与 `GET /me` 的真实返回。
