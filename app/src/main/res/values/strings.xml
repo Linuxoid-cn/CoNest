@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
+    <string name="app_name">CoNest</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_home">主页</string>
+    <string name="tab_bills">账单</string>
+    <string name="tab_profile">我的</string>
+
+    <!-- 主页：接口层自检 -->
+    <string name="home_diagnostics_title">接口层自检</string>
+    <string name="home_env">环境：%1$s</string>
+    <string name="home_base_url">接口地址：%1$s</string>
+    <string name="home_state_loading">正在请求 GET /me …</string>
+    <string name="home_state_ready">已连通：%1$s（%2$s）</string>
+    <string name="home_state_failed">请求失败：%1$s</string>
+    <string name="home_dorm_title">宿舍</string>
+    <string name="home_dorm_body">还没有宿舍。创建宿舍 / 邀请码加入在 P3 阶段接入。</string>
+
+    <!-- 账单 -->
+    <string name="bills_title">账单</string>
+    <string name="bills_summary">本月支出</string>
+    <string name="bills_summary_value">--</string>
+    <string name="bills_placeholder_title">账单列表（待接入）</string>
+    <string name="bills_placeholder_body">P5 接入新增与倒序列表；P6 接入详情与编辑历史（每次编辑生成一个版本，写入服务端哈希链）。</string>
+
+    <!-- 我的 -->
+    <string name="profile_title">我的</string>
+    <string name="profile_name">未登录</string>
+    <string name="profile_subtitle">邮箱登录在 P1 阶段接入</string>
+    <string name="profile_item_settings">设置</string>
+    <string name="profile_item_about">关于</string>
+
+    <!-- 通用操作 -->
+    <string name="action_retry">重试</string>
+    <string name="action_save">保存</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_back">返回</string>
+</resources>
