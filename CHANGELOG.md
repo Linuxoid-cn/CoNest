@@ -128,7 +128,7 @@
 - **服务端骨架**：纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖，离线可构建），实现 31 条路由：认证、资料、宿舍（创建/加入/改名/移除/转让/学期）、账单（列表/新增/编辑/作废/恢复/历史/校验/统计，commit 全部落服务端）、学校名单（classpath 复用 `app/src/main/assets`）；数据 JSON 落 `server/data/`（`.tmp` + ATOMIC_MOVE），`/realtime` 暂返 501。
 - **验收**：`:app:assembleDebug`、`:app:testDebugUnitTest`（25 条）、`:shared:build`、`:server:compileKotlin` 全绿；`server/scripts/smoke.ps1` 66 项端到端断言全通过（含作废→恢复后 `verify` 仍 `valid:true`、统计排除已作废、`3002`/`3005`/`3006` 等错误路径、强杀重启后数据仍在）；客户端 AVD 实测撤销作废（列表变「改」、统计恢复 ¥192.50）、宿舍改名、移除成员（4 人 → 3 人）。
 
-## P10 — 导出 / 多学期 / 审计 / 通知 / 头像 / Docker 仪表盘（本次提交）
+## P10 — 导出 / 多学期 / 审计 / 通知 / 头像 / Docker 仪表盘（commit `7cdc169`）
 
 - **账单导出 Excel**：`ui/bills/BillExporter.kt` 零依赖手写最小 XLSX（`ZipOutputStream` + `inlineStr`，无 sharedStrings/styles），列：时间/金额/币种/类别/说明/付款人/分摊人数/状态/版本；账单页顶栏新增导出图标，落 `cacheDir/exports` 并通过 `FileProvider` 分享；全量自动翻页，超过 500 条截断并提示。
 - **「改」徽标紫色化**：`ExpenseVisuals` 新增 `EditPurple`（容器 `alpha=0.16`），列表与详情「变更记录」里的「编辑」统一紫底紫字；创建蓝、作废红、恢复蓝紫。

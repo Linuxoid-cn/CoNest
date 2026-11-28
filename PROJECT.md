@@ -41,6 +41,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | `015c6c9` | 纯 JVM 单测（ExpenseChain / ExpenseValidation / TermValidation） |
 | `cef9f98` | P8 视觉统一（设计小件 + 九屏重排 + 深色复核） |
 | `f717e5e` | P9 + P9.1：只改/作废/撤销作废、分摊与类别、宿舍长管理、省份快筛、三模块拆分与服务端骨架（已推送） |
+| `7cdc169` | P10：导出 xlsx、多学期、邀请码有效期、审计日志、被移除提示、本地通知、网络头像、Docker + 仪表盘（已推送） |
 
 ## 关键事实
 
