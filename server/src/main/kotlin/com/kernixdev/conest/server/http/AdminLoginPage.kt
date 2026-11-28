@@ -84,7 +84,7 @@ object AdminLoginPage {
       </div>
     </div>
     <h1>管理员登录</h1>
-    <p class="hint">这是**服务器控制台**的账号，和 App 里的宿舍账号是两套。<br>
+    <p class="hint">这是服务器控制台的账号，和 App 里的宿舍账号是两套。<br>
       首次部署的超级管理员账号是 <code>CoNest</code>，随机密码在 Docker 启动日志里。</p>
     ${if (error != null) """<p class="error">${escape(error)}</p>""" else ""}
     <label for="username">账号</label>
