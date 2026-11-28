@@ -4,7 +4,7 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0–P3.5 完成**（工程 + 接口层 + Mock 切换；认证与 token；个人资料；宿舍创建/加入；离线选校）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0–P3.6 完成**（工程 + 接口层 + Mock 切换；认证与 token；个人资料；宿舍；离线选校 + 名单在线更新）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
 
 ---
 
@@ -157,9 +157,9 @@ Mock 模式下应出现：
 
 ---
 
-## 选校（P3.5）
+## 选校（P3.5 / P3.6）
 
-- **入口**：宿舍信息页的「学校」行 → 「选择」→ 先选类型（中学 / 大学）→ 再进名单。
+- **入口**：「我的」→「学校」行 → 「选择」→ 先选类型（中学 / 大学）→ 再进名单。学校是**个人资料**字段（`MeDto.school`），不属于宿舍。
 - **离线名单**（`app/src/main/assets/`，无网络也能用）：
   | 文件 | 条数 | 体积 | 来源 |
   | --- | --- | --- | --- |
@@ -167,10 +167,14 @@ Mock 模式下应出现：
   | `universities.json` | 3 308 所高校 | 288 KB | [fjw345/Universities-in-China-Mainland](https://github.com/fjw345/Universities-in-China-Mainland)（教育部全国高校名单） |
   每条含 `name` / `province` / `city` / `initial`（首字拼音首字母，非汉字归 `#`）。
 - **交互**：LazyColumn 首字母分组；右侧字母索引条**按下即跳转**、按住上下滑动连续换字母；顶部搜索框按校名/省/市实时过滤。
-- **保存**：选中学校 → `PATCH /dorms/current { school }` → 宿舍信息页显示学校，重启后仍保留。
-- **重新生成名单**：`python tools/build_school_data.py`（首次会下载原始数据；需要 `pip install pypinyin`），
-  生成规则（清洗、去重、排序、首字母）都写在脚本里，可复现。
-- **体积说明**：这两个 JSON 合计约 2.7 MB，会随仓库一起走；如后续要瘦身，可按使用频率裁剪或改为首次启动下载。
+- **保存**：选中学校 → `PATCH /me { school }` → 「我的」显示学校，重启后仍保留。
+- **名单在线更新（P3.6）**：进名单页先 `GET /schools/catalog` 比对版本；
+  服务端更新就下载 `GET /schools/middle` + `GET /schools/university` 全量，落盘到 `filesDir/schools/`（含 `meta.json` 版本）。
+  读取顺序：内存 → 下载缓存 → **内置 assets 兜底**；离线或下载失败不阻塞选校。
+  名单页顶部会显示「内置名单 · N 所」或「在线名单 v2 · N 所」。
+- **重新生成内置名单**：`python tools/build_school_data.py`（首次下载原始数据；需要 `pip install pypinyin`），
+  清洗、去重、排序、首字母规则都在脚本里，可复现。
+- **体积说明**：两份 JSON 合计约 2.7 MB，随仓库一起走；服务端下发文件只存在设备上，不进仓库。
 
 ---
 
@@ -224,10 +228,16 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 
 **P3.5**
 
-- 宿舍详情「学校 → 选择」→ 类型页 → 中学名单 25 862 条（A 组：阿巴嘎旗蒙古族中学…）。
+- 类型页 → 中学名单 25 862 条（A 组：阿巴嘎旗蒙古族中学…）。
 - 右侧索引条点 **H** → 精确跳到 H 组（Harrow International School Shanghai / 哈巴河县初级中学…）。
 - 搜索 `Harrow` → 命中唯一结果；搜不存在的英文 → 「没有匹配的学校」。
-- 选中「哈巴河县初级中学」→ 详情显示该中学；重启后仍在（`mock_dorms.json` 增加 `school`）。
+- 该期的「学校写宿舍」在 P3.6 已迁移到个人资料（见下）。
+
+**P3.6**
+
+- 「我的 → 学校 → 选择」→ 中学名单顶部显示 **在线名单 v2 · 25862 所**（Mock 的 `catalog.version = 2` 触发下载）。
+- 选中「哈巴河县初级中学」→ 回「我的」显示该中学；`mock_profiles.json` 里 `school` 字段已写入。
+- 重启后学校仍在；`files/schools/` 下有 `middle.json`（2.44 MB）、`university.json`（288 KB）、`meta.json`（`2`）。
 
 验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
 

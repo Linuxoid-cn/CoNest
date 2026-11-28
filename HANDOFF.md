@@ -1,7 +1,7 @@
 # CoNest 交接文档（HANDOFF）
 
 > 用途：把当前会话的决策压缩传递到新对话。新对话请把工作目录设为 `D:\Project\APP`，先读本文件，再按「分期计划」继续。
-> 更新时间：2026-11-28（P0、P1、P2、P3、P3.5 已完成）
+> 更新时间：2026-11-28（P0、P1、P2、P3、P3.5、P3.6 已完成）
 
 ---
 
@@ -14,7 +14,9 @@
 - **P1 完成**：邮箱+密码+验证码注册/登录、60s 倒计时、token 持久化（DataStore）、401 自动刷新、登出、中文错误提示。
 - **P2 完成**：昵称修改、字母头像、相册选图（本地预览 + 直传票据链路）、头像预设接口预留、资料改动实时同步到全局会话。
 - **P3 完成**：创建宿舍（6 位邀请码）、邀请码加入、宿舍信息页（邀请码可复制）、一人一宿舍限制、宿舍数据落盘。
-- **P3.5 完成**：恢复选校（中学 25 862 / 高校 3 308 离线名单 + 首字母分组 + 右侧索引条 + 搜索），选中后写入宿舍 `school`。
+- **P3.5 完成**：恢复选校（中学 25 862 / 高校 3 308 离线名单 + 首字母分组 + 右侧索引条 + 搜索）。
+- **P3.6 完成**（用户追加）：学校从宿舍**移到个人资料**（`MeDto.school` + `PATCH /me`）；
+  名单保留内置，新增 `GET /schools/catalog` + 两份全量名单接口，客户端按版本自动下载并落盘（内置兜底）。
 
 已推送私有仓库：`https://github.com/Linuxoid-cn/CoNest`（仓库名沿用应用名 CoNest）。
 
@@ -95,7 +97,8 @@
 | **P1 认证** | 注册（邮箱+密码+验证码，含 60s 倒计时）、登录、登出、token 持久化与自动刷新 | ✅ **已完成**（2026-11-28） |
 | **P2 个人资料** | 昵称修改、字母头像生成、相册选图（本地预览 + Mock 上传）、头像预设接口预留 | ✅ **已完成**（2026-11-28） |
 | **P3 宿舍** | 创建宿舍（展示并复制邀请码）、邀请码加入、宿舍信息页 | ✅ **已完成**（2026-11-28） |
-| **P3.5 选校**（用户追加） | 恢复离线学校名单（中学 / 大学）、首字母分组 + 右侧索引条、搜索、选中写入宿舍 | ✅ **已完成**（2026-11-28） |
+| **P3.5 选校**（用户追加） | 恢复离线学校名单（中学 / 大学）、首字母分组 + 右侧索引条、搜索 | ✅ **已完成**（2026-11-28） |
+| **P3.6 名单下发 + 学校归个人**（用户追加） | `GET /schools/catalog` 版本比对、`/schools/middle` `/schools/university` 全量下载并落盘；学校从宿舍迁到 `MeDto.school`，入口移到「我的」 | ✅ **已完成**（2026-11-28） |
 | **P4 成员** | 成员列表（头像+昵称）、WebSocket 接入（Mock 用定时器模拟推送） | 未开始 |
 | **P5 记账** | 新增账单页（金额两位小数 + 币种切换 + 说明 + 付款人选择）、账单列表（倒序、时区） | 未开始 |
 | **P6 统计与详情** | 日/周/月/年/学期总额、账单详情 + **编辑（提交 commit）** + 历史只读列表（可本地校验哈希链） | 未开始 |
@@ -145,6 +148,17 @@ P3.5 验收记录（同一台 AVD，名单来自 assets）：
 - 索引条踩坑：`detectVerticalDragGestures` 要等手指移动才回调，单击索引条无效；改用 `awaitEachGesture`
   按下即选中，并让 24 个字母用 `weight(1f)` 均分整个触摸区，点击位置与字母严格对应。
 
+P3.6 验收记录（同一台 AVD）：
+
+- 「我的」页新增「学校 / 未选择 / 选择」→ 点进类型页 → 中学 → 名单顶部显示 **在线名单 v2 · 25862 所**
+  （Mock 的 `catalog.version = 2` 比内置 1 新，触发下载）。
+- 索引到 H 选「哈巴河县初级中学」→ 回「我的」：`学校` 显示该中学（`PATCH /me`）。
+- 落盘检查：`files/schools/middle.json`（2.44 MB）、`university.json`（288 KB）、`meta.json`（`2`）；
+  `files/mock_profiles.json` 中 `ame@conest.local` 多了 `"school":"哈巴河县初级中学"`（`kernix@…` 仍是 `null`，旧数据兼容）。
+- 重启 → 「我的」学校仍是该中学（`/me` 读 MockProfileStore）。
+- 编译期踩坑：KDoc 里写了 `filesDir/schools/*.json`，Kotlin 的块注释会**嵌套**，`/*` 导致 "Unclosed comment"；
+  改成不带 `/*` 的写法即可。
+
 ## 5. 原「待确认」六问 —— 已全部确认（2026-11-28）
 
 | # | 问题 | 结论 |
@@ -189,23 +203,24 @@ app/src/main/java/com/kernixdev/conest/
 │       ├── ApiResult.kt                 Success / Failure + map/dataOrNull
 │       ├── ApiCall.kt                   apiCall {} / apiCallUnit {}：异常收敛成 ApiResult
 │       ├── AppJson.kt                   全局 Json 配置
-│       ├── ConestApi.kt                 业务接口（me / presets / upload-ticket / dorms 含 PATCH）
+│       ├── ConestApi.kt                 业务接口（me / presets / upload-ticket / dorms / schools）
 │       ├── AuthApi.kt                   认证接口（P1：code / register / login / refresh / logout）
 │       ├── TokenStore.kt                DataStore 持久化 + 内存 StateFlow（拦截器同步读）
 │       ├── AuthInterceptor.kt           附加 Authorization: Bearer
 │       ├── TokenAuthenticator.kt        401 → refreshToken 换新会话 → 重放（限一次）
 │       ├── JsonConverterFactory.kt      自定义 kotlinx.serialization 转换器
 │       ├── NetworkModule.kt             authClient / apiClient 两套 OkHttp + Retrofit
-│       └── dto/{MeDto,AuthDtos,MeDtos,DormDtos}.kt
+│       └── dto/{MeDto,AuthDtos,MeDtos,DormDtos,SchoolDtos}.kt
 ├── data/
 │   ├── mock/MockConestApi.kt            同时实现 ConestApi + AuthApi 的假数据源
 │   ├── mock/MockProfileStore.kt         Mock 的「服务端用户表」，落盘 mock_profiles.json
 │   ├── mock/MockDormStore.kt            Mock 的「宿舍表 + 邮箱→宿舍」映射，落盘 mock_dorms.json
 │   ├── local/AvatarStore.kt             相册图复制到私有目录 + 本地 URI ↔ 路径
+│   ├── local/SchoolAssetSource.kt       内置名单读取（assets）+ 下载缓存目录（filesDir/schools）
 │   ├── model/School.kt                  离线名单条目（name/province/city/initial）+ SchoolType
-│   ├── repository/MeRepository.kt       资料读改 / 头像预设 / 上传票据
-│   ├── repository/DormRepository.kt     当前宿舍 / 创建 / 加入 / 改学校（2003 → 空态）
-│   ├── repository/SchoolRepository.kt   assets 名单加载 + 进程内缓存（中学 25 862 / 高校 3 308）
+│   ├── repository/MeRepository.kt       资料读改（含 school）/ 头像预设 / 上传票据
+│   ├── repository/DormRepository.kt     当前宿舍 / 创建 / 邀请码加入（2003 → 空态）
+│   ├── repository/SchoolRepository.kt   内置 → 缓存 → 内存三级读取 + 版本比对与下载落盘
 │   ├── repository/AuthRepository.kt     注册/登录/验证码/登出/启动恢复/会话同步
 │   └── session/SessionState.kt          Loading / LoggedOut / LoggedIn(user)
 └── ui/
@@ -216,10 +231,10 @@ app/src/main/java/com/kernixdev/conest/
     ├── auth/{AuthScreen,AuthViewModel,AuthFormState}.kt   登录/注册（60s 倒计时）
     ├── home/{HomeScreen,HomeUiState,HomeViewModel}.kt     自检卡 + 宿舍卡
     ├── dorm/{DormUiState,DormViewModel,DormSetupScreen,DormDetailScreen}.kt
-    ├── school/{SchoolTypeScreen,SchoolListScreen}.kt      类型选择 + 名单（搜索/分组/索引）
+    ├── school/{SchoolTypeScreen,SchoolListScreen}.kt      类型选择 + 名单（搜索/分组/索引/来源提示）
     ├── common/AlphabetIndexBar.kt       右侧字母索引条（按下即跳转）
     ├── bills/BillsScreen.kt             占位（P5/P6）
-    ├── profile/{ProfileScreen,ProfileViewModel}.kt        头像 / 昵称 / 登出
+    ├── profile/{ProfileScreen,ProfileViewModel}.kt        头像 / 昵称 / 学校 / 登出
     └── theme/{Theme,Type,GlassSupport,Colors}.kt
 
 app/src/main/assets/

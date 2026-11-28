@@ -150,9 +150,12 @@ POST /auth/logout
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/me` | 当前用户资料（P0 已实现） |
-| PATCH | `/me` | 改 `nickname` / `avatarUrl` |
+| PATCH | `/me` | 改 `nickname` / `avatarUrl` / **`school`** |
 | GET | `/avatars/presets` | 内置头像列表（预留，接口先占位） |
 | POST | `/files/upload-ticket` | 申请 OpenList 直传票据 |
+| GET | `/schools/catalog` | 学校名单版本信息（P3.6） |
+| GET | `/schools/middle` | 全量中学名单（P3.6） |
+| GET | `/schools/university` | 全量高校名单（P3.6） |
 
 `GET /me` 响应：
 
@@ -161,9 +164,13 @@ POST /auth/logout
   "id": "u_01H...",
   "email": "a@b.com",
   "nickname": "Kernix",
-  "avatarUrl": "https://cdn.example.com/avatar/u_01H.png"
+  "avatarUrl": "https://cdn.example.com/avatar/u_01H.png",
+  "school": "河北衡水中学"
 }
 ```
+
+- `school` 是**个人资料**字段（不是宿舍字段）：客户端从离线名单里选，写回即同步；`null` = 未选择。
+- 服务端只当字符串存，不校验是否在名单里（名单会随版本变化，校名也可能手工修订）。
 
 `PATCH /me` 请求体只带需要改的字段：
 
@@ -177,6 +184,7 @@ POST /auth/logout
 - `nickname`：1–20 个字符，首尾空白由服务端 trim。
 - `avatarUrl`：服务端只当作不透明字符串保存（不校验可访问性）；Mock 阶段客户端会传本地
   `file://` 路径，接真实 OpenList 后应传 `POST /files/upload-ticket` 返回的 https 地址。
+- `school`：P3.6 起由「我的」页写入，来自离线名单的校名；`null` 表示未选择。
 - 成功返回**更新后的完整资料**（结构同 `GET /me`），客户端据此刷新本地会话，无需再拉一次。
 
 `GET /avatars/presets`：
@@ -212,7 +220,6 @@ POST /auth/logout
 | POST | `/dorms` | 创建宿舍，返回 6 位邀请码 |
 | POST | `/dorms/join` | 用邀请码加入 |
 | GET | `/dorms/current` | 当前宿舍信息 |
-| PATCH | `/dorms/current` | 改宿舍名 / 学校（`school` 来自离线选校名单，`null` = 不改） |
 | GET | `/dorms/current/members` | 成员列表 |
 
 创建：
@@ -530,7 +537,22 @@ wss://api.example.com/api/v1/realtime?since=<lastSeq>
 | `GET /dorms/current` | 未加入 → `2003`（客户端翻译成空态）；已加入 → 宿舍信息（`memberCount` = 成员数） |
 | 存储 | `filesDir/mock_dorms.json`：`dorms[]` + `assignments{email → dormId}`，所以重启后宿舍与成员关系仍在 |
 | 成员列表 | P4 才有 `GET /dorms/current/members`；P3 只返回 `memberCount` |
-| `PATCH /dorms/current` | 支持 `name` / `school` 两个字段；`school` 是客户端从离线名单里选的校名（服务端只存字符串） |
+
+### 8.4 学校名单（P3.6）
+
+客户端内置两份名单（`assets/`，版本 1），启动选校时先比对版本，服务端更新才下载：
+
+| 接口 | 返回 | 说明 |
+| --- | --- | --- |
+| `GET /schools/catalog` | `{ version, middleCount, universityCount, updatedAt }` | `version` 单调递增；与客户端缓存版本比较 |
+| `GET /schools/middle` | `School[]` | 全量中学，字段 `name/province/city/initial`（与 assets 同结构） |
+| `GET /schools/university` | `School[]` | 全量高校，同上 |
+
+客户端流程：`catalog.version > 本地版本` → 下载两份 → 落盘 `filesDir/schools/` + `meta.json`（存版本）
+→ 内存缓存作废 → 下次读文件。下载失败或离线 → 继续用内置名单，不阻塞选校。
+
+Mock 行为：`catalog.version = 2`（比内置 1 新），两份名单直接回吐 assets 内容，
+因此首次进选校页会真实走一遍「下载 → 落盘 → 读缓存」；之后版本相同即 `UpToDate`。
 
 切换真实后端：`conest.mockApi=false` + `conest.apiBaseUrl=https://<你的域名>/api/v1/`，业务代码零改动。
 
