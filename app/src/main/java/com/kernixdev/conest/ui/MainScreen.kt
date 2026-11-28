@@ -17,6 +17,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.ui.bills.BillsScreen
 import com.kernixdev.conest.ui.home.HomeScreen
 import com.kernixdev.conest.ui.home.HomeViewModel
@@ -36,9 +37,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 应用主界面：内容区 + 悬浮的液态玻璃胶囊导航栏。
  *
  * 内容层用 [layerBackdrop] 记录背景作为采样源，导航栏自身不参与采样，避免自采样。
+ * [user] 是当前登录用户，[onLogout] 由「我的」页的退出登录按钮触发。
  */
 @Composable
 fun MainScreen(
+    user: MeDto,
+    onLogout: () -> Unit,
     homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
@@ -57,7 +61,10 @@ fun MainScreen(
             )
 
             MainTab.Bills -> BillsScreen()
-            MainTab.Profile -> ProfileScreen()
+            MainTab.Profile -> ProfileScreen(
+                user = user,
+                onLogout = onLogout,
+            )
         }
     }
 }

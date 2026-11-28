@@ -1,36 +1,148 @@
 package com.kernixdev.conest.data.mock
 
+import com.kernixdev.conest.core.config.AppConfig
 import com.kernixdev.conest.core.net.ApiEnvelope
+import com.kernixdev.conest.core.net.AppJson
+import com.kernixdev.conest.core.net.AuthApi
 import com.kernixdev.conest.core.net.ConestApi
+import com.kernixdev.conest.core.net.dto.AuthSessionDto
+import com.kernixdev.conest.core.net.dto.EmailCodeDto
+import com.kernixdev.conest.core.net.dto.EmailCodeRequest
+import com.kernixdev.conest.core.net.dto.LoginRequest
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.core.net.dto.RefreshRequest
+import com.kernixdev.conest.core.net.dto.RegisterRequest
+import com.kernixdev.conest.core.validation.AuthValidation
 import kotlinx.coroutines.delay
+import kotlinx.serialization.encodeToString
+import java.util.Base64
 
 /**
- * 本地 Mock 数据源：实现与真实后端完全相同的 [ConestApi] 接口。
+ * 本地 Mock 数据源：同时实现 [ConestApi] 与 [AuthApi]，与真实后端**同一套接口签名**。
  *
- * 约定（见 `docs/api.md`）：
- * - 邮箱验证码固定为 `123456`（[com.kernixdev.conest.core.config.AppConfig.MOCK_EMAIL_CODE]）；
- * - 每个方法模拟真实网络延迟，UI 的加载态能真实跑起来；
- * - 返回值结构与真实后端逐字段一致，切真实后端时不需要改 UI。
+ * 联调约定（`docs/api.md` §8）：
+ * - 邮箱验证码固定 `123456`（[AppConfig.MOCK_EMAIL_CODE]）；
+ * - 每个方法模拟网络延迟，UI 加载态能真实跑起来；
+ * - 令牌格式为 `mock.<base64(用户 JSON)>.<过期戳>`，`GET /me` 直接从令牌还原用户，
+ *   所以杀进程重开后仍能保持登录（用户表本身只在内存里，登出后可重新注册）；
+ * - 用 `error@conest.local` 登录可复现「邮箱或密码错误（1004）」。
  */
-class MockConestApi : ConestApi {
+class MockConestApi(
+    private val tokenProvider: () -> String? = { null },
+) : ConestApi, AuthApi {
+
+    /** email → 昵称/密码（内存态，杀进程即清空）。 */
+    private val nicknames = mutableMapOf<String, String>()
+    private val passwords = mutableMapOf<String, String>()
+
+    // ---------------------------------------------------------------- ConestApi
 
     override suspend fun getMe(): ApiEnvelope<MeDto> {
         delay(NETWORK_DELAY_MS)
-        return ApiEnvelope(
-            code = 0,
-            message = "ok",
-            data = MeDto(
-                id = "u_mock_001",
-                email = "kernix@conest.local",
-                nickname = "Kernix",
-                avatarUrl = null,
-            ),
-            requestId = "mock-${System.currentTimeMillis()}",
+        val user = tokenProvider()?.let(::decodeUser)
+            ?: return fail(1005, "登录状态已失效，请重新登录")
+        return ok(user)
+    }
+
+    // ------------------------------------------------------------------- AuthApi
+
+    override suspend fun sendEmailCode(body: EmailCodeRequest): ApiEnvelope<EmailCodeDto> {
+        delay(NETWORK_DELAY_MS)
+        AuthValidation.emailError(body.email)?.let { return fail(1001, it) }
+        return ok(EmailCodeDto(cooldownSeconds = 60))
+    }
+
+    override suspend fun register(body: RegisterRequest): ApiEnvelope<AuthSessionDto> {
+        delay(NETWORK_DELAY_MS)
+        AuthValidation.emailError(body.email)?.let { return fail(1001, it) }
+        AuthValidation.nicknameError(body.nickname)?.let { return fail(1001, it) }
+        val passwordError = AuthValidation.passwordError(body.password)
+        if (passwordError != null) return fail(1001, passwordError)
+        if (body.code.trim() != AppConfig.MOCK_EMAIL_CODE) return fail(1003, "邮箱验证码错误或已过期")
+
+        val email = body.email.trim().lowercase()
+        if (passwords.containsKey(email)) return fail(1002, "该邮箱已注册，请直接登录")
+
+        passwords[email] = body.password
+        nicknames[email] = body.nickname.trim()
+        return ok(issueSession(email, nicknames.getValue(email)))
+    }
+
+    override suspend fun login(body: LoginRequest): ApiEnvelope<AuthSessionDto> {
+        delay(NETWORK_DELAY_MS)
+        AuthValidation.emailError(body.email)?.let { return fail(1001, it) }
+        if (body.password.isEmpty()) return fail(1001, "请输入密码")
+
+        val email = body.email.trim().lowercase()
+        if (body.code.isNotBlank() && body.code.trim() != AppConfig.MOCK_EMAIL_CODE) {
+            return fail(1003, "邮箱验证码错误或已过期")
+        }
+        // 指定邮箱用来复现错误提示
+        if (email == ERROR_EMAIL) return fail(1004, "邮箱或密码错误")
+
+        val storedPassword = passwords[email]
+        if (storedPassword != null && storedPassword != body.password) {
+            return fail(1004, "邮箱或密码错误")
+        }
+        // 未注册过的邮箱在 Mock 下允许直接登录（便于联调），昵称取邮箱前缀
+        val nickname = nicknames[email] ?: email.substringBefore('@')
+        return ok(issueSession(email, nickname))
+    }
+
+    override suspend fun refresh(body: RefreshRequest): ApiEnvelope<AuthSessionDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        val user = decodeUser(body.refreshToken) ?: return fail(1005, "登录状态已失效，请重新登录")
+        return ok(issueSession(user.email, user.nickname))
+    }
+
+    override suspend fun logout(): ApiEnvelope<Unit> {
+        delay(NETWORK_DELAY_MS / 2)
+        return ApiEnvelope(code = 0, message = "ok", data = null, requestId = nextRequestId())
+    }
+
+    // ------------------------------------------------------------------ 内部实现
+
+    private fun issueSession(email: String, nickname: String): AuthSessionDto {
+        val user = MeDto(
+            id = "u_mock_${email.hashCode().toUInt().toString(16)}",
+            email = email,
+            nickname = nickname,
+            avatarUrl = null,
+        )
+        val encoded = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(AppJson.encodeToString(user).toByteArray(Charsets.UTF_8))
+        val expiresAt = System.currentTimeMillis() + TOKEN_TTL_MS
+        return AuthSessionDto(
+            accessToken = "$TOKEN_PREFIX.$encoded.$expiresAt",
+            refreshToken = "$TOKEN_PREFIX.$encoded.$expiresAt",
+            expiresIn = TOKEN_TTL_MS / 1000,
+            user = user,
         )
     }
 
+    private fun decodeUser(token: String): MeDto? {
+        val parts = token.split('.')
+        if (parts.size != 3 || parts[0] != TOKEN_PREFIX) return null
+        val expiresAt = parts[2].toLongOrNull() ?: return null
+        if (expiresAt < System.currentTimeMillis()) return null
+        return runCatching {
+            val json = String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8)
+            AppJson.decodeFromString(MeDto.serializer(), json)
+        }.getOrNull()
+    }
+
+    private fun <T> ok(data: T): ApiEnvelope<T> =
+        ApiEnvelope(code = 0, message = "ok", data = data, requestId = nextRequestId())
+
+    private fun <T> fail(code: Int, message: String): ApiEnvelope<T> =
+        ApiEnvelope(code = code, message = message, data = null, requestId = nextRequestId())
+
+    private fun nextRequestId(): String = "mock-${System.nanoTime()}"
+
     private companion object {
         const val NETWORK_DELAY_MS = 350L
+        const val TOKEN_TTL_MS = 60L * 60L * 1000L
+        const val TOKEN_PREFIX = "mock"
+        const val ERROR_EMAIL = "error@conest.local"
     }
 }

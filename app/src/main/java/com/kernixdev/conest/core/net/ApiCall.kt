@@ -16,23 +16,48 @@ import java.io.IOException
  * ```
  */
 suspend fun <T : Any> apiCall(block: suspend () -> ApiEnvelope<T>): ApiResult<T> =
-    try {
+    runCatchingApi {
         val envelope = block()
         val data = envelope.data
         when {
-            !envelope.isSuccess -> ApiResult.Failure(
-                ApiError.Business(
-                    code = envelope.code,
-                    message = envelope.message.ifBlank { "请求失败（code=${envelope.code}）" },
-                ),
-            )
-
-            data == null -> ApiResult.Failure(ApiError.Unexpected("服务端没有返回数据"))
-
-            else -> ApiResult.Success(data)
+            !envelope.isSuccess -> throw BusinessFailure(envelope)
+            data == null -> throw UnexpectedFailure("服务端没有返回数据")
+            else -> data
         }
+    }
+
+/**
+ * 只关心「成功/失败」、不关心 `data` 的调用（例如登出，服务端返回 `data: null`）。
+ */
+suspend fun apiCallUnit(block: suspend () -> ApiEnvelope<*>): ApiResult<Unit> =
+    runCatchingApi {
+        val envelope = block()
+        if (!envelope.isSuccess) throw BusinessFailure(envelope)
+        Unit
+    }
+
+/** 内部异常：把业务错误码包装成异常，交给 [runCatchingApi] 统一收敛。 */
+private class BusinessFailure(payload: ApiEnvelope<*>) : Exception(payload.message) {
+    val code: Int = payload.code
+    val serverMessage: String = payload.message
+}
+
+private class UnexpectedFailure(message: String) : Exception(message)
+
+private suspend fun <T : Any> runCatchingApi(block: suspend () -> T): ApiResult<T> =
+    try {
+        ApiResult.Success(block())
     } catch (e: CancellationException) {
         throw e
+    } catch (e: BusinessFailure) {
+        ApiResult.Failure(
+            ApiError.Business(
+                code = e.code,
+                message = e.serverMessage.ifBlank { "请求失败（code=${e.code}）" },
+            ),
+        )
+    } catch (e: UnexpectedFailure) {
+        ApiResult.Failure(ApiError.Unexpected(e.message ?: "未知错误"))
     } catch (e: HttpException) {
         ApiResult.Failure(e.toApiError())
     } catch (e: IOException) {

@@ -1,37 +1,63 @@
 package com.kernixdev.conest.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kernixdev.conest.R
+import com.kernixdev.conest.data.session.SessionState
+import com.kernixdev.conest.ui.auth.AuthScreen
+import com.kernixdev.conest.ui.session.SessionViewModel
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 应用级路由。P0 只有主界面（底部三 Tab 由 [MainScreen] 自己管理）。
+ * 根组合：只做「会话 → 页面」的路由，不写业务逻辑。
  *
- * 后续扩展位置：
- * - P1 认证：Splash / Login / Register
- * - P3 宿舍：CreateDorm / JoinDorm
- * - P5 记账：ExpenseEditor / ExpenseDetail
- */
-enum class AppRoute {
-    Main,
-}
-
-/**
- * 根组合：只负责应用级路由，不写业务逻辑。
- * 没引入 Navigation 库（约束：架构保持简单），用 `rememberSaveable` + `BackHandler` 管够。
+ * - Loading：读本地令牌 / 校验登录态 → 启动占位页
+ * - LoggedOut：登录 / 注册页
+ * - LoggedIn：主界面（三 Tab）
+ *
+ * 没引入 Navigation 库（约束：架构保持简单）。P3/P5 需要在主界面内部再跳页时，
+ * 在 [MainScreen] 里加自己的页面栈即可。
  */
 @Composable
-fun AppRoot() {
-    var route by rememberSaveable { mutableStateOf(AppRoute.Main) }
+fun AppRoot(
+    sessionViewModel: SessionViewModel = viewModel(factory = SessionViewModel.Factory),
+) {
+    val session by sessionViewModel.session.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = route != AppRoute.Main) {
-        route = AppRoute.Main
+    when (session) {
+        SessionState.Loading -> SplashScreen()
+        SessionState.LoggedOut -> AuthScreen()
+        is SessionState.LoggedIn -> {
+            val loggedIn = session as SessionState.LoggedIn
+            MainScreen(
+                user = loggedIn.user,
+                onLogout = sessionViewModel::logout,
+            )
+        }
     }
+}
 
-    when (route) {
-        AppRoute.Main -> MainScreen()
+/** 启动占位：等一次本地令牌读取 + `/me` 校验，通常几十毫秒。 */
+@Composable
+private fun SplashScreen() {
+    Scaffold { paddingValues ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = stringResource(R.string.app_name))
+        }
     }
 }

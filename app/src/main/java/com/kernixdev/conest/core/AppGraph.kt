@@ -1,23 +1,49 @@
 package com.kernixdev.conest.core
 
+import android.content.Context
 import com.kernixdev.conest.core.config.AppConfig
+import com.kernixdev.conest.core.net.AuthApi
 import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.NetworkModule
+import com.kernixdev.conest.core.net.TokenStore
 import com.kernixdev.conest.data.mock.MockConestApi
+import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.MeRepository
 
 /**
- * 手工依赖装配（P0 阶段有意不引入 Hilt，符合「不提前上过度设计」的约束）。
+ * 手工依赖装配（P1 仍不引入 Hilt，符合「不提前上过度设计」的约束）。
  *
  * 唯一的开关：[AppConfig.useMockApi]。
- * - true  → [MockConestApi]（离线可跑，验收用）
+ * - true  → 同一个 [MockConestApi] 实例同时充当 [ConestApi] 与 [AuthApi]（共享内存用户表）
  * - false → Retrofit + OkHttp 打真实后端（[AppConfig.apiBaseUrl]）
+ *
+ * 必须在 [com.kernixdev.conest.CoNestApp.onCreate] 里先调用 [init]。
  */
 object AppGraph {
 
-    val api: ConestApi by lazy {
-        if (AppConfig.useMockApi) MockConestApi() else NetworkModule.createApi()
+    private lateinit var appContext: Context
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
     }
 
-    val meRepository: MeRepository by lazy { MeRepository(api) }
+    val tokenStore: TokenStore by lazy { TokenStore(appContext) }
+
+    private val mockApi: MockConestApi by lazy {
+        MockConestApi(tokenProvider = { tokenStore.current?.accessToken })
+    }
+
+    val authApi: AuthApi by lazy {
+        if (AppConfig.useMockApi) mockApi else NetworkModule.createAuthApi()
+    }
+
+    val conestApi: ConestApi by lazy {
+        if (AppConfig.useMockApi) mockApi else NetworkModule.createApi(tokenStore, authApi)
+    }
+
+    val authRepository: AuthRepository by lazy {
+        AuthRepository(authApi = authApi, conestApi = conestApi, tokenStore = tokenStore)
+    }
+
+    val meRepository: MeRepository by lazy { MeRepository(conestApi) }
 }

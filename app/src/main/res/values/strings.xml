@@ -7,6 +7,25 @@
     <string name="tab_bills">账单</string>
     <string name="tab_profile">我的</string>
 
+    <!-- 认证（P1） -->
+    <string name="auth_login_title">登录</string>
+    <string name="auth_register_title">注册</string>
+    <string name="auth_subtitle_login">用邮箱登录 CoNest，和室友一起记宿舍的账。</string>
+    <string name="auth_subtitle_register">注册后即可创建宿舍，或凭 6 位邀请码加入室友的宿舍。</string>
+    <string name="auth_email">邮箱</string>
+    <string name="auth_password">密码</string>
+    <string name="auth_code">验证码</string>
+    <string name="auth_nickname">昵称</string>
+    <string name="auth_show_password">显示</string>
+    <string name="auth_hide_password">隐藏</string>
+    <string name="auth_send_code">发送验证码</string>
+    <string name="auth_send_code_countdown">重新发送（%1$d s）</string>
+    <string name="auth_login_action">登录</string>
+    <string name="auth_register_action">注册</string>
+    <string name="auth_submitting">处理中…</string>
+    <string name="auth_switch_to_register">还没有账号？去注册</string>
+    <string name="auth_switch_to_login">已有账号？去登录</string>
+
     <!-- 主页：接口层自检 -->
     <string name="home_diagnostics_title">接口层自检</string>
     <string name="home_env">环境：%1$s</string>
@@ -26,10 +45,9 @@
 
     <!-- 我的 -->
     <string name="profile_title">我的</string>
-    <string name="profile_name">未登录</string>
-    <string name="profile_subtitle">邮箱登录在 P1 阶段接入</string>
-    <string name="profile_item_settings">设置</string>
-    <string name="profile_item_about">关于</string>
+    <string name="profile_account_section">账号</string>
+    <string name="profile_account_hint">修改昵称、换头像在 P2 阶段接入。</string>
+    <string name="profile_logout">退出登录</string>
 
     <!-- 通用操作 -->
     <string name="action_retry">重试</string>

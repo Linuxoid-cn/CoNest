@@ -83,6 +83,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // token 持久化：官方 DataStore（协程/Flow 原生，替代 SharedPreferences；P1 登录态需要）
+    implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.retrofit)
     implementation(libs.okhttp)
