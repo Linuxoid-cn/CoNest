@@ -153,6 +153,31 @@
 - **客户端预留接口接线**：`GET /avatars/presets`（P2 起就打通、界面一直没用）现在在「我的 → 预设头像」里可选，网络图由 Coil 加载，选中即 `PATCH /me`；接口实验室同时把 `avatars/presets`、`files/upload-ticket` 标为 `stub`、`realtime` 标为 `not_implemented`。
 - **验收**：`:server:installDist` + 本机 8090 预览 → Chrome headless 截图（概览/账单/宿舍/审计/接口实验室/学校/系统/深色/700px 窄屏）；部署新镜像到 `conest-server`（`Up (healthy)`），`localhost:8080` 概览 `users=3 dorms=3 expenses=9 audit=5`，`/admin/dorms|users|expenses|audit|endpoints|schools` 全部 200；`:app:assembleDebug` + 37 条单测仍全绿。
 
+## P12 — 邮箱系统 / 宿舍与用户管理 / 账单审计（本轮，未提交）
+
+- **邮箱验证码真实化**：新增 `service/MailService` + `mail/SmtpMailer`（JDK Socket 零依赖，`ssl`/`starttls`/`plain`、`AUTH PLAIN`/`LOGIN`、base64 UTF-8 MIME）+ `mail/MailTemplateRenderer`（10 个占位符，未知占位符原样保留）。
+  `POST /auth/email/code` 现在生成真实 6 位码（TTL/冷却/日限/尝试上限），注册与带 `code` 的登录都走真实核对；`EmailCodeDto` 扩展 `delivered` / `channel` / `expiresInSeconds` / `devCode`（客户端 `ignoreUnknownKeys`，零改动）。
+- **两种发送模式**：默认 `capture`（只落日志，本地联调不配邮箱也能注册）；`enabled=true` 走 SMTP，`testMode + testTarget` 可把所有验证码邮件改投测试邮箱（真实收件人仍记日志）。
+- **后台「邮箱系统」页**：SMTP 配置（发送邮箱 / 测试收件人 / 端口 / 加密 / 限流）、模板编辑器（标题 / 纯文本 / HTML + 占位符点插 + 实时预览）、测试发送、手动签发、在途验证码表（可作废）、**底部大日志框**（生成 / 投递 / 核对 / 失败 / 过期 / 锁定，5s 自动刷新、按事件与邮箱与关键词筛选、点验证码复制）。
+- **宿舍与用户管理**：宿舍新增运营短编号 `uid`（`D` + 6 位，老数据自动补、库内唯一）；后台可建宿舍 / 改名 / 备注 / **归档（不删除，可恢复）** / 拉人（强制一人一宿舍）/ 移出 / 转让宿舍长 / 换邀请码；用户侧可建号、改昵称学校、**禁用**（登录 `1004`）、重置密码、调整宿舍；宿舍长被移出时自动提升最早成员。
+- **账单审计**：`GET /admin/ledger` 按宿舍分组汇总（笔数 / commit / 金额 / 改过数量 / 链校验），`GET /admin/expenses/{id}` 给完整 commits（`origin` / `reason` / `rewritten` / hash）；`PATCH /admin/expenses/{id}` 追加 `admin_edit` commit（链仍 `verify` 通过，账单打 `admin-patched` + `modified` 标签）；`rewrite` 可重写某一版快照并重算整链（必填理由，标 `chain-rewritten`）；`tags` 接口只改标签。
+- **运营审计**：新增 append-only `admin_audit.json`（`action` / `targetType` / before-after JSON / ip / requestId），`GET /api/v1/admin/audit-ops` 分页查询；后台写操作全部留痕。
+- **数据结构**：新增 `server/data/mail.json`（config / template / codes / logs，日志上限 3000、验证码上限 500）与 `admin_audit.json`；`dorms.json` 加 `uid/archived/archivedAt/note`，`profiles.json` 加 `disabled/disabledAt/lastLoginAt`，`expenses.json` 加 `tags/adminPatchCount/adminEditedAt/adminEditedBy`，commit 加 `origin/reason/rewritten`（全部带默认值，老库直接加载）。
+- **后台前端**：新增 `web/admin-extras.js`（事件委托 + 三个新页 + 弹层/表单/日志控制台组件）与 `app.css` 扩展样式；`index.html` 增补图标与 3 个导航项（邮箱系统 / 宿舍与用户 / 账单审计），`GET /admin-extras.js` 单独路由。
+- **文档**：`docs/api.md` 新增 §11（邮箱系统）/ §12（宿舍与用户管理）/ §13（账单审计 + `mail.json` 与 `admin_audit.json` 结构），§2.1 改为真实验证码语义。
+- **验收**：`:server:installDist` 全绿；8090 预览库跑通「发码 → 注册 → 建宿舍 → 记账 → 后台改账（v2）→ 重写 v1 并重算整链（verify 仍 true）→ 建宿舍 / 迁人 / 转让 / 禁用 / 重置密码 / 归档 → audit-ops 16 条」；`/me`、`/avatars/presets`、`/admin/*` 回归 200。
+
+## P13 — 信息架构收敛 + 接口用途说明 + 运行环境 + Web 终端（本轮，未提交）
+
+- **侧栏去重**：删除重复的「宿舍 / 用户 / 账单」三项，只保留「宿舍与用户」「账单审计」；`#/dorms`、`#/users` 自动落到宿舍与用户，`#/expenses` 落到账单审计（旧书签不 404）。侧栏分三组：数据（概览 / 宿舍与用户 / 账单审计 / 宿舍审计 / 邮箱系统）、开发（接口实验室 / 终端）、系统（学校名单 / 系统状态）。
+- **概览可点**：五张 KPI 卡（用户 / 宿舍 / 账单 / 邮箱验证码 / 审计事件）整卡可点跳对应页面；「近 14 天记账」→ 账单审计，「最近审计」→ 宿舍审计，「系统」卡 → 系统状态；卡片悬停抬升 + 右上角箭头。
+- **系统信息**：`AdminSystemInfoDto` 新增运行环境快照（发行版 / 内核 / 架构 / shell 与版本 / 终端形态 / 用户与主目录 / 工作目录 / 时区 / locale / 容器标记 / JVM / CPU / 堆内存 / 系统与服务运行时长 / 数据目录可写），概览摘要 + 系统状态页全量展示；Linux 读 `/etc/os-release` 与 `/proc/uptime`，Windows/macOS 走系统属性兜底。
+- **数据文件地图**：`AdminDataFileDto` 给 8 份文件登记「分组 + 用途 + 绝对路径 + 大小 + 是否存在」，概览页 chips、系统页表格，点「终端」直接定位到目录（`#/terminal?cwd=`）。
+- **接口用途说明**：新增 `EndpointCatalog`，为 85 条路由逐条登记「一句话用途 + 调用方」；`GET /admin/endpoints` 出参新增 `desc` / `audience`，接口实验室展示说明并支持按用途搜索，漏登记会显黄色「未登记说明」（当前 0 条）。
+- **Web 终端**：新增 `service/TerminalService` + `GET/POST /api/v1/admin/terminal`；`sh -c`（Windows `cmd /c`）执行、cwd 跨命令保留、`cd` 服务端解析、stdout/stderr 分流、200 000 字符上限、10s 超时强杀、stdin 立即关闭；`terminal.exec` 写入 `admin_audit.json`（命令原文 + exit code，输出不落库）；后台新增终端页（示例命令、历史、↑↓、Ctrl+L 清屏、深色控制台）。
+- **顺带修复**：`SystemInfoService` 在 Windows 上用 `cmd.exe --version` 会进交互模式把启动卡死，改为 `cmd /c ver`。
+- **验收**：`:server:installDist` 全绿；8090 预览 `system` / `dataFiles` / `85 条说明全登记` / 终端 `echo`、`cd`、`dir` 正常；8080 容器内 `ls -la /data`、`uname -a` 正常。
+
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

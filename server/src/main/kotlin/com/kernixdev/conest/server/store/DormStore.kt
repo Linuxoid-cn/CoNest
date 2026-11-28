@@ -31,6 +31,8 @@ data class StoredDorm(
     val name: String,
     val inviteCode: String,
     val createdAt: String,
+    /** 给运营看的短编号（`D` + 6 位大写字母数字），老数据加载时自动补。 */
+    val uid: String = "",
     val memberEmails: List<String> = emptyList(),
     /** 邮箱 → 加入时间（ISO-8601）；缺失时回退到 [createdAt]。 */
     val joinedAt: Map<String, String> = emptyMap(),
@@ -50,6 +52,11 @@ data class StoredDorm(
     val inviteCodeIssuedAt: String = "",
     /** 邀请码有效期（秒）；`null` = 永久有效（老宿舍默认也是永久）。 */
     val inviteCodeTtlSeconds: Long? = null,
+    /** 后台归档（= 解散）：不再出现在客户端，但账单 / commit / 审计全部保留。 */
+    val archived: Boolean = false,
+    val archivedAt: String? = null,
+    /** 后台备注（运营自己看）。 */
+    val note: String = "",
 )
 
 /** `dorms.json` 的顶层结构。`assignments`: 邮箱 → 宿舍 id（一个用户只能属于一个宿舍）。 */
@@ -82,6 +89,20 @@ class DormStore(dataDir: File) {
         return db.dorms.firstOrNull { it.id == dormId }
     }
 
+    /** 邮箱 → 宿舍 id（没有返回 null）。 */
+    @Synchronized
+    fun dormIdOfEmail(email: String): String? = dormIdOf(email)
+
+    @Synchronized
+    fun byId(dormId: String): StoredDorm? = db.dorms.firstOrNull { it.id == dormId }
+
+    /** 按运营短编号（`DXXXXXX`）找宿舍，大小写不敏感。 */
+    @Synchronized
+    fun byUid(uid: String): StoredDorm? {
+        val key = uid.trim()
+        return db.dorms.firstOrNull { it.uid.equals(key, ignoreCase = true) }
+    }
+
     @Synchronized
     fun findByCode(inviteCode: String): StoredDorm? {
         val code = inviteCode.trim().uppercase()
@@ -105,6 +126,7 @@ class DormStore(dataDir: File) {
             name = name.trim(),
             inviteCode = newInviteCode(),
             createdAt = now,
+            uid = newUid(db.dorms.map { it.uid }.toSet()),
             memberEmails = listOf(email),
             joinedAt = mapOf(email to now),
             leaderEmail = email,
@@ -115,6 +137,31 @@ class DormStore(dataDir: File) {
         db = db.copy(
             dorms = db.dorms + dorm,
             assignments = db.assignments + (email to dorm.id),
+        )
+        persist()
+        return dorm
+    }
+
+    /** 后台建宿舍：可以先不挂任何成员（`leaderEmail` 为空），之后再拉人进来。 */
+    @Synchronized
+    fun createByAdmin(name: String, leaderEmail: String, note: String = ""): StoredDorm {
+        val now = OffsetDateTime.now().toString()
+        val email = leaderEmail.trim().lowercase()
+        val dorm = StoredDorm(
+            id = "dorm_" + UUID.randomUUID().toString().replace("-", "").take(16),
+            name = name.trim(),
+            inviteCode = newInviteCode(),
+            createdAt = now,
+            uid = newUid(db.dorms.map { it.uid }.toSet()),
+            memberEmails = if (email.isBlank()) emptyList() else listOf(email),
+            joinedAt = if (email.isBlank()) emptyMap() else mapOf(email to now),
+            leaderEmail = email,
+            inviteCodeIssuedAt = now,
+            note = note.trim(),
+        )
+        db = db.copy(
+            dorms = db.dorms + dorm,
+            assignments = if (email.isBlank()) db.assignments else db.assignments + (email to dorm.id),
         )
         persist()
         return dorm
@@ -172,6 +219,74 @@ class DormStore(dataDir: File) {
         return updateDorm(dormId) { it.copy(leaderEmail = newLeaderEmail.trim().lowercase()) }
     }
 
+    // ------------------------------------------------------------------ 后台（运营）操作
+
+    /** 归档 / 恢复：归档后不出现在客户端，但账单与审计全保留（不物理删除）。 */
+    @Synchronized
+    fun setArchived(dormId: String, archived: Boolean): StoredDorm? =
+        updateDorm(dormId) {
+            it.copy(
+                archived = archived,
+                archivedAt = if (archived) OffsetDateTime.now().toString() else null,
+            )
+        }
+
+    /** 后台备注（运营自己看，不影响客户端）。 */
+    @Synchronized
+    fun setNote(dormId: String, note: String): StoredDorm? =
+        updateDorm(dormId) { it.copy(note = note.trim()) }
+
+    /**
+     * 后台把用户加进宿舍。
+     *
+     * [move] = true 时先从原宿舍移出（一个用户只能属于一个宿舍）；
+     * false 且用户已有别的宿舍 → 返回 `null`，由调用方报 `2001`。
+     */
+    @Synchronized
+    fun addMemberByAdmin(dormId: String, email: String, move: Boolean): StoredDorm? {
+        val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        val key = email.trim().lowercase()
+        val currentDormId = dormIdOf(key)
+        if (currentDormId != null && currentDormId != dormId) {
+            if (!move) return null
+            detachInternal(key)
+        }
+        val now = OffsetDateTime.now().toString()
+        val refreshed = db.dorms.firstOrNull { it.id == dormId } ?: return null
+        val updated = refreshed.copy(
+            memberEmails = (refreshed.memberEmails + key).distinct(),
+            joinedAt = refreshed.joinedAt + (key to now),
+            // 空宿舍的第一个成员默认成为宿舍长
+            leaderEmail = refreshed.leaderEmail.ifBlank { key },
+        )
+        db = db.copy(
+            dorms = db.dorms.map { if (it.id == dormId) updated else it },
+            assignments = db.assignments + (key to dormId),
+        )
+        persist()
+        return updated
+    }
+
+    /** 把用户从所有宿舍里摘掉（后台「移出宿舍」）；返回原宿舍 id。 */
+    @Synchronized
+    fun detach(email: String): String? {
+        val key = email.trim().lowercase()
+        val former = dormIdOf(key) ?: return null
+        detachInternal(key)
+        persist()
+        return former
+    }
+
+    /** 换一个新邀请码（旧码立刻失效）。 */
+    @Synchronized
+    fun rotateInvite(dormId: String): StoredDorm? =
+        updateDorm(dormId) {
+            it.copy(
+                inviteCode = newInviteCode(),
+                inviteCodeIssuedAt = OffsetDateTime.now().toString(),
+            )
+        }
+
     // ------------------------------------------------------------------ 多学期
 
     @Synchronized
@@ -219,6 +334,31 @@ class DormStore(dataDir: File) {
     private fun dormIdOf(email: String): String? =
         db.assignments.entries.firstOrNull { it.key.equals(email.trim(), ignoreCase = true) }?.value
 
+    /** 从所有宿舍成员列表 + 归属映射里摘掉一个人（不落盘，调用方决定何时 persist）。 */
+    private fun detachInternal(email: String) {
+        val key = email.trim().lowercase()
+        db = db.copy(
+            dorms = db.dorms.map { dorm ->
+                if (dorm.memberEmails.none { it.equals(key, ignoreCase = true) }) {
+                    dorm
+                } else {
+                    val remaining = dorm.memberEmails.filterNot { it.equals(key, ignoreCase = true) }
+                    dorm.copy(
+                        memberEmails = remaining,
+                        joinedAt = dorm.joinedAt.filterKeys { !it.equals(key, ignoreCase = true) },
+                        // 宿舍长被移出时自动把最早加入的成员提上来，避免「有成员但没有宿舍长」
+                        leaderEmail = if (dorm.leaderEmail.equals(key, ignoreCase = true)) {
+                            remaining.firstOrNull().orEmpty()
+                        } else {
+                            dorm.leaderEmail
+                        },
+                    )
+                }
+            },
+            assignments = db.assignments.filterKeys { !it.equals(key, ignoreCase = true) },
+        )
+    }
+
     private fun updateDorm(dormId: String, transform: (StoredDorm) -> StoredDorm): StoredDorm? {
         val target = db.dorms.firstOrNull { it.id == dormId } ?: return null
         val updated = transform(target)
@@ -238,6 +378,18 @@ class DormStore(dataDir: File) {
         }
     }
 
+    /** 生成运营短编号：`D` + 6 位（同字符集，避免 I/O/0/1 看错）。 */
+    private fun newUid(existing: Set<String>): String {
+        val random = SecureRandom()
+        val used = existing.map { it.uppercase() }.toSet()
+        while (true) {
+            val candidate = "D" + buildString {
+                repeat(INVITE_LENGTH) { append(INVITE_CHARS[random.nextInt(INVITE_CHARS.length)]) }
+            }
+            if (candidate !in used) return candidate
+        }
+    }
+
     private fun load(): DormDb {
         val text = StoreFiles.read(file) ?: return DormDb()
         val decoded = runCatching {
@@ -247,8 +399,20 @@ class DormStore(dataDir: File) {
             System.err.println("dorms.json 解析失败，按空宿舍库启动（旧文件保留未覆盖）：${file.absolutePath}")
             return DormDb()
         }
-        // 老数据迁移（幂等）：单学期 term → terms 一份；缺 id 的学期补 id；缺签发时间的邀请码用建宿舍时间
-        return decoded.copy(dorms = decoded.dorms.map(::migrate))
+        // 老数据迁移（幂等）：单学期 term → terms 一份；缺 id 的学期补 id；缺签发时间的邀请码用建宿舍时间；
+        // 缺运营短编号（uid）的宿舍补一个，并保证库内唯一。
+        val used = decoded.dorms.mapNotNull { it.uid.takeIf { uid -> uid.isNotBlank() } }.toMutableSet()
+        val dorms = decoded.dorms.map { dorm ->
+            val normalized = migrate(dorm)
+            if (normalized.uid.isNotBlank()) {
+                normalized
+            } else {
+                val uid = newUid(used)
+                used += uid
+                normalized.copy(uid = uid)
+            }
+        }
+        return decoded.copy(dorms = dorms)
     }
 
     private fun migrate(dorm: StoredDorm): StoredDorm {

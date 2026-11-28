@@ -16,10 +16,13 @@ import com.kernixdev.conest.server.http.AdminStoreFileDto
 import com.kernixdev.conest.server.http.AdminUserItemDto
 import com.kernixdev.conest.server.http.AdminUserListDto
 import com.kernixdev.conest.server.http.DormEventDto
+import com.kernixdev.conest.server.http.EndpointCatalog
 import com.kernixdev.conest.server.http.Router
+import com.kernixdev.conest.server.store.AdminAuditStore
 import com.kernixdev.conest.server.store.DormEventStore
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
+import com.kernixdev.conest.server.store.MailStore
 import com.kernixdev.conest.server.store.ProfileStore
 import com.kernixdev.conest.server.store.StoredDormEvent
 import com.kernixdev.conest.server.store.StoredDorm
@@ -52,6 +55,9 @@ class AdminService(
     private val dorms: DormStore,
     private val expenses: ExpenseStore,
     private val events: DormEventStore,
+    private val mail: MailStore,
+    private val adminAudit: AdminAuditStore,
+    private val systemInfo: SystemInfoService,
     private val router: Router,
 ) {
 
@@ -78,6 +84,8 @@ class AdminService(
             recentEvents = events.recent(RECENT_EVENT_LIMIT).map { it.toDto() },
             routes = router.describe().map { (method, path) -> AdminRouteDto(method = method, path = path) },
             stores = storeFiles(),
+            system = systemInfo.snapshot(),
+            dataFiles = systemInfo.dataFiles(),
         )
     }
 
@@ -156,13 +164,16 @@ class AdminService(
 
     private fun StoredDorm.toAdminDto(): AdminDormItemDto = AdminDormItemDto(
         id = id,
+        uid = uid,
         name = name,
         inviteCode = inviteCode,
-        leaderName = profiles.displayName(leaderEmail),
+        leaderName = if (leaderEmail.isBlank()) "" else profiles.displayName(leaderEmail),
         memberCount = memberEmails.size,
         termsCount = terms.size,
         createdAt = createdAt,
         inviteExpiresAt = inviteExpiry(this),
+        billCount = expenses.listOf(id).size,
+        archived = archived,
     )
 
     /** 邀请码过期时间：永久（ttl 为 null）返回 null。 */
@@ -190,13 +201,18 @@ class AdminService(
         val (page, next) = paginate(filtered, limit, cursor)
         return AdminUserListDto(
             items = page.map { user ->
+                val dorm = dorms.currentDormOf(user.email)
                 AdminUserItemDto(
                     id = user.id,
                     email = user.email,
                     nickname = user.nickname,
                     school = user.school,
                     avatarUrl = user.avatarUrl,
-                    dormName = dorms.currentDormOf(user.email)?.name,
+                    dormName = dorm?.name,
+                    dormId = dorm?.id,
+                    dormUid = dorm?.uid,
+                    disabled = user.disabled,
+                    createdAt = user.createdAt,
                 )
             },
             nextCursor = next,
@@ -267,14 +283,17 @@ class AdminService(
 
     // ------------------------------------------------------------------ 接口实验室
 
-    /** `GET /api/v1/admin/endpoints`：路由 + 归属 + 实现状态（只读，不发起任何写操作）。 */
+    /** `GET /api/v1/admin/endpoints`：路由 + 归属 + 实现状态 + 用途说明（只读，不发起任何写操作）。 */
     fun endpoints(): AdminEndpointListDto = AdminEndpointListDto(
         items = router.describe().map { (method, path) ->
+            val hint = EndpointCatalog.of(method, path)
             AdminEndpointDto(
                 method = method,
                 path = path,
                 scope = scopeOf(path),
                 status = statusOf(path),
+                desc = hint.desc,
+                audience = hint.audience,
             )
         },
     )
@@ -290,6 +309,8 @@ class AdminService(
         path.startsWith("/api/v1/expenses") -> "expense"
         path.startsWith("/api/v1/schools") -> "school"
         path.startsWith("/api/v1/realtime") -> "realtime"
+        // P12：邮箱系统单独成组（否则会被 admin 吞掉，接口实验室里看不出归属）
+        path.startsWith("/api/v1/admin/mail") -> "mail"
         path.startsWith("/api/v1/admin") -> "admin"
         else -> "other"
     }
@@ -308,6 +329,9 @@ class AdminService(
         expenses = expenses.count(),
         commits = expenses.commitCount(),
         auditEvents = events.count(),
+        mailCodes = mail.countCodes(activeOnly = false),
+        mailLogs = mail.logCount(),
+        adminAuditEvents = adminAudit.count(),
     )
 
     /** 四份主数据 + 幂等表 + 令牌密钥，都把路径与大小列出来（排障/备份时用）。 */
@@ -346,7 +370,7 @@ class AdminService(
     companion object {
 
         /** 服务端版本（`BuildConfig` 在纯 JVM 模块不好用，这里直接写常量）。 */
-        const val SERVER_VERSION = "0.10.0"
+        const val SERVER_VERSION = "0.13.0"
 
         private const val RECENT_EVENT_LIMIT = 20
         private const val DAYS_IN_SERIES = 14
@@ -358,6 +382,8 @@ class AdminService(
             "dorms.json",
             "dorm_events.json",
             "expenses.json",
+            "mail.json",
+            "admin_audit.json",
             "idempotency.json",
             "secret.key",
         )

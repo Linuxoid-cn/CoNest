@@ -51,6 +51,16 @@ class RequestContext(
     /** 请求头（大小写不敏感，交给 HttpExchange）。 */
     fun header(name: String): String? = exchange.requestHeaders.getFirst(name)?.takeIf { it.isNotBlank() }
 
+    /**
+     * 客户端 IP：反代后面优先取 `X-Forwarded-For` 第一段，否则用 TCP 对端地址。
+     *
+     * 只用于日志/审计展示，**不做任何访问控制**（这个头可以伪造）。
+     */
+    val clientIp: String by lazy {
+        header("X-Forwarded-For")?.split(',')?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: exchange.remoteAddress?.address?.hostAddress.orEmpty()
+    }
+
     fun query(name: String): String? = queryMap[name]?.takeIf { it.isNotBlank() }
 
     fun queryInt(name: String, default: Int): Int = queryMap[name]?.trim()?.toIntOrNull() ?: default

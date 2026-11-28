@@ -146,6 +146,57 @@ conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/
 - 服务端 Docker：`cd server && docker compose up -d --build`；仪表盘 `http://localhost:8080/`，数据在 volume `conest-data`（容器内 `/data`）。
 - 想切回离线 Mock：把 `conest.mockApi` 改回 `true` 即可（Mock 数据在 `filesDir`，与旧行为一致）。
 
+## 8.1 服务端：邮箱系统 / 宿舍与用户管理 / 账单审计（P12）
+
+**邮箱系统**分三层，避免把协议细节塞进业务：
+
+- `mail/SmtpMailer`：只讲 SMTP（连接 / STARTTLS / AUTH / DATA），返回 `Result(ok, message, durationMs, channel)`，**不抛异常**；
+- `mail/MailTemplateRenderer`：只做占位符替换（`{{code}}` 等 10 个），未知占位符原样保留，预览与真实发送共用同一函数；
+- `service/MailService`：业务规则（冷却 / 日限 / 尝试上限 / 旧码作废 / 状态机 `active → used|expired|locked|invalidated`）+ 日志 + 统计；
+- `store/MailStore`：`mail.json`（config / template / codes / logs），单进程 `@Synchronized` + 原子写，日志上限 3000、验证码上限 500。
+
+`AuthService` 只依赖 `MailService.verify()` 拿 `VerifyOutcome`，错误码与文案仍由自己决定（注册 / 登录文案不同）。
+默认 `enabled=false` 是**捕获模式**（只落日志、不发信），本地不配 SMTP 也能注册。
+
+**后台写操作**全部集中在 `service/AdminOpsService`，三条硬规则写在类注释里：
+
+1. 不物理删除：宿舍归档、用户禁用、账单只追加 commit；
+2. 每次都写 `admin_audit.json`（before/after JSON），append-only；
+3. 链只由服务端重算：`admin_edit` 追加新 commit（链继续自洽），`rewrite` 才会重写某一版快照并从该版起重算 `hash` / `prevHash`。
+
+后台前端拆成 `app.js`（既有 8 页 + 设计系统）+ `admin-extras.js`（3 个新页）。
+邮箱页会局部替换四块 DOM，所以用**事件委托**（`view.dataset.mailWired` 只装一次），
+其余页面整页重绘、直接绑监听；写操作统一走 `act(fn)`（失败只 toast，不把整页换成错误卡）。
+
+## 8.2 后台：信息架构、运行环境与 Web 终端（P13）
+
+**信息架构（一个数据页面只留一个入口）**
+
+| 侧栏分组 | 页面 | 说明 |
+| --- | --- | --- |
+| 数据 | 概览 | 5 张可点 KPI + 近 14 天 + 最近宿舍审计 + 系统摘要 |
+| 数据 | 宿舍与用户 | 按宿舍分组的用户管理（唯一入口） |
+| 数据 | 账单审计 | 账单 + commit + 改账（唯一入口） |
+| 数据 | 宿舍审计 | 宿舍内管理事件（与账单审计区分） |
+| 数据 | 邮箱系统 | SMTP / 模板 / 验证码 / 日志 |
+| 开发 | 接口实验室 | 85 条路由 + 用途说明 |
+| 开发 | 终端 | 容器内 shell |
+| 系统 | 学校名单 / 系统状态 | 参考数据 / 运行环境 |
+
+旧 hash（`#/dorms`、`#/users`、`#/expenses`）在 `routeId()` 里做别名，不产生 404。
+
+**运行环境**：`SystemInfoService` 一次快照同时服务概览与系统状态页——
+`/etc/os-release` + `/proc/uptime` + `uname` + 系统属性兜底；数据文件用 `DATA_FILES` 表登记用途，
+概览只给 chips，系统页给表（分组 / 用途 / 路径 / 大小 / 状态）。读环境失败一律返回空串，不影响页面。
+
+**接口用途说明**：`EndpointCatalog` 是「路由 → 一句话用途 + 调用方」的手写表；`AdminService.endpoints()`
+按注册路径查表，查不到标「未登记说明」（黄色）。新增路由时同步补一行，这是唯一防止接口失忆的机制。
+
+**Web 终端**：`TerminalService` 每条命令一个子进程（`sh -c` / `cmd /c`），服务端只保留 `cwd`；
+`cd` 自己解析、stdin 立即关闭（避免 `cat` 挂死）、输出 200k 上限、10s 超时强杀；
+**所有命令写 `admin_audit.json`**（`terminal.exec`）。不维护长驻 PTY 是刻意取舍：实现简单、
+不会一条卡住的命令拖死整个终端；代价是 `export` / 后台进程不跨命令。
+
 ## 9. Mock 与真实后端切换（Mock 侧的约定）
 
 ```properties

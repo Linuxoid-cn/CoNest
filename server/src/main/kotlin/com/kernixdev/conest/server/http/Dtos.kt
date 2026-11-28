@@ -26,10 +26,17 @@ data class AuthSessionDto(
     val user: MeDto? = null,
 )
 
-/** `POST /auth/email/code` 响应：冷却秒数。 */
+/** `POST /auth/email/code` 响应：冷却秒数 + 投递情况（`devCode` 仅本地联调开）。 */
 @Serializable
 data class EmailCodeDto(
     val cooldownSeconds: Long = 60,
+    /** 是否成功投递（捕获模式也算 true，因为验证码已经可用）。 */
+    val delivered: Boolean = true,
+    /** `smtp` / `capture`。 */
+    val channel: String = "",
+    val expiresInSeconds: Long = 0,
+    /** 仅 `exposeCodeInResponse = true` 时出现，客户端可忽略（`ignoreUnknownKeys`）。 */
+    val devCode: String? = null,
 )
 
 /** 内置头像（stub：只固定 url，服务端没有静态资源）。 */
@@ -180,7 +187,7 @@ data class RemovedDormListDto(
 // 仪表盘（`GET /` 的 HTML 与 `GET /api/v1/admin/overview` 的 JSON 同源同值）
 // ---------------------------------------------------------------------------------------------
 
-/** 计数卡片：用户 / 宿舍 / 账单 / commit 总数 / 审计事件数。 */
+/** 计数卡片：用户 / 宿舍 / 账单 / commit 总数 / 审计事件数 / 邮件验证码与日志。 */
 @Serializable
 data class AdminCountsDto(
     val users: Int = 0,
@@ -188,6 +195,9 @@ data class AdminCountsDto(
     val expenses: Int = 0,
     val commits: Int = 0,
     val auditEvents: Int = 0,
+    val mailCodes: Int = 0,
+    val mailLogs: Int = 0,
+    val adminAuditEvents: Int = 0,
 )
 
 /** 路由表的一行。 */
@@ -230,12 +240,17 @@ data class AdminOverviewDto(
     val recentEvents: List<DormEventDto> = emptyList(),
     val routes: List<AdminRouteDto> = emptyList(),
     val stores: List<AdminStoreFileDto> = emptyList(),
+    /** 运行环境（发行版 / 内核 / shell / 容器 / 运行时长），系统状态页复用。 */
+    val system: AdminSystemInfoDto = AdminSystemInfoDto(),
+    /** 数据文件地图（带用途说明，概览与系统页共用）。 */
+    val dataFiles: List<AdminDataFileDto> = emptyList(),
 )
 
-/** 管理后台：宿舍列表项（只读）。 */
+/** 管理后台：宿舍列表项（`uid` 是给运营看的短编号，`id` 是内部主键）。 */
 @Serializable
 data class AdminDormItemDto(
     val id: String = "",
+    val uid: String = "",
     val name: String = "",
     val inviteCode: String = "",
     val leaderName: String = "",
@@ -243,6 +258,8 @@ data class AdminDormItemDto(
     val termsCount: Int = 0,
     val createdAt: String = "",
     val inviteExpiresAt: String? = null,
+    val billCount: Int = 0,
+    val archived: Boolean = false,
 )
 
 /** `GET /api/v1/admin/dorms`。 */
@@ -262,6 +279,10 @@ data class AdminUserItemDto(
     val school: String? = null,
     val avatarUrl: String? = null,
     val dormName: String? = null,
+    val dormId: String? = null,
+    val dormUid: String? = null,
+    val disabled: Boolean = false,
+    val createdAt: String = "",
 )
 
 /** `GET /api/v1/admin/users`。 */
@@ -305,7 +326,7 @@ data class AdminAuditListDto(
     val total: Int = 0,
 )
 
-/** 接口实验室的一行：路径 + 归属 + 实现状态。 */
+/** 接口实验室的一行：路径 + 归属 + 实现状态 + 用途说明。 */
 @Serializable
 data class AdminEndpointDto(
     val method: String = "",
@@ -313,6 +334,10 @@ data class AdminEndpointDto(
     val scope: String = "",
     /** `real` 已实现 / `stub` 占位 / `not_implemented` 未实现。 */
     val status: String = "real",
+    /** 一句话用途（`EndpointCatalog`，新增路由必须补）。 */
+    val desc: String = "",
+    /** 谁在调：客户端 / 管理后台 / 运维。 */
+    val audience: String = "",
 )
 
 /** `GET /api/v1/admin/endpoints`。 */

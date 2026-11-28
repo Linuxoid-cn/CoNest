@@ -9,15 +9,25 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P11 全部完成，`main` 与 `origin/main` 同步（最新 commit 见 `git log --oneline -1`，工作区干净）。** 51 条服务端路由、115 项冒烟断言、37 条客户端单测全绿；Docker 镜像 `conest-server` 在本机 `Up (healthy)`，管理后台已可用（浅/深色、8 个页面）。**下一步只等你选方向，没有进行中的任务。**
+**P0–P13 全部完成，`main` 与 `origin/main` 同步（最新 commit 见 `git log --oneline -1`，工作区干净）。** 85 条服务端路由、37 条客户端单测全绿；管理后台收敛为 **9 个页面**（概览 / 宿舍与用户 / 账单审计 / 宿舍审计 / 邮箱系统 / 接口实验室 / 终端 / 学校名单 / 系统状态）。**下一步只等你选方向，没有进行中的任务。**
 
-## 本期（P11）交接摘要
+## 本期（P13）交接摘要
 
-- **管理后台重做**：`server/src/main/resources/web/`（`index.html` / `app.css` / `app.js` / `favicon.svg`，原生 HTML/CSS/JS，零 CDN，打进 jar）。设计 token：白/灰主色、蓝 `#0a84ff` 仅主操作与选中、红仅危险、绿仅健康；32/22/16/14/13/12 六级字号、4–32 间距、卡片 12px / 控件 8–10px 圆角、1px 细边框、浮层才用阴影；浅/深色跟随系统 + 手动切换（`localStorage` 记忆，head 内联脚本防闪白）。
-- **8 个页面**：概览（4 KPI + 近 14 天柱状图 + 最近审计 + 系统卡）、宿舍、账单（全部/正常/已作废）、用户、审计时间线、接口实验室、学校名单、系统状态；骨架屏 / 空态 / 失败重试 / toast / `prefers-reduced-motion`；<1024px 图标侧栏、<720px 单列。
-- **只读 admin 接口**（不新增业务写操作）：`/api/v1/admin/{overview,dorms,users,expenses,audit,endpoints,schools}`，分页 `idx:<offset>`，支持 `q` / `type` / `status` 过滤；`overview` 增加 `series`（近 14 天，作废只计笔数不计金额）。
-- **预留接口接线**：接口实验室把 `avatars/presets`、`files/upload-ticket` 标 `stub`、`realtime` 标 `not_implemented`；客户端「我的 → 预设头像」真正用上 `GET /avatars/presets`（Coil 加载，选中即 `PATCH /me`）。
-- **部署与验证**：新镜像重建并替换容器（数据卷 `conest-data` 不变）；`localhost:8080` 的 `/`、`/app.css`、`/app.js` 与 6 个 admin 列表接口全部 200；Chrome headless 逐页截图（浅/深色、700px 窄屏）无 JS 报错；`:app:assembleDebug` + 37 单测 + `:server:compileKotlin` 全绿。
+- **信息架构收敛**：侧栏只留「宿舍与用户」「账单审计」，删掉重复的「宿舍 / 用户 / 账单」；旧链接
+  `#/dorms`、`#/users` 自动落到宿舍与用户，`#/expenses` 落到账单审计。侧栏分三组：数据 / 开发 / 系统。
+- **概览可点**：用户、宿舍、账单、邮箱验证码、审计事件五张 KPI 卡整卡可点；「近 14 天记账」跳账单审计，
+  「最近审计」跳宿舍审计，「系统」卡右上角跳系统状态。
+- **系统信息**：概览「系统」卡显示发行版 / 内核 / 终端（`web(sh)` · `/bin/bash`）/ 运行时长 / 容器 / 数据目录；
+  系统状态页给全量（主机名、内核、架构、用户与主目录、工作目录、时区、locale、JVM、CPU、堆内存、
+  系统运行时长、数据目录可写）；**数据文件带用途**（profiles / dorms / expenses / mail / admin_audit / dorm_events / secret.key），
+  点一下直接在终端里打开所在目录。
+- **接口实验室写清用途**：`EndpointCatalog` 为 85 条路由逐条登记「一句话用途 + 调用方（客户端 / 管理后台 / 运维）」，
+  页面支持按路径 / 用途搜索；新增路由若忘记登记会显示黄色「未登记说明」。
+- **Web 终端**：新增 `GET/POST /api/v1/admin/terminal`，在**服务端容器内**执行 shell 命令；
+  cwd 跨命令保留、输出分流、200k 字符上限、10s 超时、stdin 立即关闭；每条命令写入 `admin_audit.json`
+  （`terminal.exec`，输出不落库）。容器里没有 docker CLI，是容器内 shell 而不是宿主机。
+- **验证**：`:server:installDist` 全绿；本机 8090 预览验证 `system` / `dataFiles` / 85 条接口说明全登记 / 终端
+  `echo`、`cd`、`dir` 正常；容器内 `ls -la /data`、`uname -a` 正常；概览与系统页数据同源。
 
 ## 当前阶段
 
@@ -38,6 +48,8 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P9.1 | **撤销作废**（`restore` commit，列表回到「改」）、**宿舍改名 / 移除成员**（群主式管理）、**仓库拆成 `app/` + `server/` + `shared/`**、服务端骨架落地 | ✅ 完成 |
 | P10 | 账单导出 Excel、多学期历史、邀请码有效期、宿舍审计日志（服务端只读）、被移除提示页、本地通知、网络头像、服务端 Docker 化 + 管理仪表盘 | ✅ 完成 |
 | P11 | 管理后台重设计（Apple HIG + Linear）、8 个只读页面、只读 admin 接口、客户端启用预设头像（预留接口） | ✅ 完成 |
+| P12 | **邮箱系统**（真实 SMTP / 捕获模式、6 位验证码、模板占位符、核对日志大框）、**宿舍与用户管理**（宿舍 UID、归档、拉人 / 移出 / 建号 / 禁用 / 重置密码）、**账单审计**（按宿舍分组、`admin_edit`、标签、`rewrite`、运营审计） | ✅ 完成 |
+| P13 | **信息架构收敛**（侧栏去重、概览可点、数据文件带用途）、**接口用途说明**（85 条全登记）、**运行环境卡片**、**Web 终端**（容器内 shell，命令进审计） | ✅ 完成 |
 | 测试 | 纯 JVM 单测：版本链 / 金额 / 分摊 / 类别 / 邀请码有效期 / xlsx 导出 / 学期（37 条） | ✅ 完成 |
 | — | 下一步待定：接真实设备/局域网部署，或新功能（先问用户） | ⬜ 待定 |
 
@@ -64,10 +76,13 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 51 条路由（含 7 个只读 admin 接口）· Docker 部署 |
-| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + 8 页 · 侧栏/表格/时间线/柱状图 · **无鉴权，仅本机/内网** |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 85 条路由（含 40 条 admin 接口）· Docker 部署 |
+| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN；`app.js` + `admin-extras.js`）· `http://localhost:8080/` · 浅/深色 + **9 页** · 侧栏三组（数据/开发/系统）· 表格/时间线/柱状图/日志控制台/Web 终端 · **无鉴权，仅本机/内网** |
+| Web 终端 | `POST /api/v1/admin/terminal/exec` · 容器内 `sh -c` · cwd 保留 / 环境不保留 · 200k 输出上限 / 10s 超时 · 每条命令进 `admin_audit.json` |
+| 邮箱系统 | `server/data/mail.json`（config / template / codes / logs）· 捕获模式默认 · SMTP `ssl`/`starttls`/`plain` · 模板占位符 10 个 · 日志上限 3000 条 |
+| 运营审计 | `server/data/admin_audit.json`（append-only，before/after 快照）· `GET /api/v1/admin/audit-ops` |
 | 客户端连服务端 | `gradle.properties`：`conest.mockApi=false` + `conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/`；模拟器/真机需 `adb reverse tcp:8080 tcp:8080`（局域网设备改宿主机 LAN IP） |
-| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（`--restart unless-stopped`，volume `conest-data` → `/data`），仪表盘 `http://localhost:8080/` |
+| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 `conest-server:0.13.0`，`--restart unless-stopped`，volume `conest-data` → `/data`），仪表盘 `http://localhost:8080/` |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
@@ -91,19 +106,19 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 10. **修改/作废/恢复只允许宿舍长**（服务端另有管理权限）；创建者是默认宿舍长，可在宿舍页转让/移除成员/改名（群主式管理）。
 11. **不做对账汇总**（本 App 的定位是水电费等日常分摊，不是 AA 结算工具）。
 
+| 最新 | P12：邮箱系统 / 宿舍与用户管理 / 账单审计（本轮改动，尚未提交） |
+
 ## 下一步候选（等用户拍板，别自己开工）
 
-> 上一轮已把下面 1–7 项作为选项交给用户，**还没收到选择**。没有明确编号就别动手。
+> P12 已交付用户点名的三件事。**邮箱系统还可以继续加的功能**（已问过用户，等选择）：
 
 | # | 方向 | 需要先定的规则 / 备注 |
 | --- | --- | --- |
-| 1 | **后台登录** | 给 `/` 与 `/api/v1/admin/*` 加一层鉴权（一次性 token / Basic），之后可安全放到局域网 |
-| 2 | **版本链可视化** | 后台账单行点开 → commit 时间线（创建/编辑/作废/恢复）+ hash 链 + `verify` 结果；排障最有用（推荐先做） |
-| 3 | **审计增强** | 按宿舍 / 操作人 / 时间范围筛选 + 关键字搜索 + 导出 CSV |
-| 4 | **服务端 WebSocket** | 替掉 `/realtime` 的 501 与客户端 45s 轮询；要定帧格式与 `since` 续传（`docs/api.md` §7） |
-| 5 | **数据运维面板** | 只读快照下载（JSON 备份）+ 存储增长曲线 + 一键健康检查报告 |
-| 6 | **后台自动化回归** | 把 headless 交互测试固化成脚本（Playwright 或纯 CDP），改 UI 不靠手点 |
-| 7 | **`app.js` 拆分** | 按页拆 ES module（现单文件 ~1150 行，功能正常但维护成本在涨） |
+| 1 | 邮件模板多套（注册 / 登录 / 重置各一份）+ 变量预览 | 当前一套模板三段；多套只需给 `template` 加 `purpose` 维度 |
+| 2 | 验证码「收件箱」模拟页（后台直接读信、点链接完成验证） | 需要把 mail.json 的 logs 渲染成邮件列表 |
+| 3 | 登录二步验证强制开关（服务端策略） | `POST /auth/login` 已支持带 `code`，缺的是「必须带」的策略位 |
+| 4 | 邮件重试队列 + 退信处理 | 现在失败只落日志；加重试要有退避与上限 |
+| 5 | 后台登录鉴权（一次性 token / Basic） | 邮箱页能改 SMTP 密码，**上局域网前建议先做这个** |
 
 其他技术方向（未排期）：服务端框架升级（JDK HttpServer → Ktor/Spring）、持久化 JSON → SQLite/Postgres、跨币种汇率、选校拼音全拼/城市筛选、类别自定义。
 

@@ -58,9 +58,10 @@ CoNest/
 | `server/.dockerignore` / `Dockerfile.dockerignore` | 排除 `build/`、`data/`、日志 |
 | `server/run.ps1` | 本机一键 `:server:run` 并打印仪表盘地址 |
 | `server/config/application.properties` | 端口 / 绑定地址 / 数据目录 / token 有效期（`-D` 可覆盖） |
-| `server/src/main/resources/web/index.html` | 管理后台外壳：内联 SVG 图标精灵、侧边栏、顶栏、toast、主题预置 |
-| `server/src/main/resources/web/app.css` | 设计 token（浅/深色）+ 布局 + 控件 + 表格 + 时间线 + 柱状图 + 骨架/空态 + 响应式 |
-| `server/src/main/resources/web/app.js` | 原生 JS：路由、fetch 封装、toast、8 个页面渲染、分页与搜索 |
+| `server/src/main/resources/web/index.html` | 管理后台外壳：内联 SVG 图标精灵、三组侧边栏（9 页）、顶栏、toast、主题预置 |
+| `server/src/main/resources/web/app.css` | 设计 token（浅/深色）+ 布局 + 控件 + 表格 + 时间线 + 柱状图 + 骨架/空态 + 弹层/表单/日志控制台/终端 + 响应式 |
+| `server/src/main/resources/web/app.js` | 原生 JS：路由（含旧链接别名）、fetch 封装、toast、概览/宿舍审计/接口/学校/系统 5 页、分页与搜索 |
+| `server/src/main/resources/web/admin-extras.js` | P12–P13 扩展页：邮箱系统 / 宿舍与用户 / 账单审计 / 终端 + 弹层、表单、日志控制台、终端（事件委托，复用 app.js 工具） |
 | `server/src/main/resources/web/favicon.svg` | 品牌图标（深浅色自适应） |
 | `server/scripts/smoke.ps1` | 115 项端到端冒烟断言（认证 / 宿舍 / 账单链 / 作废恢复 / 多学期 / 邀请码 TTL / 审计 / 仪表盘 / 错误码） |
 | `server/README.md` | 怎么跑、41 条路由清单、Docker 部署、数据与备份、已验证记录、已知缺口 |
@@ -71,17 +72,29 @@ CoNest/
 | `src/main/kotlin/.../server/http/ApiException.kt` | 业务异常（码 + 中文文案 + HTTP 状态） |
 | `src/main/kotlin/.../server/http/ApiJson.kt` | 统一响应包写出 + 请求体解析（失败 → 1001） |
 | `src/main/kotlin/.../server/http/Dtos.kt` | 出参/入参 DTO（与客户端字段同名同义） |
-| `src/main/kotlin/.../server/http/RequestContext.kt` | 当前用户（从 Bearer 解析）+ 请求工具 |
+| `src/main/kotlin/.../server/http/AdminOpsDtos.kt` | P12 后台写接口与审计 DTO（邮箱系统 / 宿舍用户 / 账单 + commits） |
+| `src/main/kotlin/.../server/http/SystemDtos.kt` | P13 运行环境、数据文件、Web 终端 DTO |
+| `src/main/kotlin/.../server/http/EndpointCatalog.kt` | 85 条路由的用途说明 + 调用方（接口实验室数据源） |
+| `src/main/kotlin/.../server/http/RequestContext.kt` | 当前用户（从 Bearer 解析）+ 请求工具（含 `clientIp`） |
 | `src/main/kotlin/.../server/http/Router.kt` | 极简路径匹配（method + 分段 + 路径参数） |
-| `src/main/kotlin/.../server/http/Routes.kt` | 41 条路由注册（auth / me / dorms / terms / invite / audit / expenses / schools / admin / realtime 501） |
+| `src/main/kotlin/.../server/http/Routes.kt` | 85 条路由注册（auth / me / dorms / terms / invite / audit / expenses / schools / mail / 管理写接口 / 终端 / realtime 501） |
 | `src/main/kotlin/.../server/store/StoreFiles.kt` | JSON 落盘（`.tmp` + ATOMIC_MOVE）、加载与缺失兜底 |
 | `src/main/kotlin/.../server/store/UserIds.kt` | 邮箱 → 稳定用户 id（与客户端 Mock 的映射规则一致） |
-| `src/main/kotlin/.../server/store/ProfileStore.kt` | 用户资料表（昵称 / 头像 / 学校 / 密码） |
-| `src/main/kotlin/.../server/store/DormStore.kt` | 宿舍表 + 邮箱→宿舍 + 邀请码（含 TTL）+ 多学期 + 宿舍长 |
+| `src/main/kotlin/.../server/store/ProfileStore.kt` | 用户资料表（昵称 / 头像 / 学校 / 密码 / 禁用 / 最近登录） |
+| `src/main/kotlin/.../server/store/DormStore.kt` | 宿舍表 + 邮箱→宿舍 + 邀请码（含 TTL）+ 多学期 + 宿舍长 + `uid` / 归档 / 后台拉人 |
 | `src/main/kotlin/.../server/store/DormEventStore.kt` | **审计事件（append-only）**：改名/转让/移除/TTL/学期增删改 → `dorm_events.json` |
-| `src/main/kotlin/.../server/store/ExpenseStore.kt` | 账单表 + commit 链（版本、链头、状态、类别、分摊） |
+| `src/main/kotlin/.../server/store/ExpenseStore.kt` | 账单表 + commit 链（版本、链头、状态、类别、分摊、标签、后台改动计数、commit origin/reason/rewritten） |
+| `src/main/kotlin/.../server/store/MailStore.kt` | 邮件系统存储：SMTP 配置 / 模板 / 验证码 / 全量日志（`mail.json`） |
+| `src/main/kotlin/.../server/store/AdminAuditStore.kt` | **运营审计（append-only）**：后台写操作 before/after → `admin_audit.json` |
 | `src/main/kotlin/.../server/store/IdempotencyStore.kt` | `Idempotency-Key` 去重（24h） |
-| `src/main/kotlin/.../server/service/AuthService.kt` | 验证码 / 注册 / 登录 / 刷新 / 登出 |
+| `src/main/kotlin/.../server/service/AuthService.kt` | 验证码（走 MailService）/ 注册 / 登录 / 刷新 / 登出 |
+| `src/main/kotlin/.../server/service/AuthRules.kt` | 邮箱 / 密码 / 昵称规则（AuthService 与 MailService 共用） |
+| `src/main/kotlin/.../server/service/MailService.kt` | 发码 / 核对 / 冷却与日限流 / 模板渲染 / SMTP 发送 / 日志与统计 |
+| `src/main/kotlin/.../server/mail/SmtpMailer.kt` | 零依赖 SMTP 客户端（ssl / starttls / plain、AUTH PLAIN|LOGIN、multipart base64） |
+| `src/main/kotlin/.../server/mail/MailTemplateRenderer.kt` | 模板占位符渲染（10 个变量、未知占位符保留、预览与真实发送同一套） |
+| `src/main/kotlin/.../server/service/AdminOpsService.kt` | 后台写操作：宿舍 / 用户 / 改账 / 重写历史 / 标签 / 按宿舍分组的账单审计 |
+| `src/main/kotlin/.../server/service/SystemInfoService.kt` | 运行环境快照（发行版 / 内核 / shell / 容器 / 运行时长）+ 数据文件用途地图 |
+| `src/main/kotlin/.../server/service/TerminalService.kt` | Web 终端：容器内执行命令、cwd 保留、超时/输出上限、命令写运营审计 |
 | `src/main/kotlin/.../server/service/MeService.kt` | 资料读改、头像预设、上传票据 stub、`/me/removed` |
 | `server/src/main/kotlin/.../server/service/AdminService.kt` | 管理后台：`web/` 静态资源 + 只读数据接口（概览/宿舍/账单/用户/审计/接口清单） |
 | `src/main/kotlin/.../server/service/DormService.kt` | 建/加入/当前/成员/改名/移除/转让/学期 |

@@ -7,19 +7,19 @@
 - 共享规则来自 `:shared`：版本链哈希 `ExpenseChain`、金额/类别/分摊 `ExpenseValidation`（**服务端不重写哈希**）
 - 不使用 Ktor / Spring / 数据库 / 连接池，构建只需要 JDK + 已缓存的 serialization
 
-**本期（v0.10.0）在原有 31 条路由上新增 10 条，共 41 条**：
+**本期（v0.12.0）在 51 条路由上新增 32 条，共 83 条**：
 
 | 能力 | 新接口 |
 | --- | --- |
-| 多学期（一个宿舍可以有多份） | `GET/POST /dorms/current/terms`、`PATCH/DELETE /dorms/current/terms/{id}` |
-| 邀请码有效期 | `PATCH /dorms/current/invite`；`POST /dorms/join` 新增 `2004` 已过期 |
-| 宿舍管理审计（append-only，只读） | `GET /dorms/current/audit` |
-| 被移除成员提示 | `GET /me/removed` |
-| 仪表盘 / 运维概览 | `GET /`、`GET /api/v1/admin/overview`（+ `GET /favicon.ico` 空响应） |
+| 邮箱系统（SMTP / 模板 / 日志） | `GET /api/v1/admin/mail`、`PUT .../config`、`PUT .../template`、`POST .../preview`、`POST .../test`、`POST .../code`、`GET .../logs`、`GET .../codes`、`DELETE .../codes/{id}`、`DELETE .../logs` |
+| 宿舍管理（写操作） | `POST /api/v1/admin/dorms`、`GET/PATCH .../dorms/{id}`、`POST .../members`、`DELETE .../members/{userId}`、`POST .../leader`、`POST .../invite` |
+| 用户管理（写操作） | `POST /api/v1/admin/users`、`GET/PATCH .../users/{id}`、`POST .../password`、`POST .../dorm` |
+| 账单审计 | `GET /api/v1/admin/ledger`、`GET .../ledger/{dormId}`、`GET .../expenses/{id}`、`PATCH .../expenses/{id}`、`POST .../revoke|restore|rewrite|tags`、`GET .../audit-ops` |
 
-另外：`DormDto` 增加 `inviteCodeIssuedAt / inviteCodeTtlSeconds / inviteCodeExpiresAt`；
-`TermDto` 增加 `id`；统计支持 `GET /expenses/summary?period=term&termId=`；
-新增 `server/Dockerfile`、`server/docker-compose.yml`、`server/run.ps1`。
+另外：`POST /auth/email/code` 现在**真实签发 6 位验证码**（SMTP 或捕获模式，见 `docs/api.md` §11），
+注册 / 登录带 `code` 时真实核对；新增 `server/data/mail.json` 与 `admin_audit.json`，
+`dorms.json` 加 `uid / archived / note`，`profiles.json` 加 `disabled / lastLoginAt`，
+`expenses.json` 加 `tags / adminPatchCount / adminEditedAt` 与 commit 的 `origin / reason / rewritten`。
 
 ---
 
@@ -30,10 +30,12 @@ server/
 ├── build.gradle.kts                     # 已存在（mainClass 固定、resources 引用 app/src/main/assets）
 ├── config/application.properties        # 端口 / 监听地址 / 数据目录 / token 有效期
 ├── data/                                # 运行时自动创建，已在 .gitignore 里（删掉即重置）
-│   ├── profiles.json                    # 用户表（PBKDF2 密码摘要）
-│   ├── dorms.json                       # 宿舍、成员、邀请码（含有效期）、宿舍长、多学期
-│   ├── dorm_events.json                 # 宿舍管理审计日志（append-only，本期新增）
-│   ├── expenses.json                    # 账单快照 + 版本链（全部 commit）
+│   ├── profiles.json                    # 用户表（PBKDF2 密码摘要 + 禁用 / 最近登录）
+│   ├── dorms.json                       # 宿舍、成员、邀请码（含有效期）、宿舍长、多学期、uid / 归档
+│   ├── dorm_events.json                 # 宿舍管理审计日志（append-only）
+│   ├── expenses.json                    # 账单快照 + 版本链（全部 commit + 标签 / 后台改动标记）
+│   ├── mail.json                        # 邮件系统：SMTP 配置 / 模板 / 验证码 / 日志
+│   ├── admin_audit.json                 # 运营后台操作留痕（append-only，before/after）
 │   ├── idempotency.json                 # Idempotency-Key → 账单 id（24h）
 │   └── secret.key                       # 令牌 HMAC 密钥（重启后旧 token 仍有效）
 ├── scripts/smoke.ps1                    # 冒烟脚本（115 项断言，见 §8）

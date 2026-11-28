@@ -18,7 +18,7 @@ data class StoredCommit(
     val prevHash: String,
     val authorEmail: String,
     val createdAt: String,
-    /** `create` / `edit` / `revoke` / `restore`。 */
+    /** `create` / `edit` / `revoke` / `restore` / `admin_edit` / `admin_revoke` / `admin_restore`。 */
     val op: String,
     /** 本次实际变化的字段名，按字段名升序；`revoke` / `restore` 为空数组。 */
     val fields: List<String> = emptyList(),
@@ -27,6 +27,12 @@ data class StoredCommit(
     val note: String = "",
     val occurredAt: String,
     val payerId: String,
+    /** `client`（宿舍长在 App 里操作）/ `admin`（运营后台操作）。 */
+    val origin: String = "client",
+    /** 后台操作的说明（为什么改）。 */
+    val reason: String = "",
+    /** 该版本的快照快照被后台重写并重算过链（链仍自洽，但不是原始值）。 */
+    val rewritten: Boolean = false,
 )
 
 /**
@@ -54,6 +60,12 @@ data class StoredExpense(
     val splitEmails: List<String> = emptyList(),
     val status: String = "active",
     val lastOp: String = "create",
+    /** 后台打的自由标签（例如 `待复核` / `已对账`；`admin-patched` 由服务端自动加）。 */
+    val tags: List<String> = emptyList(),
+    /** 后台改过几次（0 = 只有客户端操作）。 */
+    val adminPatchCount: Int = 0,
+    val adminEditedAt: String? = null,
+    val adminEditedBy: String = "",
 )
 
 /** `expenses.json` 的顶层结构（字段名与需求文档一致）。 */

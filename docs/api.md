@@ -80,11 +80,23 @@ Content-Type: application/json
 `purpose`: `register` | `login` | `reset`。
 
 ```json
-{ "code": 0, "message": "ok", "data": { "cooldownSeconds": 60 } }
+{
+  "cooldownSeconds": 60,
+  "delivered": true,
+  "channel": "capture",
+  "expiresInSeconds": 600,
+  "devCode": "244847"
+}
 ```
 
-- 同一邮箱 60s 内只能发一次，24h 内最多 10 次。
-- **Mock 阶段固定验证码 `123456`**（`AppConfig.MOCK_EMAIL_CODE`），不校验发送频率。
+- **P12 起验证码是真实生成并核对的**（不再是固定 `123456`）：6 位数字、默认 10 分钟有效、
+  60s 冷却、单邮箱 24h 最多 10 次、最多尝试 5 次；每次生成 / 投递 / 核对 / 失败 / 过期 / 锁定
+  都写进 `server/data/mail.json` 的日志，管理后台「邮箱系统」页可实时查看。
+- `channel`：`smtp`（真实投递）/ `capture`（捕获模式：不连 SMTP，验证码只写日志）。
+- `delivered=false` 表示签发成功但 SMTP 投递失败（错误原因在后台日志里）。
+- `devCode` 只在后台配置 `exposeCodeInResponse = true`（默认开）时出现，**上公网前应关闭**；
+  客户端 `kotlinx.serialization` 已开 `ignoreUnknownKeys`，不识别也不影响解析。
+- 后台若打开 `acceptUniversalCode`，额外接受万能码 `123456`（仅本地联调，见 §11）。
 
 ### 2.2 注册
 
@@ -118,6 +130,7 @@ Content-Type: application/json
 
 - 密码规则（待后端最终确认，前端先按此校验）：8–64 字符，至少含 1 个字母 + 1 个数字。
 - `nickname` 1–20 字符，缺省用邮箱前缀。
+- `code` 必须是**该邮箱最近一次 `purpose=register` 签发且未被使用**的验证码；错误 / 过期 / 超次数 → `1003`。
 
 ### 2.3 登录
 
@@ -821,8 +834,9 @@ GET /app.css /app.js /favicon.svg → 静态资源
 GET /api/v1/admin/overview → JSON
 ```
 
-`/` 是给运维看的管理后台（Apple HIG + Linear 视觉：浅/深色、侧边栏、表格、时间线、骨架屏）；
-所有 `/api/v1/admin/...` 都是**只读**接口，不新增任何业务写操作。
+`/` 是给运维看的管理后台（Apple HIG + Linear 视觉：浅/深色、侧边栏、表格、时间线、骨架屏、Web 终端）。
+P11 时这里全是**只读**接口；P12 起增加了写接口（邮箱配置 / 宿舍与用户管理 / 改账 / 重写历史），
+P13 又加了**容器内命令执行**——也就是说后台现在等于「数据管理员 + 容器 shell」，**只能在本机 / 可信内网暴露**。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -831,29 +845,317 @@ GET /api/v1/admin/overview → JSON
 | GET | `/api/v1/admin/users?limit&cursor&q` | 用户列表（昵称 / 邮箱 / 学校 / 所属宿舍） |
 | GET | `/api/v1/admin/expenses?limit&cursor&q&status` | 跨宿舍账单（类别 / 状态 / 版本 / 付款人） |
 | GET | `/api/v1/admin/audit?limit&cursor&type` | 全站审计（倒序，可按 type 过滤） |
-| GET | `/api/v1/admin/endpoints` | 路由清单 + 归属 + 实现状态（`real` / `stub` / `not_implemented`） |
+| GET | `/api/v1/admin/endpoints` | 路由清单 + 归属 + **用途说明 / 调用方**（`desc` / `audience`，来自 `EndpointCatalog`） |
 | GET | `/api/v1/admin/schools` | 名单版本与数量（同 `/schools/catalog`） |
+| GET | `/api/v1/admin/terminal` | 终端信息：shell / 用户 / 当前目录 / 示例命令 |
+| POST | `/api/v1/admin/terminal/exec` | 在服务端容器内执行一条命令（见 §14） |
 
 ```json
 // GET /api/v1/admin/overview（节选）
 {
-  "version": "0.10.0",
+  "version": "0.13.0",
   "uptime": "1 小时 2 分 3 秒",
-  "counts": { "users": 3, "dorms": 3, "expenses": 9, "commits": 10, "auditEvents": 5 },
+  "counts": { "users": 3, "dorms": 3, "expenses": 9, "commits": 10, "auditEvents": 5,
+              "mailCodes": 4, "mailLogs": 12, "adminAuditEvents": 16 },
   "series": [ { "date": "2026-11-28", "count": 3, "amountMinor": 12345 } ],
   "recentEvents": [ { "type": "dorm.renamed", "actorName": "Alice", "createdAt": "..." } ],
   "routes": [ { "method": "GET", "path": "/api/v1/me" } ],
-  "stores": [ { "name": "dorms.json", "sizeBytes": 1600, "exists": true } ]
+  "stores": [ { "name": "dorms.json", "sizeBytes": 1600, "exists": true } ],
+  "system": {
+    "hostname": "conest", "osPretty": "Ubuntu 22.04.4 LTS", "kernel": "Linux 6.6.0 x86_64",
+    "shell": "/bin/bash", "shellVersion": "GNU bash, version 5.1.16(1)-release",
+    "terminal": "web(sh)", "containerized": true,
+    "serverUptime": "3 分 12 秒", "osUptime": "2 天 4 小时 9 分 1 秒",
+    "dataDir": "/data", "dataDirWritable": true, "javaVersion": "17.0.17", "processors": 8
+  },
+  "dataFiles": [
+    { "name": "profiles.json", "group": "账号", "purpose": "用户账号：昵称 / 头像 / 学校 / 密码摘要 / 禁用状态",
+      "path": "/data/profiles.json", "sizeBytes": 1200, "exists": true, "kind": "json" }
+  ]
 }
 ```
 
 - 分页统一 `cursor = idx:<offset>`，`limit` 1–100，`nextCursor == null` 表示没有更多。
 - **无鉴权**：只用于本机 / 内网排查；同源同值，页面与 JSON 计数一致。
+- `system` / `dataFiles` 是 P13 新增：概览页拿它渲染「系统」卡与数据文件 chips，系统状态页拿它渲染全量环境。
 - 「接口实验室」页会列出**客户端预留但尚未使用**的接口（`GET /avatars/presets`、`POST /files/upload-ticket` 标 `stub`，`GET /realtime` 标 `not_implemented`），点击 GET 行可直接看响应/错误信封。
 
 ---
 
-## 11. 变更记录
+## 11. 邮箱系统（P12，后台）
+
+客户端只消费 `POST /auth/email/code`（§2.1）与注册/登录；下面这些都属于**运营后台**
+（`http://<host>:8080/` 的「邮箱系统」页），无鉴权，仅本机 / 内网使用。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/admin/mail` | 配置 + 模板 + 今日计数 + 事件类型白名单 |
+| PUT | `/api/v1/admin/mail/config` | 改 SMTP / 发送邮箱 / 测试收件人 / 限流策略 |
+| PUT | `/api/v1/admin/mail/template` | 改模板（标题 / 纯文本 / HTML，占位符见下） |
+| POST | `/api/v1/admin/mail/preview` | 用示例数据渲染模板（不发信、不写日志） |
+| POST | `/api/v1/admin/mail/test` | 发一封测试信（可走当前模板或自定义正文） |
+| POST | `/api/v1/admin/mail/code` | 管理员替某个邮箱手动签发验证码（跳过冷却与日限流） |
+| GET | `/api/v1/admin/mail/logs` | 全部生成 / 投递 / 核对日志（`at` 倒序，`idx:` 游标） |
+| GET | `/api/v1/admin/mail/codes` | 在途验证码（`all=1` 连历史一起给） |
+| DELETE | `/api/v1/admin/mail/codes/{id}` | 手动作废一个验证码 |
+| DELETE | `/api/v1/admin/mail/logs` | 清空日志（可按 `kind` 只清一类） |
+
+### 11.1 配置字段与两种模式
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | `false` = **捕获模式**（默认）：不连 SMTP，验证码只写日志；`true` = 真实发送 |
+| `host` / `port` / `security` | `ssl`（465）/ `starttls`（587）/ `plain`（25） |
+| `username` / `password` | SMTP 认证；`PUT` 时 `password` 传空串 = **保持原密码** |
+| `fromAddress` / `fromName` / `replyTo` | 发件人信息（`fromAddress` 空则退回 `username`） |
+| `testMode` / `testTarget` | 测试模式：所有验证码邮件**改投** `testTarget`，真实收件人仍记在日志里 |
+| `codeLength` | 4–8 位，默认 6 |
+| `codeTtlSeconds` | 60–3600 秒，默认 600 |
+| `cooldownSeconds` | 0–3600 秒，默认 60 |
+| `dailyLimitPerEmail` | 单邮箱 24h 上限，默认 10 |
+| `maxAttempts` | 单条验证码最多错几次，默认 5（超过即 `locked`） |
+| `acceptUniversalCode` | 额外接受 `123456`（仅本地联调，默认关） |
+| `exposeCodeInResponse` | `POST /auth/email/code` 回带 `devCode`（仅本地联调，默认开） |
+
+`GET /admin/mail` 额外返回 `mode`（`smtp` / `capture`）、`smtpReady` 与 `warnings`（配置提醒，不阻断保存）。
+
+### 11.2 模板与占位符
+
+模板三段：`subject` / `text` / `html`，保存时**必须**至少在一段里出现 `{{code}}`，否则 `1001`。
+
+| 占位符 | 含义 |
+| --- | --- |
+| `{{code}}` | 验证码（核心） |
+| `{{email}}` | 收件邮箱 |
+| `{{purpose}}` / `{{purposeLabel}}` | 用途代码 / 中文名 |
+| `{{ttlMinutes}}` / `{{ttlSeconds}}` | 有效期 |
+| `{{appName}}` | 应用名（CoNest） |
+| `{{time}}` | 发送时间（`yyyy-MM-dd HH:mm:ss`） |
+| `{{nickname}}` | 收件人昵称（没有则邮箱前缀） |
+| `{{ip}}` | 请求来源 IP |
+
+- 未登记的占位符**原样保留**（不报错），`GET /admin/mail` 会在 `unknownPlaceholders` 里列出来。
+- 纯文本模板也用于 HTML 缺失时的兜底正文。
+
+### 11.3 日志事件
+
+`code.issued`（生成）/ `mail.sent` / `mail.failed` / `code.verified`（核对通过）/
+`code.rejected`（输错）/ `code.expired` / `code.locked` / `code.invalidated` /
+`mail.test` / `config.updated` / `template.updated`。
+
+一条日志的字段：`id / at / kind / level / email / deliveredTo / purpose / code / channel / result /
+message / ip / requestId / durationMs / attempt`（`code` 只在后台可见）。
+
+### 11.4 存储（`server/data/mail.json`）
+
+```json
+{
+  "config": { "...": "见 11.1" },
+  "template": { "subject": "…", "text": "…", "html": "…", "updatedAt": "…" },
+  "codes": [
+    { "id": "mc_…", "email": "a@b.com", "purpose": "register", "code": "244847",
+      "issuedAt": "…", "expiresAt": "…", "attempts": 0, "maxAttempts": 5,
+      "status": "active", "deliveredTo": "a@b.com", "channel": "capture",
+      "consumedAt": null, "lastAttemptAt": null }
+  ],
+  "logs": [ { "id": "ml_…", "at": "…", "kind": "code.issued", "…": "…" } ]
+}
+```
+
+- 验证码状态：`active` / `used` / `expired` / `locked` / `invalidated`；
+- 只保留最近 500 条验证码（终态且超过 24h 的清掉）、最近 3000 条日志；
+- 同邮箱同用途重新发送时，旧码立刻 `invalidated`（不会两个码同时可用）。
+
+---
+
+## 12. 宿舍与用户管理（P12，后台写接口）
+
+后台可以**新建宿舍 / 改名 / 归档 / 拉人 / 移出 / 转让宿舍长 / 换邀请码**，以及
+**建账号 / 改昵称学校 / 禁用 / 重置密码 / 调整宿舍**。客户端接口不变。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/admin/dorms` | 建宿舍（`name`、可选 `leaderEmail`、`note`） |
+| GET | `/api/v1/admin/dorms/{id}` | 宿舍详情（成员 / 学期 / 账单规模 / 链状态） |
+| PATCH | `/api/v1/admin/dorms/{id}` | 改名 / 归档（`archived`）/ 备注 |
+| POST | `/api/v1/admin/dorms/{id}/members` | 拉人（`email`，`move=true` 时从原宿舍移出） |
+| DELETE | `/api/v1/admin/dorms/{id}/members/{userId}` | 移出成员（宿舍长需先转让） |
+| POST | `/api/v1/admin/dorms/{id}/leader` | 转让宿舍长 |
+| POST | `/api/v1/admin/dorms/{id}/invite` | 设有效期 `ttlSeconds`（`null` = 永久）/ `rotate=true` 换新码 |
+| POST | `/api/v1/admin/users` | 后台建账号（可指定初始 `dormId`） |
+| GET | `/api/v1/admin/users/{id}` | 账号详情（宿舍 / 账单规模 / 最近登录） |
+| PATCH | `/api/v1/admin/users/{id}` | 昵称 / 学校 / `disabled` |
+| POST | `/api/v1/admin/users/{id}/password` | 重置密码（PBKDF2 重新加盐） |
+| POST | `/api/v1/admin/users/{id}/dorm` | 调整宿舍（`dormId=null` = 移出） |
+
+规则：
+
+- **宿舍 UID**：每间宿舍有一个给运营看的短编号 `uid`（`D` + 6 位大写字母数字，如 `DXBHHHP`），
+  老数据在加载时自动补、库内唯一；列表 / 详情 / 搜索都支持。
+- **归档不删除**：`archived=true` 后宿舍不再出现在客户端（`GET /dorms/current` 仍按成员关系解析，
+  客户端侧不感知），账单 / commit / 审计全部保留，可 `archived=false` 恢复。
+- **一人一宿舍**：拉人 / 调整宿舍默认强制迁移（先从原宿舍摘掉）。
+- **宿舍长被移出时**自动把最早加入的成员提为新宿舍长，不会出现「有成员但没有宿舍长」。
+- **禁用账号**：`disabled=true` 后 `POST /auth/login` 返回 `1004`（不暴露「已禁用」）；
+  令牌是无状态的，已签发的 accessToken 到期前仍可用（与既有设计一致）。
+- 所有写操作都会往 `admin_audit.json` 追加一条带 `before` / `after` 的记录（见 §13.4）。
+
+---
+
+## 13. 账单审计（P12，后台）
+
+客户端账单接口（§6）完全不变；后台多了「按宿舍分组的账单 + commits」视图，
+以及两个写入口（改账 / 重写历史）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/admin/ledger` | 全部宿舍的账单汇总（笔数 / commit 数 / 金额 / 改过多少 / 链状态） |
+| GET | `/api/v1/admin/ledger/{dormId}?limit&cursor&q&status&commits=1` | 某宿舍的账单（`commits=1` 时带 commit） |
+| GET | `/api/v1/admin/expenses/{id}` | 单笔账单 + 全部 commit + 链校验结果 |
+| PATCH | `/api/v1/admin/expenses/{id}` | 后台改账（追加 `admin_edit` commit） |
+| POST | `/api/v1/admin/expenses/{id}/revoke` | 后台作废（`admin_revoke`） |
+| POST | `/api/v1/admin/expenses/{id}/restore` | 后台撤销作废（`admin_restore`） |
+| POST | `/api/v1/admin/expenses/{id}/tags` | 只改标签（不动版本链） |
+| POST | `/api/v1/admin/expenses/{id}/rewrite` | **重写某一版快照并重算整链**（必须填理由） |
+| GET | `/api/v1/admin/audit-ops` | 后台操作留痕（可按 `action` / `targetType` / `q` 过滤） |
+
+`PATCH` 请求体（只带要改的字段，`expectedVersion` 必填）：
+
+```json
+{
+  "expectedVersion": 2,
+  "amountMinor": 3500,
+  "currency": "CNY",
+  "note": "外卖（后台改）",
+  "occurredAt": "2026-11-28T19:30:00+08:00",
+  "payerId": "u_…",
+  "category": "meal",
+  "status": "active",
+  "tags": ["待复核"],
+  "reason": "对账差异"
+}
+```
+
+语义：
+
+- 追加一版 `op = admin_edit` 的 commit，`authorId = u_<sha256(admin@conest.local)>`、`origin = admin`、
+  `reason` 原样写进 commit；哈希由服务端重算，所以 `GET /expenses/{id}/verify` 仍然 `valid`。
+- 账单打上 `admin-patched` 标签、`adminPatchCount += 1`、`adminEditedAt/By` 更新；
+  出参 `modified = version > 1 || adminPatchCount > 0` —— 后台列表上的「改过 / 原始」就是它。
+- `expectedVersion` 不匹配 → `3002`（带 `latestVersion` / `latestHeadHash`）。
+- 作废 / 恢复同样只追加 commit，不删任何历史。
+
+### 13.1 重写历史（`rewrite`）
+
+```json
+{ "version": 1, "amountMinor": 3100, "note": "补齐真实金额", "reason": "对账差异" }
+```
+
+- 只改**指定版本**的五项快照（金额 / 币种 / 说明 / 时间 / 付款人）；
+- 从该版起按顺序重算 `hash`，并把后续版本的 `prevHash` 全部改成新链（整链仍然自洽）；
+- 目标 commit 标 `rewritten = true`，账单加 `chain-rewritten` 标签；
+- `reason` 必填 → 否则 `1001`；
+- 与 `PATCH` 的区别：`PATCH` 是**向前追加**，`rewrite` 是**改历史**。审计能查到最后一次重写的前后值。
+
+### 13.2 出参
+
+```json
+{
+  "id": "exp_…", "dormUid": "DXBHHHP", "dormName": "3 号楼 512",
+  "amountMinor": 3500, "currency": "CNY", "note": "外卖（后台改）",
+  "version": 2, "headHash": "sha256:…", "status": "active", "lastOp": "admin_edit",
+  "category": "meal", "tags": ["待复核", "admin-patched"],
+  "historyCount": 2, "adminPatchCount": 1, "modified": true,
+  "verifyValid": true, "verifyBrokenAt": null,
+  "commits": [
+    { "version": 1, "op": "create", "origin": "client", "rewritten": true, "reason": "补齐真实金额",
+      "authorName": "Kernix", "hash": "sha256:…", "prevHash": "sha256:…",
+      "createdAt": "…", "fields": ["amountMinor"],
+      "snapshot": { "amountMinor": 3100, "currency": "CNY", "note": "外卖", "occurredAt": "…", "payerId": "u_…" } }
+  ]
+}
+```
+
+### 13.3 存储（只新增字段，向后兼容）
+
+`expenses.json` 每条账单新增：
+
+| 字段 | 说明 |
+| --- | --- |
+| `tags` | 自由标签（`admin-patched` / `chain-rewritten` 由服务端自动加） |
+| `adminPatchCount` | 后台改过几次 |
+| `adminEditedAt` / `adminEditedBy` | 最近一次后台改动 |
+| `commits[].origin` | `client` / `admin` |
+| `commits[].reason` | 后台操作理由 |
+| `commits[].rewritten` | 该版快照是否被重写 |
+
+`dorms.json` 新增 `uid` / `archived` / `archivedAt` / `note`；
+`profiles.json` 新增 `disabled` / `disabledAt` / `lastLoginAt`。
+
+### 13.4 运营审计（`server/data/admin_audit.json`）
+
+```json
+{
+  "entries": [
+    {
+      "id": "aa_…", "at": "…", "action": "bill.patch",
+      "targetType": "bill", "targetId": "exp_…", "targetName": "exp_…（CNY 35.0）",
+      "summary": "后台改账（v1 → v2）：对账差异",
+      "before": "{\"amountMinor\":3200,…}", "after": "{\"amountMinor\":3500,…}",
+      "actor": "系统管理员", "ip": "127.0.0.1", "requestId": "req_…"
+    }
+  ]
+}
+```
+
+- **append-only**：没有修改 / 删除接口；
+- `action` 取值：`dorm.*` / `user.*` / `bill.*` / `mail.*`（见 `AdminAuditActions`）；
+- 分页 `idx:<offset>`，可按 `action` / `targetType` / 关键词过滤。
+
+---
+
+## 14. Web 终端（P13，后台）
+
+给运营/排障用的**容器内 shell**：直接读 `/data` 里的 JSON、跑 `grep` / `du` / `ps`，不用再 `docker exec`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/admin/terminal` | 终端信息：shell / shellPath / cwd / user / home / hostname / 容器标记 / 示例命令 |
+| POST | `/api/v1/admin/terminal/exec` | 执行一条命令 |
+
+```json
+// POST /api/v1/admin/terminal/exec
+{ "cmd": "ls -la /data", "cwd": "/data", "timeoutMs": 10000 }
+```
+
+```json
+{
+  "stdout": "total 48\ndrwxr-xr-x 2 conest conest 4096 ...\n",
+  "stderr": "",
+  "exitCode": 0,
+  "durationMs": 37,
+  "cwd": "/data",
+  "truncated": false
+}
+```
+
+语义：
+
+- 每条命令起一个 `sh -c`（Windows 上是 `cmd /c`）子进程；**`cwd` 跨命令保留**，环境变量与后台进程**不保留**
+  （不维护长驻 PTY，避免一条卡住的命令把整个终端拖死）。
+- `cd <path>` 由服务端自己解析（不启子进程），路径不存在 → `1001`；`cd` 不带参数去 `$HOME`。
+- 输出：`stdout` / `stderr` 分开，各上限 **200 000 字符**，超过置 `truncated = true`；
+  超时默认 **10s**（可传 `timeoutMs`，上限 30s），超时强杀并返回 `exitCode = 124` + 提示。
+- stdin 立即关闭：`cat` / `read` 这类命令拿到 EOF 直接退出，不会把终端挂住。
+- **每条命令都进 `admin_audit.json`**（`action = terminal.exec`，`summary` 是命令原文 + exit code，输出不入库）。
+- 它连的是**容器里的** shell（非 root 用户 `conest`），不是宿主机 Docker CLI；容器里没有 `docker` 命令。
+
+安全边界：后台面板本身**没有鉴权**（`docs/api.md` §10），终端又等于容器内的任意命令执行，
+所以只能在本机 / 可信内网暴露；上公网前必须先加后台登录（见 `PROJECT.md` 下一步候选）。
+
+---
+
+## 15. 变更记录
 
 | 日期 | 变更 |
 | --- | --- |
@@ -864,3 +1166,5 @@ GET /api/v1/admin/overview → JSON
 | 2026-11-28 | P9.1：作废可撤销（`POST /expenses/{id}/restore`，`op = restore`）；宿舍管理补齐 `PATCH /dorms/current`（改名）与 `DELETE /dorms/current/members/{memberId}`（移除成员） |
 | 2026-11-28 | P10：多学期 CRUD（`/dorms/current/terms`，旧 `/term` 兼容）+ 统计 `termId`；邀请码有效期（`PATCH /dorms/current/invite`，新错误码 `2004`）；宿舍审计日志（`GET /dorms/current/audit`，只读）；`GET /me/removed`；管理仪表盘（`GET /` 与 `/api/v1/admin/overview`） |
 | 2026-11-28 | P11：管理后台重构（原生 `web/` 资源 + 浅/深色 + 8 个页面）；新增只读管理接口 `admin/dorms`、`admin/users`、`admin/expenses`、`admin/audit`、`admin/endpoints`、`admin/schools`；`overview` 增加 `series`（近 14 天）；客户端启用预留接口 `GET /avatars/presets`（预设头像） |
+| 2026-11-28 | P12：**邮箱系统**（真实 SMTP / 捕获模式、6 位验证码、模板占位符、生成与核对日志大框）；`POST /auth/email/code` 出参扩展 `delivered` / `channel` / `expiresInSeconds` / `devCode`；**宿舍与用户管理**（宿舍 UID、归档、拉人 / 移出 / 转让 / 建号 / 禁用 / 重置密码）；**账单审计**（按宿舍分组、`admin_edit` commit、标签、`rewrite` 重写历史、`admin_audit.json`）。新增 §11–§13 |
+| 2026-11-28 | P13：信息架构收敛（侧栏只保留「宿舍与用户 / 账单审计」，旧 `#/dorms`、`#/users`、`#/expenses` 自动跳到新页；概览 KPI 可点；数据文件带用途）；`overview` 新增 `system` / `dataFiles`；`endpoints` 新增 `desc` / `audience`（`EndpointCatalog`，85 条全登记）；新增 **Web 终端** `GET/POST /admin/terminal`（§14） |

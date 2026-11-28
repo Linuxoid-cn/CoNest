@@ -22,6 +22,11 @@ data class StoredUser(
     val passwordHash: String = "",
     val createdAt: String = "",
     val updatedAt: String = "",
+    /** 后台禁用：登录直接 `1004`，已有令牌仍然可用（令牌无状态，见 README）。 */
+    val disabled: Boolean = false,
+    val disabledAt: String? = null,
+    /** 最近一次登录成功的时间（后台用户详情展示用）。 */
+    val lastLoginAt: String? = null,
 )
 
 /** `profiles.json` 的顶层结构。 */
@@ -72,13 +77,14 @@ class ProfileStore(dataDir: File) {
     fun all(): List<StoredUser> = users
 
     @Synchronized
-    fun create(email: String, nickname: String, password: String): StoredUser {
+    fun create(email: String, nickname: String, password: String, school: String? = null): StoredUser {
         val now = OffsetDateTime.now().toString()
         val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
         val user = StoredUser(
             id = UserIds.of(email),
             email = email.trim().lowercase(),
             nickname = nickname.trim(),
+            school = school?.trim()?.takeIf { it.isNotEmpty() },
             passwordSalt = Base64.getEncoder().encodeToString(salt),
             passwordHash = hashPassword(password, salt),
             createdAt = now,
@@ -97,6 +103,48 @@ class ProfileStore(dataDir: File) {
         users = users.map { if (it.id == current.id) updated else it }
         persist()
         return updated
+    }
+
+    /** 后台：改昵称 / 学校（`null` = 不改；学校传空串 = 清空）。 */
+    @Synchronized
+    fun patchProfile(email: String, nickname: String?, school: String?): StoredUser? =
+        update(email) { user ->
+            user.copy(
+                nickname = nickname?.trim()?.takeIf { it.isNotEmpty() } ?: user.nickname,
+                school = when {
+                    school == null -> user.school
+                    school.isBlank() -> null
+                    else -> school.trim()
+                },
+            )
+        }
+
+    /** 后台：禁用 / 启用（禁用后登录返回 `1004`，已有令牌不追溯吊销）。 */
+    @Synchronized
+    fun setDisabled(email: String, disabled: Boolean): StoredUser? =
+        update(email) { user ->
+            user.copy(
+                disabled = disabled,
+                disabledAt = if (disabled) OffsetDateTime.now().toString() else null,
+            )
+        }
+
+    /** 后台：重置密码（PBKDF2 重新加盐）。 */
+    @Synchronized
+    fun resetPassword(email: String, password: String): StoredUser? {
+        val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+        return update(email) { user ->
+            user.copy(
+                passwordSalt = Base64.getEncoder().encodeToString(salt),
+                passwordHash = hashPassword(password, salt),
+            )
+        }
+    }
+
+    /** 登录成功时记一笔时间（失败不记，避免刷日志）。 */
+    @Synchronized
+    fun touchLogin(email: String) {
+        update(email) { it.copy(lastLoginAt = OffsetDateTime.now().toString()) }
     }
 
     /** 校验密码（PBKDF2 摘要比对，定长比较）。 */

@@ -96,6 +96,60 @@
     <path d="M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6Z"></path>
   </symbol>
 
+  <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="5.5" width="18" height="13" rx="2.5"></rect>
+    <path d="m4 7.5 8 5.5 8-5.5"></path>
+  </symbol>
+
+  <symbol id="i-ledger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 3.5h11.5A2.5 2.5 0 0 1 19 6v14.5H7A2 2 0 0 1 5 18.5v-15Z"></path>
+    <path d="M9 8h6M9 11.5h6M9 15h4"></path>
+  </symbol>
+
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5.5v13M5.5 12h13"></path>
+  </symbol>
+
+  <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16.5 3.5 20.5 7.5 8 20H4v-4L16.5 3.5Z"></path>
+  </symbol>
+
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="8" r="3.5"></circle>
+    <path d="m10.5 10.5 8 8M16 16l2-2M18 18l2-2"></path>
+  </symbol>
+
+  <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 4h7.5L20 12.5 12.5 20 4 11.5V4Z"></path>
+    <path d="M7.5 7.5h.01"></path>
+  </symbol>
+
+  <symbol id="i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="8.5"></circle>
+    <path d="m6 18 12-12"></path>
+  </symbol>
+
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="8.5" r="3"></circle>
+    <path d="M3.5 19c0-2.8 2.5-4.6 5.5-4.6s5.5 1.8 5.5 4.6"></path>
+    <path d="M16 5.8a3 3 0 0 1 0 5.4M17.5 14.8c1.9.5 3 2.1 3 4.2"></path>
+  </symbol>
+
+  <symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 4h11l5 5v11H4V4Z"></path>
+    <path d="M8 4v6h8V4M8 20v-6h8v6"></path>
+  </symbol>
+
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20.5 3.5 3.5 10.5l6.5 2.5 2.5 6.5 8-16Z"></path>
+    <path d="m10 13 4.5-4.5"></path>
+  </symbol>
+
+  <symbol id="i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect>
+    <path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5"></path>
+  </symbol>
+
   <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <rect x="9" y="9" width="11" height="11" rx="2.5"></rect>
     <path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4H6.5A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"></path>
@@ -157,36 +211,46 @@
   </div>
 
   <nav class="nav" aria-label="主导航">
+    <span class="nav-group">数据</span>
     <a class="nav-item" href="#/overview" data-route="overview">
       <svg class="icon" aria-hidden="true"><use href="#i-overview"></use></svg>
       <span class="nav-label">概览</span>
       <span class="nav-tip">概览</span>
     </a>
-    <a class="nav-item" href="#/dorms" data-route="dorms">
-      <svg class="icon" aria-hidden="true"><use href="#i-dorm"></use></svg>
-      <span class="nav-label">宿舍</span>
-      <span class="nav-tip">宿舍</span>
+    <a class="nav-item" href="#/members" data-route="members">
+      <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+      <span class="nav-label">宿舍与用户</span>
+      <span class="nav-tip">宿舍与用户</span>
     </a>
-    <a class="nav-item" href="#/expenses" data-route="expenses">
-      <svg class="icon" aria-hidden="true"><use href="#i-expense"></use></svg>
-      <span class="nav-label">账单</span>
-      <span class="nav-tip">账单</span>
-    </a>
-    <a class="nav-item" href="#/users" data-route="users">
-      <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
-      <span class="nav-label">用户</span>
-      <span class="nav-tip">用户</span>
+    <a class="nav-item" href="#/ledger" data-route="ledger">
+      <svg class="icon" aria-hidden="true"><use href="#i-ledger"></use></svg>
+      <span class="nav-label">账单审计</span>
+      <span class="nav-tip">账单审计</span>
     </a>
     <a class="nav-item" href="#/audit" data-route="audit">
       <svg class="icon" aria-hidden="true"><use href="#i-audit"></use></svg>
-      <span class="nav-label">审计日志</span>
-      <span class="nav-tip">审计日志</span>
+      <span class="nav-label">宿舍审计</span>
+      <span class="nav-tip">宿舍审计</span>
     </a>
+    <a class="nav-item" href="#/mail" data-route="mail">
+      <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+      <span class="nav-label">邮箱系统</span>
+      <span class="nav-tip">邮箱系统</span>
+    </a>
+
+    <span class="nav-group">开发</span>
     <a class="nav-item" href="#/endpoints" data-route="endpoints">
       <svg class="icon" aria-hidden="true"><use href="#i-endpoint"></use></svg>
       <span class="nav-label">接口实验室</span>
       <span class="nav-tip">接口实验室</span>
     </a>
+    <a class="nav-item" href="#/terminal" data-route="terminal">
+      <svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg>
+      <span class="nav-label">终端</span>
+      <span class="nav-tip">终端</span>
+    </a>
+
+    <span class="nav-group">系统</span>
     <a class="nav-item" href="#/schools" data-route="schools">
       <svg class="icon" aria-hidden="true"><use href="#i-school"></use></svg>
       <span class="nav-label">学校名单</span>
@@ -246,5 +310,7 @@
 <div class="toast-stack" id="toastStack" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>
+<!-- 运营后台扩展页（邮箱系统 / 宿舍与用户 / 账单审计）：复用 app.js 的工具函数与路由表 -->
+<script src="admin-extras.js"></script>
 </body>
 </html>

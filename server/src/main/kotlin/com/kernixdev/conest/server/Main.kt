@@ -4,16 +4,22 @@ import com.kernixdev.conest.server.auth.TokenService
 import com.kernixdev.conest.server.config.ServerConfig
 import com.kernixdev.conest.server.http.Routes
 import com.kernixdev.conest.server.http.Router
+import com.kernixdev.conest.server.service.AdminOpsService
 import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
+import com.kernixdev.conest.server.service.MailService
 import com.kernixdev.conest.server.service.MeService
 import com.kernixdev.conest.server.service.SchoolService
+import com.kernixdev.conest.server.service.SystemInfoService
+import com.kernixdev.conest.server.service.TerminalService
+import com.kernixdev.conest.server.store.AdminAuditStore
 import com.kernixdev.conest.server.store.DormEventStore
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
 import com.kernixdev.conest.server.store.IdempotencyStore
+import com.kernixdev.conest.server.store.MailStore
 import com.kernixdev.conest.server.store.ProfileStore
 import com.sun.net.httpserver.HttpServer
 import java.net.BindException
@@ -43,23 +49,36 @@ fun main() {
     val idempotency = IdempotencyStore(config.dataDir)
     // 宿舍管理审计（append-only，客户端只读）
     val events = DormEventStore(config.dataDir)
+    // 邮件系统（SMTP 配置 + 模板 + 验证码 + 全量日志）
+    val mailStore = MailStore(config.dataDir)
+    // 运营后台操作留痕（append-only，与宿舍审计分开存）
+    val adminAudit = AdminAuditStore(config.dataDir)
 
     // 令牌密钥落盘：重启后旧 token 仍然有效
     val tokens = TokenService(TokenService.loadOrCreateSecret(config.dataDir), config.tokenTtlMinutes)
 
     // 业务层
-    val authService = AuthService(profiles, tokens)
+    val mailService = MailService(mailStore, profiles, adminAudit)
+    val authService = AuthService(profiles, tokens, mailService)
     val meService = MeService(profiles, config)
     val dormService = DormService(dorms, profiles, events)
     val expenseService = ExpenseService(dorms, expenses, profiles, idempotency)
     val schoolService = SchoolService()
+    val opsService = AdminOpsService(dorms, profiles, expenses, adminAudit)
 
     // 路由
     val router = Router(tokens, profiles)
     // 仪表盘的启动时间 = 装配完成、即将 listen 的时刻
     val startedAt = OffsetDateTime.now()
-    val adminService = AdminService(config, startedAt, profiles, dorms, expenses, events, router)
-    Routes.register(router, authService, meService, dormService, expenseService, schoolService, adminService)
+    val systemInfo = SystemInfoService(config, startedAt)
+    val terminalService = TerminalService(config, systemInfo, adminAudit)
+    val adminService = AdminService(
+        config, startedAt, profiles, dorms, expenses, events, mailStore, adminAudit, systemInfo, router,
+    )
+    Routes.register(
+        router, authService, meService, dormService, expenseService, schoolService,
+        adminService, mailService, opsService, terminalService,
+    )
 
     val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "conest-http").apply { isDaemon = false }

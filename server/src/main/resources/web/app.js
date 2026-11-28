@@ -33,7 +33,7 @@ const AUDIT_LABELS = {
 /** 接口 scope → 中文分组名（数组顺序即渲染顺序） */
 const SCOPES = [
   ['auth', '认证'], ['me', '个人资料'], ['dorm', '宿舍'], ['term', '学期'], ['invite', '邀请码'],
-  ['audit', '审计'], ['expense', '账单'], ['school', '学校名单'], ['admin', '管理'],
+  ['audit', '审计'], ['expense', '账单'], ['school', '学校名单'], ['mail', '邮箱系统'], ['admin', '管理'],
   ['realtime', '实时通道'],
 ];
 const SCOPE_LABEL = SCOPES.reduce((acc, p) => { acc[p[0]] = p[1]; return acc; }, {});
@@ -305,11 +305,16 @@ function runPage(view, fn) {
 
 /* ── 07 通用片段 ───────────────────────────────────────────────────── */
 
-/** KPI / 统计卡：大数字 + 12px 说明；textValue=true 时数字降一档（文本型指标） */
-function statCard(iconName, label, value, note, textValue) {
-  return `<section class="card kpi"><div class="kpi-label">${icon(iconName)}<span>${esc(label)}</span></div>` +
+/** KPI / 统计卡：大数字 + 12px 说明；`href` 存在时整卡可点（跳到对应页面） */
+function statCard(iconName, label, value, note, textValue, href) {
+  const inner = `<div class="kpi-label">${icon(iconName)}<span>${esc(label)}</span></div>` +
     `<div class="kpi-value${textValue ? ' is-text' : ''}">${esc(value)}</div>` +
-    `<div class="kpi-note">${note || ''}</div></section>`;
+    `<div class="kpi-note">${note || ''}</div>`;
+  if (href) {
+    return `<a class="card kpi kpi-link" href="${esc(href)}">${inner}` +
+      `<span class="kpi-go" aria-hidden="true">${icon('chevron-right')}</span></a>`;
+  }
+  return `<section class="card kpi">${inner}</section>`;
 }
 
 function infoRow(key, value, mono) {
@@ -450,6 +455,9 @@ function overviewEventRow(e) {
     `<span class="plain-time">${esc(relTime(e.createdAt))}</span></div>`;
 }
 
+/** 打开终端并定位到某个目录（系统页 / 数据文件都用它） */
+const terminalHref = (dir) => '#/terminal' + (dir ? '?cwd=' + encodeURIComponent(dir) : '');
+
 async function renderOverview(view, token) {
   view.innerHTML = skeletonCards(4) + skeletonTable(4, 4);
   const d = await api(API + '/admin/overview');
@@ -459,34 +467,40 @@ async function renderOverview(view, token) {
   const counts = d.counts || {};
   const series = Array.isArray(d.series) ? d.series : [];
   const events = Array.isArray(d.recentEvents) ? d.recentEvents : [];
-  const stores = Array.isArray(d.stores) ? d.stores : [];
+  const files = Array.isArray(d.dataFiles) ? d.dataFiles : [];
+  const sys = d.system || {};
   const sumMinor = series.reduce((a, s) => a + (Number(s.amountMinor) || 0), 0);
   const sumCount = series.reduce((a, s) => a + (Number(s.count) || 0), 0);
   const maxCount = Math.max(1, series.reduce((a, s) => Math.max(a, Number(s.count) || 0), 0));
 
-  const storeCells = stores.map((s) => `<div class="store${s.exists ? '' : ' is-missing'}">` +
-    `<span class="store-name" title="${esc(s.path)}">${esc(s.name)}</span>` +
-    `<span class="store-size">${s.exists ? esc(fmtBytes(s.sizeBytes)) : '缺失'}</span></div>`).join('');
+  const fileChips = files.map((f) => `<a class="dir-chip${f.exists ? '' : ' is-missing'}" ` +
+    `href="${esc(terminalHref(d.dataDir))}" title="${esc(f.purpose)} · ${esc(f.path)}">` +
+    `<span class="mono">${esc(f.name)}</span><span class="dir-size">${f.exists ? esc(fmtBytes(f.sizeBytes)) : '缺失'}</span></a>`
+  ).join('');
 
   view.innerHTML = `
     <section class="kpi-grid">
-      ${statCard('user', '用户', fmtInt(counts.users), 'profiles.json · 已注册账号')}
-      ${statCard('dorm', '宿舍', fmtInt(counts.dorms), 'dorms.json · 含历史宿舍')}
+      ${statCard('user', '用户', fmtInt(counts.users), '账号 / 昵称 / 禁用 · 点开管理', '', '#/members')}
+      ${statCard('dorm', '宿舍', fmtInt(counts.dorms), '按宿舍分组管理用户 · 点开', '', '#/members')}
       ${statCard('expense', '账单', fmtInt(counts.expenses),
-        `近 14 天 <span class="num">${esc(money(sumMinor, 'CNY'))}</span> · ${fmtInt(counts.commits)} 个版本`)}
-      ${statCard('audit', '审计事件', fmtInt(counts.auditEvents), 'dorm_events.json · 只读留痕')}
+        `${fmtInt(counts.commits)} 个 commit · 点开审计`, '', '#/ledger')}
+      ${statCard('key', '邮箱验证码', fmtInt(counts.mailCodes),
+        `邮件日志 ${fmtInt(counts.mailLogs)} 条 · 点开邮箱系统`, '', '#/mail')}
+      ${statCard('audit', '审计事件', fmtInt((counts.auditEvents || 0) + (counts.adminAuditEvents || 0)),
+        `宿舍 ${fmtInt(counts.auditEvents)} · 后台 ${fmtInt(counts.adminAuditEvents)}`, '', '#/audit')}
     </section>
 
     <div class="grid-2">
       <section class="card">
         <div class="card-head"><span class="card-title">近 14 天记账</span>
-          <span class="card-hint">${fmtInt(sumCount)} 笔 · ${esc(money(sumMinor, 'CNY'))}</span></div>
+          <a class="card-hint" href="#/ledger">查看账单审计 →</a></div>
         <div class="chart-body">${chartHtml(series, maxCount)}</div>
+        <div class="chart-foot">${fmtInt(sumCount)} 笔 · ${esc(money(sumMinor, 'CNY'))}</div>
       </section>
 
       <section class="card">
         <div class="card-head"><span class="card-title">最近审计</span>
-          <a class="card-hint" href="#/audit">查看全部</a></div>
+          <a class="card-hint" href="#/audit">宿舍审计 →</a></div>
         ${events.length
           ? `<div class="list-plain">${events.slice(0, 8).map(overviewEventRow).join('')}</div>`
           : emptyHtml('还没有审计事件', '创建宿舍、改名、移除成员等操作都会记一条', 'inbox')}
@@ -495,170 +509,27 @@ async function renderOverview(view, token) {
 
     <section class="card">
       <div class="card-head"><span class="card-title">系统</span>
-        <span class="card-hint">v${esc(d.version || '—')} · 启动于 ${esc(fmtDateTime(d.startedAt))}</span></div>
-      <div class="info-list">
-        ${infoRow('版本', 'v' + (d.version || '—'))}
-        ${infoRow('运行时长', d.uptime || fmtUptime(d.uptimeSeconds))}
-        ${infoRow('监听端口', `${d.host || '—'}:${d.port === undefined ? '—' : d.port}`)}
-        ${infoRow('数据目录', d.dataDir || '—', true)}
+        <a class="card-hint" href="#/system">系统状态 →</a></div>
+      <div class="grid-2">
+        <div class="info-list">
+          ${infoRow('发行版', sys.osPretty || sys.osName || '—')}
+          ${infoRow('内核', sys.kernel || '—', true)}
+          ${infoRow('终端', [sys.terminal, sys.shell].filter(Boolean).join(' · ') || '—', true)}
+          ${infoRow('运行时长', d.uptime || fmtUptime(d.uptimeSeconds))}
+          ${infoRow('容器 / 用户', (sys.containerized ? 'Docker 容器' : '宿主机') + ' · ' + (sys.user || '—'))}
+          ${infoRow('数据目录', d.dataDir || '—', true)}
+        </div>
+        <div>
+          <div class="field-label" style="margin-bottom:8px">数据文件（点开在终端里看）</div>
+          <div class="dir-grid">${fileChips}</div>
+          <div class="form-actions">
+            <span class="card-hint">共 ${fmtInt(files.length)} 份文件 · ${fmtInt(files.filter((f) => f.exists).length)} 份存在</span>
+            <span class="spacer"></span>
+            <a class="btn btn-sm" href="${esc(terminalHref(d.dataDir))}">${icon('terminal')}打开终端</a>
+          </div>
+        </div>
       </div>
-      <div class="store-grid">${storeCells}</div>
     </section>`;
-}
-
-/* ── 09 页面：宿舍 ─────────────────────────────────────────────────── */
-
-const dormsState = { items: [], next: null, total: 0 };
-const DORM_COLUMNS = [
-  { label: '名称' }, { label: '邀请码' }, { label: '宿舍长' },
-  { label: '成员数', cls: 'col-right' }, { label: '学期数', cls: 'col-right' }, { label: '创建时间' },
-];
-
-function dormRow(d) {
-  const copy = d.inviteCode
-    ? `<button class="copy-btn" type="button" data-copy="${esc(d.inviteCode)}" ` +
-      `aria-label="复制邀请码" title="复制邀请码">${icon('copy')}</button>`
-    : '';
-  return `<tr>
-      <td class="cell-strong">${esc(d.name || '—')}</td>
-      <td><span class="copy-cell"><code class="mono">${esc(d.inviteCode || '—')}</code>${copy}</span></td>
-      <td>${esc(d.leaderName || '—')}</td>
-      <td class="col-num">${esc(d.memberCount === undefined ? '—' : d.memberCount)}</td>
-      <td class="col-num">${esc(d.termsCount === undefined ? '—' : d.termsCount)}</td>
-      <td class="nowrap dim">${esc(fmtDateTime(d.createdAt))}</td>
-    </tr>`;
-}
-
-function paintDorms(view) {
-  const rows = dormsState.items.filter((d) => matchQuery(searchQuery, [d.name, d.inviteCode, d.leaderName]));
-  view.innerHTML = `<section class="card">
-      <div class="card-head"><span class="card-title">宿舍列表</span>
-        <span class="card-hint">${fmtInt(dormsState.total)} 个宿舍</span></div>
-      ${rows.length
-        ? tableHtml(DORM_COLUMNS, rows, dormRow)
-        : emptyHtml(searchQuery ? '没有匹配的宿舍' : '还没有宿舍',
-          searchQuery ? '换个关键词试试（名称 / 邀请码 / 宿舍长）' : '宿舍创建后会出现在这里', 'dorm')}
-      ${listFoot(dormsState, rows.length)}
-    </section>`;
-  wireList(view, () => runPage(view, () => loadList(dormsList, view, viewToken, true)));
-}
-
-const dormsList = {
-  state: dormsState,
-  paint: (v) => paintDorms(v),
-  path: (s, cursor) => `${API}/admin/dorms?limit=50${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
-};
-
-async function renderDorms(view, token) {
-  view.innerHTML = skeletonTable(6);
-  await loadList(dormsList, view, token, false);
-}
-
-/* ── 10 页面：账单 ─────────────────────────────────────────────────── */
-
-const expensesState = { items: [], next: null, total: 0, status: '' };
-const EXPENSE_COLUMNS = [
-  { label: '时间' }, { label: '宿舍' }, { label: '说明' }, { label: '类别' },
-  { label: '金额', cls: 'col-right' }, { label: '状态' }, { label: '版本' },
-];
-
-function expenseRow(it) {
-  const revoked = it.status === 'revoked';
-  return `<tr${revoked ? ' class="is-revoked"' : ''}>
-      <td class="nowrap mono">${esc(fmtDateTime(it.occurredAt || it.createdAt))}</td>
-      <td class="cell-trunc" title="${esc(it.dormName || '')}">${esc(it.dormName || '—')}</td>
-      <td class="cell-trunc" title="${esc(it.note || '')}">${it.note ? esc(it.note) : '<span class="dim">未填写</span>'}</td>
-      <td>${categoryPill(it.category)}</td>
-      <td class="col-num"><span class="amount">${esc(money(it.amountMinor, it.currency))}</span></td>
-      <td><span class="status"><span class="dot ${revoked ? 'dot-bad' : 'dot-ok'}"></span>${revoked ? '已作废' : '正常'}</span></td>
-      <td><span class="pill pill-ver">v${esc(it.version === undefined ? '—' : it.version)}</span></td>
-    </tr>`;
-}
-
-function paintExpenses(view) {
-  const rows = expensesState.items.filter((it) => matchQuery(searchQuery, [it.note, it.dormName, it.payerName]));
-  const seg = [['', '全部'], ['active', '正常'], ['revoked', '已作废']].map((p) =>
-    `<button type="button" data-status="${p[0]}" aria-pressed="${expensesState.status === p[0]}">${p[1]}</button>`
-  ).join('');
-  view.innerHTML = `<div class="tool-row">
-      <div class="segmented" role="group" aria-label="账单状态筛选">${seg}</div>
-      <span class="tool-count">共 ${fmtInt(expensesState.total)} 笔</span>
-      <span class="spacer"></span>
-      <span class="tool-count">已加载 ${expensesState.items.length} 条</span>
-    </div>
-    <section class="card">
-      ${rows.length
-        ? tableHtml(EXPENSE_COLUMNS, rows, expenseRow)
-        : emptyHtml(searchQuery ? '没有匹配的账单' : '还没有账单',
-          searchQuery ? '换个关键词试试（说明 / 宿舍 / 付款人）' : '客户端记一笔账后，这里会出现记录', 'expense')}
-      ${listFoot(expensesState, rows.length)}
-    </section>`;
-
-  $$('[data-status]', view).forEach((btn) => btn.addEventListener('click', () => {
-    const next = btn.getAttribute('data-status');
-    if (next === expensesState.status) return;
-    expensesState.status = next;
-    expensesState.items = [];
-    expensesState.next = null;
-    expensesState.total = 0;
-    runPage(view, () => renderExpenses(view, viewToken));
-  }));
-  wireList(view, () => runPage(view, () => loadList(expensesList, view, viewToken, true)));
-}
-
-const expensesList = {
-  state: expensesState,
-  paint: (v) => paintExpenses(v),
-  path: (s, cursor) => `${API}/admin/expenses?limit=50` +
-    (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') +
-    (s.status ? '&status=' + encodeURIComponent(s.status) : ''),
-};
-
-async function renderExpenses(view, token) {
-  view.innerHTML = skeletonTable(7);
-  await loadList(expensesList, view, token, false);
-}
-
-/* ── 11 页面：用户 ─────────────────────────────────────────────────── */
-
-const usersState = { items: [], next: null, total: 0 };
-const USER_COLUMNS = [{ label: '用户' }, { label: '邮箱' }, { label: '学校' }, { label: '所属宿舍' }];
-
-function userRow(u) {
-  const name = u.nickname || u.email || '未命名';
-  return `<tr>
-      <td><span class="avatar-cell">${avatarHtml(u.avatarUrl, name)}
-        <span class="cell-strong cell-trunc">${esc(name)}</span></span></td>
-      <td class="mono">${esc(u.email || '—')}</td>
-      <td class="cell-trunc">${u.school ? esc(u.school) : '<span class="dim">—</span>'}</td>
-      <td class="cell-trunc">${u.dormName ? esc(u.dormName) : '<span class="dim">未加入</span>'}</td>
-    </tr>`;
-}
-
-function paintUsers(view) {
-  const rows = usersState.items.filter((u) => matchQuery(searchQuery, [u.nickname, u.email, u.school, u.dormName]));
-  view.innerHTML = `<section class="card">
-      <div class="card-head"><span class="card-title">用户列表</span>
-        <span class="card-hint">${fmtInt(usersState.total)} 个账号</span></div>
-      ${rows.length
-        ? tableHtml(USER_COLUMNS, rows, userRow)
-        : emptyHtml(searchQuery ? '没有匹配的用户' : '还没有用户',
-          searchQuery ? '换个关键词试试（昵称 / 邮箱 / 学校）' : '客户端注册后会出现在这里', 'user')}
-      ${listFoot(usersState, rows.length)}
-    </section>`;
-  wireAvatars(view);
-  wireList(view, () => runPage(view, () => loadList(usersList, view, viewToken, true)));
-}
-
-const usersList = {
-  state: usersState,
-  paint: (v) => paintUsers(v),
-  path: (s, cursor) => `${API}/admin/users?limit=50${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
-};
-
-async function renderUsers(view, token) {
-  view.innerHTML = skeletonTable(4);
-  await loadList(usersList, view, token, false);
 }
 
 /* ── 12 页面：审计日志 ─────────────────────────────────────────────── */
@@ -748,9 +619,12 @@ function epRowHtml(it) {
   const attrs = clickable
     ? ` type="button" data-ep-path="${esc(it.path)}"`
     : ` title="${hasParam ? '含路径参数，需手工构造请求' : method + ' 请求需要请求体，不在预览范围'}"`;
+  const desc = it.desc || '（未登记说明）';
   return `<${tag} class="ep-row${clickable ? ' is-clickable' : ''}"${attrs}>` +
     `<span class="method method-${method.toLowerCase()}">${esc(method)}</span>` +
-    `<span class="ep-path" title="${esc(it.path)}">${esc(it.path)}</span>` +
+    `<span class="ep-main"><span class="ep-path" title="${esc(it.path)}">${esc(it.path)}</span>` +
+      `<span class="ep-desc${it.desc ? '' : ' is-missing'}">${esc(desc)}</span></span>` +
+    `<span class="ep-aud">${esc(it.audience || '')}</span>` +
     `<span class="ep-state"><span class="dot ${meta[0]}"></span>${esc(meta[1])}</span></${tag}>`;
 }
 
@@ -763,7 +637,11 @@ function scopeBlock(scope, items) {
 }
 
 function paintEndpoints(view) {
-  const items = endpointsCache || [];
+  const needle = String(searchQuery || '').trim().toLowerCase();
+  const all = endpointsCache || [];
+  const items = needle
+    ? all.filter((it) => matchQuery(needle, [it.path, it.method, it.desc, it.audience, it.scope]))
+    : all;
   const groups = {};
   items.forEach((it) => {
     const scope = it.scope || 'other';
@@ -776,7 +654,7 @@ function paintEndpoints(view) {
   });
 
   view.innerHTML = `<div class="tool-row">
-      <span class="tool-count">共 ${items.length} 条接口 · 点击 GET 行预览响应</span>
+      <span class="tool-count">共 ${items.length} 条接口${needle ? '（已按关键词过滤）' : ''} · 点击 GET 行预览响应</span>
       <span class="spacer"></span>
       <div class="legend">
         <span class="status"><span class="dot dot-ok"></span>可用</span>
@@ -784,7 +662,9 @@ function paintEndpoints(view) {
         <span class="status"><span class="dot dot-bad"></span>未实现</span>
       </div>
     </div>
-    ${keys.map((k) => scopeBlock(k, groups[k])).join('\n')}`;
+    ${keys.length
+      ? keys.map((k) => scopeBlock(k, groups[k])).join('\n')
+      : emptyHtml(needle ? '没有匹配的接口' : '没有接口', needle ? '换个关键词（路径 / 用途 / 调用方）' : '路由表为空', 'endpoint')}`;
 
   $$('.ep-row.is-clickable', view).forEach((row) => {
     row.addEventListener('click', () => runPage(view, () => toggleEndpoint(view, row)));
@@ -899,13 +779,14 @@ function healthBoxHtml(probe) {
 }
 
 async function renderSystem(view, token) {
-  view.innerHTML = skeletonCards(3) + skeletonTable(4, 4);
+  view.innerHTML = skeletonCards(3) + skeletonTable(4, 5);
   const d = await api(API + '/admin/overview');
   if (token !== viewToken) return;
   const probe = await probeHealth();
   if (token !== viewToken) return;
 
-  const stores = Array.isArray(d.stores) ? d.stores : [];
+  const sys = d.system || {};
+  const files = Array.isArray(d.dataFiles) ? d.dataFiles : [];
   const routes = Array.isArray(d.routes) ? d.routes : [];
   const methodCount = routes.reduce((acc, r) => {
     const m = String(r.method || '').toUpperCase();
@@ -914,28 +795,70 @@ async function renderSystem(view, token) {
   }, {});
   const methodLine = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
     .filter((m) => methodCount[m]).map((m) => `${m} ${methodCount[m]}`).join(' · ');
+  const dataDir = d.dataDir || sys.dataDir || '';
 
-  const storeRows = stores.map((s) => `<tr${s.exists ? '' : ' class="is-revoked"'}>
-      <td class="mono cell-strong">${esc(s.name)}</td>
-      <td class="mono cell-trunc" title="${esc(s.path)}">${esc(s.path)}</td>
-      <td class="col-num">${s.exists ? esc(fmtBytes(s.sizeBytes)) : '—'}</td>
-      <td><span class="status"><span class="dot ${s.exists ? 'dot-ok' : 'dot-bad'}"></span>${s.exists ? '存在' : '缺失'}</span></td>
+  const fileRows = files.map((f) => `<tr${f.exists ? '' : ' class="is-revoked"'}>
+      <td><span class="tag">${esc(f.group || '—')}</span></td>
+      <td class="mono cell-strong">${esc(f.name)}</td>
+      <td class="cell-trunc" title="${esc(f.purpose)}">${esc(f.purpose)}</td>
+      <td class="mono cell-trunc" title="${esc(f.path)}">${esc(f.path)}</td>
+      <td class="col-num">${f.exists ? esc(fmtBytes(f.sizeBytes)) : '—'}</td>
+      <td><span class="status"><span class="dot ${f.exists ? 'dot-ok' : 'dot-bad'}"></span>${f.exists ? '存在' : '缺失'}</span></td>
+      <td class="col-right"><a class="btn btn-sm" href="${esc(terminalHref(dataDir))}" title="在终端里打开所在目录">${icon('terminal')}终端</a></td>
     </tr>`).join('');
+
+  const envRows = [
+    infoRow('主机名', sys.hostname || '—'),
+    infoRow('发行版', sys.osPretty || sys.osName || '—'),
+    infoRow('版本', sys.osVersion || '—'),
+    infoRow('内核', sys.kernel || '—', true),
+    infoRow('架构', sys.arch || '—', true),
+    infoRow('容器', sys.containerized ? 'Docker（容器内 shell）' : '宿主机进程'),
+    infoRow('用户 / 主目录', (sys.user || '—') + ' · ' + (sys.home || '—'), true),
+    infoRow('工作目录', sys.cwd || '—', true),
+    infoRow('时区 / Locale', (sys.timezone || '—') + ' · ' + (sys.locale || '—')),
+  ].join('');
+
+  const runRows = [
+    infoRow('服务运行时长', d.uptime || fmtUptime(d.uptimeSeconds)),
+    infoRow('启动时间', fmtDateTime(d.startedAt)),
+    infoRow('系统运行时长', sys.osUptime || '—（读不到 /proc/uptime）'),
+    infoRow('监听地址', `${d.host || '—'}:${d.port === undefined ? '—' : d.port}`),
+    infoRow('数据目录', dataDir || '—', true),
+    infoRow('数据目录可写', sys.dataDirWritable ? '是' : '否'),
+    infoRow('JVM', (sys.javaVersion || '—') + ' · ' + (sys.javaVendor || '—'), true),
+    infoRow('CPU / 堆内存', `${sys.processors || '—'} 核 · 已用 ${fmtBytes(sys.heapUsedBytes)} / 上限 ${fmtBytes(sys.heapMaxBytes)}`),
+  ].join('');
 
   view.innerHTML = `
     <div class="grid-3">
-      ${statCard('system', '运行时长', esc(d.uptime || fmtUptime(d.uptimeSeconds)), '启动于 ' + esc(fmtDateTime(d.startedAt)), true)}
-      ${statCard('endpoint', '监听地址', `${d.host || '—'}:${d.port === undefined ? '—' : d.port}`, '默认仅监听 127.0.0.1', true)}
-      ${statCard('audit', '路由总数', fmtInt(routes.length), esc(methodLine || '—'))}
+      ${statCard('system', '运行时长', d.uptime || fmtUptime(d.uptimeSeconds), '启动于 ' + fmtDateTime(d.startedAt), true)}
+      ${statCard('terminal', '终端', (sys.terminal || '—') + ' · ' + (sys.shell || '—'), sys.shellVersion || '容器内 shell', true)}
+      ${statCard('endpoint', '路由', fmtInt(routes.length), methodLine || '—')}
+    </div>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head"><span class="card-title">运行环境</span>
+          <a class="card-hint" href="${esc(terminalHref(sys.cwd))}">打开终端 →</a></div>
+        <div class="info-list">${envRows}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="card-title">运行状态</span>
+          <span class="card-hint">v${esc(d.version || '—')}</span></div>
+        <div class="info-list">${runRows}</div>
+      </section>
     </div>
 
     <section class="card">
-      <div class="card-head"><span class="card-title">存储文件</span>
-        <span class="card-hint mono">${esc(d.dataDir || '—')}</span></div>
-      ${stores.length
-        ? `<div class="table-wrap"><table class="data"><thead><tr><th>文件</th><th>路径</th>
-             <th class="col-right">大小</th><th>状态</th></tr></thead><tbody>${storeRows}</tbody></table></div>`
-        : emptyHtml('没有存储文件信息', '服务端未返回 stores 字段', 'inbox')}
+      <div class="card-head"><span class="card-title">数据文件</span>
+        <span class="card-hint mono">${esc(dataDir || '—')}</span></div>
+      ${files.length
+        ? `<div class="table-wrap"><table class="data"><thead><tr>
+             <th>分组</th><th>文件</th><th>用途</th><th>绝对路径</th>
+             <th class="col-right">大小</th><th>状态</th><th></th></tr></thead>
+             <tbody>${fileRows}</tbody></table></div>`
+        : emptyHtml('没有数据文件信息', '服务端未返回 dataFiles 字段', 'inbox')}
     </section>
 
     <section class="card">
@@ -968,45 +891,36 @@ let searchQuery = '';
 
 const PAGES = {
   overview: {
-    title: '概览', subtitle: '服务端数据总线概况', search: false,
+    title: '概览', subtitle: '数据一览：卡片可点，直达对应页面', search: false,
     skeleton: () => skeletonCards(4) + skeletonTable(4, 4), render: renderOverview,
   },
-  dorms: {
-    title: '宿舍', subtitle: '全部宿舍、邀请码与成员规模', search: true,
-    skeleton: () => skeletonTable(6), render: renderDorms,
-    filter: (q) => { searchQuery = q; paintDorms($('#view')); },
-  },
-  expenses: {
-    title: '账单', subtitle: '最近账单记录、类别与作废状态', search: true,
-    skeleton: () => skeletonTable(7), render: renderExpenses,
-    filter: (q) => { searchQuery = q; paintExpenses($('#view')); },
-  },
-  users: {
-    title: '用户', subtitle: '账号、邮箱、学校与所属宿舍', search: true,
-    skeleton: () => skeletonTable(4), render: renderUsers,
-    filter: (q) => { searchQuery = q; paintUsers($('#view')); },
-  },
   audit: {
-    title: '审计日志', subtitle: '宿舍管理操作的只读留痕，按时间倒序', search: false,
+    title: '宿舍审计', subtitle: '宿舍内管理操作的只读留痕（改名 / 转让 / 移除 / 学期）', search: false,
     skeleton: () => skeletonTable(3, 6), render: renderAudit,
   },
   endpoints: {
-    title: '接口实验室', subtitle: '按模块分组的接口清单，GET 可直接预览', search: false,
+    title: '接口实验室', subtitle: '接口清单 + 用途说明，GET 可直接预览', search: true,
     skeleton: () => skeletonTable(3), render: renderEndpoints,
+    filter: (q) => { searchQuery = q; paintEndpoints($('#view')); },
   },
   schools: {
     title: '学校名单', subtitle: '中学与高校名单的版本信息', search: false,
     skeleton: () => skeletonCards(3), render: renderSchools,
   },
   system: {
-    title: '系统状态', subtitle: '运行时长、监听地址、存储文件与健康检查', search: false,
+    title: '系统状态', subtitle: '运行环境、数据文件、健康检查与终端入口', search: false,
     skeleton: () => skeletonCards(3) + skeletonTable(4, 4), render: renderSystem,
   },
 };
 
+/** 旧路由（P12 之前）：宿舍/用户/账单 已合并，保留链接不 404 */
+const LEGACY_ROUTES = { dorms: 'members', users: 'members', expenses: 'ledger' };
+
 function routeId() {
   const id = String(location.hash || '').replace(/^#\/?/, '').split('?')[0];
-  return PAGES[id] ? id : 'overview';
+  if (PAGES[id]) return id;
+  if (LEGACY_ROUTES[id]) return LEGACY_ROUTES[id];
+  return 'overview';
 }
 
 /** 侧边栏健康点 + 品牌版本号（顺带作为一次存活探测） */
