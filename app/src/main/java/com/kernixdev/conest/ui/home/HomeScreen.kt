@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,18 +14,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.config.AppConfig
 import com.kernixdev.conest.core.net.dto.DormDto
 import com.kernixdev.conest.core.net.dto.MeDto
+import com.kernixdev.conest.ui.common.AvatarBadge
+import com.kernixdev.conest.ui.common.Pill
+import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.theme.AppTheme
 import top.yukonga.miuix.kmp.basic.Button
@@ -39,7 +47,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 主页（P0）：标题栏 + 接口层自检卡片 + 宿舍占位卡片。
+ * 主页（P0/P3，P8 视觉重整）：问候 + 宿舍卡 + 运行环境卡。
  *
  * 背景是一层柔和的渐变光晕，单独用 [layerBackdrop] 记录，
  * 底部玻璃导航栏从这层采样，玻璃才有真实的模糊与折射。
@@ -58,6 +66,8 @@ fun HomeScreen(
     val base = scheme.background
     val glowA = lerp(base, Color(0xFF6EA8FF), if (isDark) 0.26f else 0.18f)
     val glowB = lerp(base, Color(0xFFB08CFF), if (isDark) 0.20f else 0.13f)
+
+    val me = (state as? HomeUiState.Ready)?.me
 
     Scaffold(
         topBar = { SmallTopAppBar(title = stringResource(R.string.app_name)) },
@@ -83,12 +93,15 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    DiagnosticsCard(state = state, onRetry = onRetry)
+                    GreetingHeader(me = me)
+
                     DormCard(
                         state = dormState,
                         onOpen = onOpenDorm,
                         onRefresh = onRefreshDorm,
                     )
+
+                    EnvironmentCard(state = state, onRetry = onRetry)
 
                     // 给悬浮的玻璃导航栏留出空间
                     Spacer(modifier = Modifier.height(96.dp))
@@ -98,46 +111,40 @@ fun HomeScreen(
     )
 }
 
-/** 接口层自检：环境 / 基地址 / 一次真实接口调用的状态。 */
+/** 问候行：加载完才有昵称，没加载完就只显示应用名，不闪空头像。 */
 @Composable
-private fun DiagnosticsCard(state: HomeUiState, onRetry: () -> Unit) {
-    Card {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.home_diagnostics_title))
-            Text(stringResource(R.string.home_env, AppConfig.environmentLabel))
-            Text(stringResource(R.string.home_base_url, AppConfig.apiBaseUrl))
-
-            when (state) {
-                HomeUiState.Loading -> Text(stringResource(R.string.home_state_loading))
-
-                is HomeUiState.Ready -> Text(
-                    stringResource(
-                        R.string.home_state_ready,
-                        state.me.nickname,
-                        state.me.email,
-                    ),
-                )
-
-                is HomeUiState.Failed -> {
-                    Text(stringResource(R.string.home_state_failed, state.message))
-                    Text(
-                        text = stringResource(R.string.action_retry),
-                        modifier = Modifier
-                            .clickable { onRetry() }
-                            .padding(vertical = 4.dp),
-                    )
-                }
-            }
+private fun GreetingHeader(me: MeDto?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarBadge(
+            nickname = me?.nickname ?: stringResource(R.string.app_name),
+            avatarUrl = me?.avatarUrl,
+            size = 44.dp,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = if (me != null) {
+                    stringResource(R.string.home_greeting, me.nickname)
+                } else {
+                    stringResource(R.string.app_name)
+                },
+                style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+                text = stringResource(R.string.home_greeting_sub),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }
 
-/** 宿舍卡（P3）：未加入时给入口，已加入时显示宿舍名 / 邀请码 / 成员数。 */
+/** 宿舍卡（P3）：未加入时给入口，已加入时突出宿舍名 + 邀请码 / 成员数。 */
 @Composable
 private fun DormCard(
     state: DormUiState,
@@ -150,46 +157,132 @@ private fun DormCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(stringResource(R.string.dorm_title))
+            SectionLabel(stringResource(R.string.dorm_title))
+
             when {
-                state.loading -> Text(stringResource(R.string.dorm_loading))
+                state.loading -> Text(
+                    text = stringResource(R.string.dorm_loading),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
 
                 state.loadError != null -> {
-                    Text(stringResource(R.string.dorm_load_failed, state.loadError))
-                    TextButton(
-                        text = stringResource(R.string.action_retry),
-                        onClick = onRefresh,
+                    Text(
+                        text = stringResource(R.string.dorm_load_failed, state.loadError),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
                     )
+                    TextButton(text = stringResource(R.string.action_retry), onClick = onRefresh)
                 }
 
                 dorm != null -> {
-                    Text(text = dorm.name)
-                    Text(text = stringResource(R.string.dorm_invite_short, dorm.inviteCode))
-                    Text(text = stringResource(R.string.dorm_member_count, dorm.memberCount))
+                    Text(
+                        text = dorm.name,
+                        style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(stringResource(R.string.dorm_invite_short, dorm.inviteCode))
+                        Pill(stringResource(R.string.dorm_member_count, dorm.memberCount))
+                    }
                     Button(
                         onClick = onOpen,
                         colors = ButtonDefaults.buttonColorsPrimary(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp),
+                            .padding(top = 2.dp),
                     ) {
                         Text(stringResource(R.string.dorm_action_detail))
                     }
                 }
 
                 else -> {
-                    Text(stringResource(R.string.dorm_empty_hint))
+                    Text(
+                        text = stringResource(R.string.dorm_empty_hint),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                     Button(
                         onClick = onOpen,
                         colors = ButtonDefaults.buttonColorsPrimary(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp),
+                            .padding(top = 2.dp),
                     ) {
                         Text(stringResource(R.string.dorm_action_manage))
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 运行环境卡：Mock/真实、接口地址、一次 `/me` 的结果。 */
+@Composable
+private fun EnvironmentCard(state: HomeUiState, onRetry: () -> Unit) {
+    Card {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionLabel(
+                    text = stringResource(R.string.home_diagnostics_title),
+                    modifier = Modifier.weight(1f),
+                )
+                Pill(
+                    text = if (AppConfig.useMockApi) {
+                        stringResource(R.string.home_env_mock)
+                    } else {
+                        stringResource(R.string.home_env_real)
+                    },
+                    containerColor = MiuixTheme.colorScheme.secondaryContainer,
+                    contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                text = AppConfig.apiBaseUrl,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+            )
+
+            when (state) {
+                HomeUiState.Loading -> Text(
+                    text = stringResource(R.string.home_state_loading),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+
+                is HomeUiState.Ready -> Text(
+                    text = stringResource(
+                        R.string.home_state_ready,
+                        state.me.nickname,
+                        state.me.email,
+                    ),
+                    style = MiuixTheme.textStyles.body2,
+                )
+
+                is HomeUiState.Failed -> {
+                    Text(
+                        text = stringResource(R.string.home_state_failed, state.message),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                    Text(
+                        text = stringResource(R.string.action_retry),
+                        modifier = Modifier
+                            .clickable { onRetry() }
+                            .padding(vertical = 2.dp),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
                 }
             }
         }

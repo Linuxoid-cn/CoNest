@@ -35,6 +35,10 @@
     <string name="home_state_failed">请求失败：%1$s</string>
     <string name="home_dorm_title">宿舍</string>
     <string name="home_dorm_body">还没有宿舍。创建宿舍 / 邀请码加入在 P3 阶段接入。</string>
+    <string name="home_greeting">你好，%1$s</string>
+    <string name="home_greeting_sub">和室友一起，把每一笔账记清楚</string>
+    <string name="home_env_mock">Mock 数据源</string>
+    <string name="home_env_real">真实后端</string>
 
     <!-- 宿舍（P3） -->
     <string name="dorm_title">宿舍</string>
@@ -83,6 +87,7 @@
 
     <!-- 选校（P3.5） -->
     <string name="school_type_title">选择学校类型</string>
+    <string name="school_type_hint">先选类型，再从离线名单里挑学校；名单可在线更新。</string>
     <string name="school_type_middle">中学</string>
     <string name="school_type_middle_desc">初中、高中与完全中学</string>
     <string name="school_type_university">大学</string>
@@ -92,6 +97,7 @@
     <string name="school_search_hint">搜索学校名称 / 省市</string>
     <string name="school_loading">正在加载名单…</string>
     <string name="school_empty">没有匹配的学校</string>
+    <string name="school_selected">已选</string>
     <string name="school_load_failed">名单加载失败：%1$s</string>
     <string name="school_source_builtin">内置名单 · %1$d 所</string>
     <string name="school_source_server">在线名单 v%1$d · %2$d 所</string>
@@ -124,7 +130,8 @@
     <string name="summary_error">统计失败：%1$s</string>
     <string name="summary_range">%1$s ~ %2$s</string>
     <string name="summary_empty">这段时间还没有账单</string>
-    <string name="summary_total">%1$s · %2$d 笔</string>
+    <string name="summary_count">%1$d 笔</string>
+    <string name="bills_list_section">账单记录</string>
     <string name="summary_term_fallback">本学期区间还没设置，先按「本月」统计。</string>
     <string name="summary_setup_term">去设置学期</string>
 
@@ -132,9 +139,11 @@
     <string name="expense_detail_title">账单详情</string>
     <string name="expense_detail_loading">正在加载账单…</string>
     <string name="expense_detail_error">账单加载失败：%1$s</string>
-    <string name="expense_detail_payer">付款人：%1$s</string>
-    <string name="expense_detail_time">时间：%1$s</string>
-    <string name="expense_detail_version">版本 v%1$d · 历史 %2$d 版</string>
+    <string name="expense_detail_payer_label">付款人</string>
+    <string name="expense_detail_time_label">时间</string>
+    <string name="expense_detail_history_label">历史</string>
+    <string name="expense_detail_history_value">%1$d 版</string>
+    <string name="expense_detail_version_pill">v%1$d</string>
     <string name="expense_detail_head_hash">链头 %1$s</string>
     <string name="expense_detail_edit">编辑</string>
     <string name="expense_detail_refresh">刷新</string>
@@ -142,13 +151,14 @@
     <string name="expense_history_loading">正在加载历史…</string>
     <string name="expense_history_error">历史加载失败：%1$s</string>
     <string name="expense_history_empty">还没有版本记录</string>
-    <string name="expense_history_row">v%1$d · %2$s · %3$s</string>
+    <string name="expense_history_who">%1$s · %2$s</string>
+    <string name="expense_version_badge">v%1$d</string>
     <string name="expense_history_fields">本次变更：%1$s</string>
     <string name="expense_op_create">创建</string>
     <string name="expense_op_edit">编辑</string>
-    <string name="expense_chain_checking">正在本地校验版本链…</string>
-    <string name="expense_chain_ok">本地链校验通过（%1$d 版）</string>
-    <string name="expense_chain_broken">第 %1$d 版校验失败，数据可能被改过</string>
+    <string name="expense_chain_checking_short">校验中…</string>
+    <string name="expense_chain_ok">链校验通过（%1$d 版）</string>
+    <string name="expense_chain_broken">第 %1$d 版校验失败</string>
 
     <!-- 新增 / 编辑账单（P5 + P6） -->
     <string name="expense_new_title">记一笔</string>
@@ -166,6 +176,7 @@
 
     <!-- 我的 -->
     <string name="profile_title">我的</string>
+    <string name="profile_account_section">账号信息</string>
     <string name="profile_nickname_label">昵称</string>
     <string name="profile_email_label">邮箱</string>
     <string name="profile_school_label">学校</string>

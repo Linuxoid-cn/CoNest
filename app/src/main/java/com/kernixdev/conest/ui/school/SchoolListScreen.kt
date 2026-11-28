@@ -5,10 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kernixdev.conest.R
@@ -31,15 +34,20 @@ import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.data.model.School
 import com.kernixdev.conest.data.model.SchoolType
 import com.kernixdev.conest.ui.common.AlphabetIndexBar
+import com.kernixdev.conest.ui.common.Pill
 import com.kernixdev.conest.ui.common.StatusEmptyCard
 import com.kernixdev.conest.ui.common.StatusErrorCard
 import com.kernixdev.conest.ui.common.StatusHintCard
-import com.kernixdev.conest.ui.theme.ErrorRed
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 名单里的一行：分组标题或学校。 */
@@ -91,6 +99,14 @@ fun SchoolListScreen(
                     if (type == SchoolType.Middle) R.string.school_picker_middle
                     else R.string.school_picker_university,
                 ),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = MiuixIcons.Back,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
             )
         },
         content = { paddingValues ->
@@ -109,6 +125,14 @@ fun SchoolListScreen(
                     useLabelAsPlaceholder = true,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = MiuixIcons.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    },
                 )
 
                 val count = if (type == SchoolType.Middle) meta.middleCount else meta.universityCount
@@ -120,6 +144,8 @@ fun SchoolListScreen(
                             stringResource(R.string.school_source_builtin, count)
                         },
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
 
@@ -150,11 +176,12 @@ fun SchoolListScreen(
                                 when (val row = rows[index]) {
                                     is SchoolRow.Header -> Text(
                                         text = row.letter,
+                                        style = MiuixTheme.textStyles.subtitle,
                                         color = MiuixTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .background(MiuixTheme.colorScheme.background)
-                                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                                            .padding(horizontal = 20.dp, vertical = 8.dp),
                                     )
 
                                     is SchoolRow.Item -> SchoolItem(
@@ -190,23 +217,43 @@ fun SchoolListScreen(
 
 @Composable
 private fun SchoolItem(school: School, selected: Boolean, onClick: () -> Unit) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = school.name,
-            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
-        )
-        val location = listOf(school.province, school.city)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" ")
-        if (location.isNotBlank()) {
-            Text(text = location)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = school.name,
+                style = MiuixTheme.textStyles.body1,
+                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val location = listOf(school.province, school.city)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" ")
+            if (location.isNotBlank()) {
+                Text(
+                    text = location,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        if (selected) {
+            Pill(
+                text = stringResource(R.string.school_selected),
+                containerColor = MiuixTheme.colorScheme.primaryContainer,
+                contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
+            )
         }
     }
 }

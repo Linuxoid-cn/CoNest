@@ -96,6 +96,15 @@
 - `TermValidationTest`（6 条）：日期解析、错误文案、区间顺序与 400 天边界、两个学期模板跨学年、模板自检。
 - 验收：`gradlew.bat :app:testDebugUnitTest` 全绿（19 条，0 失败 0 跳过），不需要模拟器。
 
+## P8 — 视觉统一（commit 待补）
+
+- 新增 `ui/common/Pieces`：`SectionLabel`（章节小标题）、`Pill`（状态/币种/邀请码胶囊）、`KeyValueRow`（详情键值行）、`SettingsRow`（左标签右值 + 箭头/文字操作）。
+- 九屏重排：登录（品牌圆标 + 卡片输入 + 主按钮）、主页（问候 + 宿舍主视觉 + 运行环境）、账单（统计大字 + 列表箭头）、账单详情（38sp 金额 + 键值行 + 版本徽章 + 校验胶囊）、记账/编辑（币种胶囊 + 34sp 金额输入 + 底部固定保存）、宿舍（邀请码大字 + 成员行 + 学期卡）、我的（头像主视觉 + 设置行 + 红色退出）、选校类型（图标卡）、名单（搜索图标 + 分组标题 + 已选胶囊）。
+- 子页面统一顶栏返回箭头，去掉底部「返回 / 返回主页」文字按钮；编辑页保存按钮固定在底部并避开手势条。
+- 深色模式复核：卡片、胶囊、渐变光晕对比度均正常（只跟随系统，不加开关）。
+- 顺带修：`Pill` 默认底色在浅色主题下几乎不可见（改 `secondaryContainer`）；邀请码字距 8sp → 4sp。
+- 验收：AVD 上逐屏截图核对浅色 + 深色；`assembleDebug` 通过；`testDebugUnitTest` 19 条仍全绿。
+
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

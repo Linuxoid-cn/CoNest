@@ -129,6 +129,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/school/SchoolListScreen.kt` | 名单：搜索 + 分组 + 索引条 + 来源提示 + 触发同步 + 加载失败重试 |
 | `ui/common/AlphabetIndexBar.kt` | 字母索引条（按下即跳转） |
 | `ui/common/StatusCards.kt` | 加载 / 空 / 错误三态的统一卡片（`StatusHintCard` / `StatusErrorCard` / `StatusEmptyCard`） |
+| `ui/common/Pieces.kt` | 设计小件：`SectionLabel` / `Pill` / `KeyValueRow` / `SettingsRow`（P8 视觉统一） |
 | `ui/common/AvatarBadge.kt` | 圆形头像（本地图 / 首字母），资料页与成员列表共用 |
 | `ui/profile/ProfileScreen.kt` | 头像、昵称弹窗、学校入口、退出登录 |
 | `ui/profile/ProfileViewModel.kt` | 昵称/头像/学校保存与会话同步 |

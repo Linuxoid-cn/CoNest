@@ -20,18 +20,23 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.kernixdev.conest.R
+import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 创建 / 加入宿舍（P3）：一屏两块，创建在上、加入在下。
+ * 创建 / 加入宿舍（P3，P8 视觉重整）：一屏两块，创建在上、加入在下。
  *
  * 一个用户只能属于一个宿舍，所以两个操作成功后都会直接进宿舍详情。
  */
@@ -47,7 +52,19 @@ fun DormSetupScreen(
     var code by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
-        topBar = { SmallTopAppBar(title = stringResource(R.string.dorm_setup_title)) },
+        topBar = {
+            SmallTopAppBar(
+                title = stringResource(R.string.dorm_setup_title),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = MiuixIcons.Back,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+            )
+        },
         content = { paddingValues ->
             Column(
                 modifier = Modifier
@@ -57,7 +74,12 @@ fun DormSetupScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.dorm_setup_hint))
+                Text(
+                    text = stringResource(R.string.dorm_setup_hint),
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
 
                 Card {
                     Column(
@@ -66,7 +88,7 @@ fun DormSetupScreen(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(stringResource(R.string.dorm_create_title))
+                        SectionLabel(stringResource(R.string.dorm_create_title))
                         TextField(
                             value = name,
                             onValueChange = { name = it.take(20) },
@@ -102,7 +124,7 @@ fun DormSetupScreen(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(stringResource(R.string.dorm_join_title))
+                        SectionLabel(stringResource(R.string.dorm_join_title))
                         TextField(
                             value = code,
                             onValueChange = { raw ->
@@ -136,13 +158,14 @@ fun DormSetupScreen(
                     }
                 }
 
-                state.formError?.let { message -> Text(text = message, color = ErrorRed) }
-
-                TextButton(
-                    text = stringResource(R.string.dorm_back_home),
-                    onClick = onBack,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                state.formError?.let { message ->
+                    Text(
+                        text = message,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        style = MiuixTheme.textStyles.body2,
+                        color = ErrorRed,
+                    )
+                }
             }
         },
     )

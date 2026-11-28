@@ -2,26 +2,33 @@ package com.kernixdev.conest.ui.auth
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
@@ -29,8 +36,9 @@ import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -39,11 +47,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val ErrorColor = ErrorRed
 
 /**
- * 登录 / 注册页（P1）。
+ * 登录 / 注册页（P1，P8 视觉重整）。
  *
  * 一页两态：`AuthMode.Login` 与 `AuthMode.Register`，切换不跳路由；
  * 登录成功后由根路由（`AppRoot`）根据会话状态自动进入主界面。
  *
+ * 视觉：品牌标题 → 一句说明 → 卡片里的输入 → 主按钮 → 底部切换。
  * 关于 `@Suppress("DEPRECATION")`：Miuix 目前只提供基于 `VisualTransformation` 的
  * TextField 重载来支持密码遮罩（新 API 走 `OutputTransformation` / SecureTextField，
  * 但 Miuix 还没暴露对应入口）。等库升级后一起迁移，行为不受影响。
@@ -54,108 +63,145 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = {
-            SmallTopAppBar(
-                title = stringResource(
-                    if (state.mode == AuthMode.Register) R.string.auth_register_title
-                    else R.string.auth_login_title,
-                ),
-            )
-        },
         content = { paddingValues ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // 品牌：小圆标 + 名称 + 一句说明
+                Surface(
+                    shape = CircleShape,
+                    color = MiuixTheme.colorScheme.primaryContainer,
+                    contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
+                    shadowElevation = 0.dp,
+                ) {
+                    Box(
+                        modifier = Modifier.size(52.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "C",
+                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.SemiBold),
+                )
                 Text(
                     text = stringResource(
                         if (state.mode == AuthMode.Register) R.string.auth_subtitle_register
                         else R.string.auth_subtitle_login,
                     ),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
 
-                AuthTextField(
-                    value = state.email,
-                    onValueChange = viewModel::onEmailChange,
-                    label = stringResource(R.string.auth_email),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
+                Spacer(modifier = Modifier.height(6.dp))
 
-                if (state.mode == AuthMode.Register || state.needCode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                // 输入区
+                Card {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         AuthTextField(
-                            value = state.code,
-                            onValueChange = viewModel::onCodeChange,
-                            label = stringResource(R.string.auth_code),
-                            modifier = Modifier.weight(1f),
+                            value = state.email,
+                            onValueChange = viewModel::onEmailChange,
+                            label = stringResource(R.string.auth_email),
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.NumberPassword,
+                                keyboardType = KeyboardType.Email,
                                 imeAction = ImeAction.Next,
                             ),
                         )
-                        TextButton(
-                            text = if (state.countdown > 0) {
-                                stringResource(R.string.auth_send_code_countdown, state.countdown)
+
+                        if (state.mode == AuthMode.Register || state.needCode) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AuthTextField(
+                                    value = state.code,
+                                    onValueChange = viewModel::onCodeChange,
+                                    label = stringResource(R.string.auth_code),
+                                    modifier = Modifier.weight(1f),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.NumberPassword,
+                                        imeAction = ImeAction.Next,
+                                    ),
+                                )
+                                TextButton(
+                                    text = if (state.countdown > 0) {
+                                        stringResource(R.string.auth_send_code_countdown, state.countdown)
+                                    } else {
+                                        stringResource(R.string.auth_send_code)
+                                    },
+                                    onClick = viewModel::sendCode,
+                                    enabled = state.canSendCode,
+                                )
+                            }
+                        }
+
+                        AuthTextField(
+                            value = state.password,
+                            onValueChange = viewModel::onPasswordChange,
+                            label = stringResource(R.string.auth_password),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = if (state.mode == AuthMode.Register) ImeAction.Next else ImeAction.Done,
+                            ),
+                            visualTransformation = if (state.passwordVisible) {
+                                VisualTransformation.None
                             } else {
-                                stringResource(R.string.auth_send_code)
+                                PasswordVisualTransformation()
                             },
-                            onClick = viewModel::sendCode,
-                            enabled = state.canSendCode,
+                            trailing = {
+                                Text(
+                                    text = stringResource(
+                                        if (state.passwordVisible) R.string.auth_hide_password
+                                        else R.string.auth_show_password,
+                                    ),
+                                    modifier = Modifier
+                                        .clickable { viewModel.togglePasswordVisible() }
+                                        .padding(horizontal = 4.dp),
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                            },
                         )
+
+                        if (state.mode == AuthMode.Register) {
+                            AuthTextField(
+                                value = state.nickname,
+                                onValueChange = viewModel::onNicknameChange,
+                                label = stringResource(R.string.auth_nickname),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            )
+                        }
                     }
                 }
 
-                AuthTextField(
-                    value = state.password,
-                    onValueChange = viewModel::onPasswordChange,
-                    label = stringResource(R.string.auth_password),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = if (state.mode == AuthMode.Register) ImeAction.Next else ImeAction.Done,
-                    ),
-                    visualTransformation = if (state.passwordVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailing = {
-                        Text(
-                            text = stringResource(
-                                if (state.passwordVisible) R.string.auth_hide_password
-                                else R.string.auth_show_password,
-                            ),
-                            modifier = Modifier
-                                .clickable { viewModel.togglePasswordVisible() }
-                                .padding(horizontal = 4.dp),
-                        )
-                    },
-                )
-
-                if (state.mode == AuthMode.Register) {
-                    AuthTextField(
-                        value = state.nickname,
-                        onValueChange = viewModel::onNicknameChange,
-                        label = stringResource(R.string.auth_nickname),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                state.error?.let { message ->
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.body2,
+                        color = ErrorColor,
                     )
                 }
-
-                state.error?.let { message ->
-                    Text(text = message, color = ErrorColor)
-                }
                 state.hint?.let { message ->
-                    Text(text = message, color = MiuixTheme.colorScheme.primary)
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
                 }
 
                 Button(
@@ -164,7 +210,7 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .height(50.dp),
                 ) {
                     Text(
                         text = if (state.submitting) {

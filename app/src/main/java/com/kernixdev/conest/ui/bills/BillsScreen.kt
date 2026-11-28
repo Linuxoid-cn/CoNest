@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
@@ -31,6 +33,8 @@ import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.data.model.SummaryPeriod
 import com.kernixdev.conest.ui.common.AvatarBadge
+import com.kernixdev.conest.ui.common.Pill
+import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.common.StatusEmptyCard
 import com.kernixdev.conest.ui.common.StatusErrorCard
 import com.kernixdev.conest.ui.common.StatusHintCard
@@ -47,6 +51,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -156,6 +161,10 @@ fun BillsScreen(
                             }
 
                             else -> {
+                                SectionLabel(
+                                    text = stringResource(R.string.bills_list_section),
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
                                 ExpenseListCard(items = state.items, onOpenExpense = onOpenExpense)
 
                                 state.error?.let { message ->
@@ -234,21 +243,37 @@ private fun SummaryCard(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     if (data.totals.isEmpty()) {
-                        Text(stringResource(R.string.summary_empty))
+                        Text(
+                            text = stringResource(R.string.summary_empty),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     } else {
                         data.totals.forEach { total ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(total.currency)
-                                Text(
-                                    text = stringResource(
-                                        R.string.summary_total,
-                                        ExpenseValidation.formatAmount(total.totalMinor, total.currency),
-                                        total.count,
-                                    ),
-                                )
+                                Pill(text = total.currency)
+                                Spacer(modifier = Modifier.weight(1f))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = ExpenseValidation.formatAmount(
+                                            total.totalMinor,
+                                            total.currency,
+                                        ),
+                                        style = TextStyle(
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.summary_count, total.count),
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -333,28 +358,41 @@ private fun ExpenseRow(expense: ExpenseDto, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 列表不额外请求头像：先用付款人首字母，详情页再展开
-        AvatarBadge(nickname = expense.payerName, avatarUrl = null, size = 38.dp)
+        AvatarBadge(nickname = expense.payerName, avatarUrl = null, size = 40.dp)
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text(text = expense.note.ifBlank { emptyNote })
+            Text(
+                text = expense.note.ifBlank { emptyNote },
+                style = MiuixTheme.textStyles.body1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 text = stringResource(
                     R.string.bills_row_meta,
                     expense.payerName,
                     formatOccurredAt(expense.occurredAt),
                 ),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
         Text(
             text = ExpenseValidation.formatAmount(expense.amountMinor, expense.currency),
-            style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+        )
+        Icon(
+            imageVector = MiuixIcons.ChevronForward,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
 }

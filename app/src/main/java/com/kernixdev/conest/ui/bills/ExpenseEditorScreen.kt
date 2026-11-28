@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,16 +23,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.validation.ExpenseValidation
 import com.kernixdev.conest.ui.common.AvatarBadge
+import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.theme.ErrorRed
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.RadioButton
@@ -38,20 +45,19 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 新增 / 编辑账单页（P5 + P6）：金额（元，两位小数）+ 币种 + 说明 + 付款人。
+ * 新增 / 编辑账单页（P5 + P6，P8 视觉重整）：币种 + 大字金额 + 说明 + 付款人。
  *
  * - 金额输入只允许「最多 9 位整数 + 至多 2 位小数」，提交时才转整数「分」；
- * - 币种三选一（CNY / USD / HKD），选中后金额前面的符号跟着变；
+ * - 币种三选一，金额前的符号跟着变；
  * - 付款人**必须**是本宿舍成员（候选来自 `GET /dorms/current/members`），默认选自己；
  * - 编辑模式用 [initial] 预填，提交时由 ViewModel 只把变化过的字段交给 `PATCH`；
- * - 表单错误来自 ViewModel（与 Mock 用同一套 [ExpenseValidation] 规则）。
+ * - 保存按钮固定在底部，避免长列表里找按钮。
  */
 @Suppress("DEPRECATION")
 @Composable
@@ -88,6 +94,39 @@ fun ExpenseEditorScreen(
                 },
             )
         },
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Button(
+                    onClick = {
+                        onSave(
+                            ExpenseDraft(
+                                amountText = amountText,
+                                currency = currency,
+                                note = note,
+                                payerId = selectedPayerId,
+                            ),
+                        )
+                    },
+                    enabled = !state.submitting,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    Text(
+                        text = if (state.submitting) {
+                            stringResource(R.string.expense_saving)
+                        } else {
+                            stringResource(R.string.expense_save)
+                        },
+                    )
+                }
+            }
+        },
         content = { paddingValues ->
             Column(
                 modifier = Modifier
@@ -105,21 +144,6 @@ fun ExpenseEditorScreen(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TextField(
-                            value = amountText,
-                            onValueChange = { amountText = sanitizeAmountInput(it) },
-                            label = stringResource(R.string.expense_amount_label),
-                            useLabelAsPlaceholder = true,
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = ImeAction.Next,
-                            ),
-                            leadingIcon = {
-                                Text(ExpenseValidation.symbolOf(currency))
-                            },
-                        )
-                        Text(stringResource(R.string.expense_currency_label))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ExpenseValidation.currencies.forEach { code ->
                                 CurrencyChip(
@@ -130,6 +154,24 @@ fun ExpenseEditorScreen(
                                 )
                             }
                         }
+                        TextField(
+                            value = amountText,
+                            onValueChange = { amountText = sanitizeAmountInput(it) },
+                            label = stringResource(R.string.expense_amount_label),
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.SemiBold),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Next,
+                            ),
+                            leadingIcon = {
+                                Text(
+                                    text = ExpenseValidation.symbolOf(currency),
+                                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                                )
+                            },
+                        )
                     }
                 }
 
@@ -139,8 +181,9 @@ fun ExpenseEditorScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        SectionLabel(stringResource(R.string.expense_note_label))
                         TextField(
                             value = note,
                             onValueChange = { note = it.take(ExpenseValidation.NOTE_MAX) },
@@ -149,46 +192,45 @@ fun ExpenseEditorScreen(
                             maxLines = 3,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         )
-                        Text(stringResource(R.string.expense_note_hint))
+                        Text(
+                            text = stringResource(R.string.expense_note_hint),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     }
                 }
 
                 // 付款人
                 Card {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(stringResource(R.string.expense_payer_label))
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp)) {
+                            SectionLabel(stringResource(R.string.expense_payer_label))
+                        }
                         when {
-                            state.payersLoading && state.payers.isEmpty() -> {
-                                Text(stringResource(R.string.expense_payer_loading))
-                            }
+                            state.payersLoading && state.payers.isEmpty() -> PayerPlaceholder(
+                                text = stringResource(R.string.expense_payer_loading),
+                            )
 
-                            state.payersError != null && state.payers.isEmpty() -> {
-                                Text(
-                                    text = stringResource(
-                                        R.string.expense_payer_error,
-                                        state.payersError,
-                                    ),
-                                    color = ErrorRed,
-                                )
-                            }
+                            state.payersError != null && state.payers.isEmpty() -> PayerPlaceholder(
+                                text = stringResource(R.string.expense_payer_error, state.payersError),
+                                error = true,
+                            )
 
-                            state.payers.isEmpty() -> {
-                                Text(stringResource(R.string.expense_payer_empty))
-                            }
+                            state.payers.isEmpty() -> PayerPlaceholder(
+                                text = stringResource(R.string.expense_payer_empty),
+                            )
 
                             else -> {
-                                state.payers.forEach { member ->
+                                state.payers.forEachIndexed { index, member ->
+                                    if (index > 0) {
+                                        HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable { payerId = member.id }
-                                            .padding(vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         RadioButton(
@@ -200,53 +242,41 @@ fun ExpenseEditorScreen(
                                             avatarUrl = member.avatarUrl,
                                             size = 32.dp,
                                         )
-                                        Text(member.nickname)
+                                        Text(
+                                            text = member.nickname,
+                                            style = MiuixTheme.textStyles.body1,
+                                        )
                                     }
                                 }
                             }
                         }
+                        Box(modifier = Modifier.height(10.dp))
                     }
                 }
 
                 state.formError?.let { message ->
-                    Text(text = message, color = ErrorRed)
-                }
-
-                Button(
-                    onClick = {
-                        onSave(
-                            ExpenseDraft(
-                                amountText = amountText,
-                                currency = currency,
-                                note = note,
-                                payerId = selectedPayerId,
-                            ),
-                        )
-                    },
-                    enabled = !state.submitting,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
                     Text(
-                        text = if (state.submitting) {
-                            stringResource(R.string.expense_saving)
-                        } else {
-                            stringResource(R.string.expense_save)
-                        },
+                        text = message,
+                        style = MiuixTheme.textStyles.body2,
+                        color = ErrorRed,
                     )
                 }
-
-                TextButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = onBack,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         },
     )
 }
 
-/** 币种选项：选中态用主题主色，未选中用描边卡片，避免引入下拉组件的额外层级。 */
+@Composable
+private fun PayerPlaceholder(text: String, error: Boolean = false) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+        style = MiuixTheme.textStyles.body2,
+        color = if (error) ErrorRed else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
+}
+
+/** 币种选项：选中态用主题主色，未选中用描边，避免引入下拉组件的额外层级。 */
 @Composable
 private fun CurrencyChip(
     code: String,
@@ -273,10 +303,13 @@ private fun CurrencyChip(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp),
+                .padding(vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("$code ${ExpenseValidation.symbolOf(code)}")
+            Text(
+                text = "$code ${ExpenseValidation.symbolOf(code)}",
+                style = MiuixTheme.textStyles.body2,
+            )
         }
     }
 }

@@ -56,6 +56,7 @@
 | D34 | 账单列表翻页由滚动位置（距底 600px）触发，监听写在 `snapshotFlow` 里 | 手动「加载更多」多点一次；把 `scrollState.value` 读进组合会让整页按像素重组，列表越长越卡 |
 | D35 | 性能以 `dumpsys gfxinfo` 采样，且承认 AVD 是软件渲染 | 本机 AVD `ro.hardware.egl=emulation`，宿舍详情（无列表）已 ~101ms/帧，无法代表真机；只用来判断「有没有数量级恶化」，真机结论另测（TODO） |
 | D36 | 单元测试只用 JUnit 4 + 纯 JVM（不引 Robolectric、不建 androidTest） | 目前值得锁的只有纯逻辑（版本链 canonical/hash、金额换算、学期区间），它们不碰 Android API；引 Robolectric 会显著拖慢构建，设备端 UI 测试留到有 CI 时再说 |
+| D37 | 视觉规范收敛为「4 个设计小件 + 一套字号/间距」而不是每页自由发挥 | 用户要求整体美化；章节标签、状态胶囊、键值行、设置行在四处重复且粗细不一。只用 Miuix 现有组件与主题色，不引图片/动效依赖，深色只跟随系统 |
 
 ## 工具链
 

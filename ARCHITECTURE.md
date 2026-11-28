@@ -95,7 +95,11 @@ RealtimeClient (interface)
   `remember` 状态清空，所以「只在 id 变化时刷新」的写法在重新登录的那一帧会失效（P5 踩过）。
 - 玻璃着色器可用性由 `ui/theme/GlassSupport` 运行时探测，不可用则降级纯色（**不要删**）。
 - 共用组件：`ui/common/AvatarBadge`（本地图 / 昵称首字母）、`ui/common/AlphabetIndexBar`（按下即跳转的字母索引）、
-  `ui/common/StatusCards`（加载 / 空 / 错误三态，页面只说「说什么、要不要按钮」）。
+  `ui/common/StatusCards`（加载 / 空 / 错误三态，页面只说「说什么、要不要按钮」）、
+  `ui/common/Pieces`（`SectionLabel` / `Pill` / `KeyValueRow` / `SettingsRow`，P8 视觉统一的最小设计件）。
+- 视觉语言（P8）：页面统一 16dp 边距 / 12dp 卡间距 / 18–20dp 卡内边距；一级信息用 26–38sp 半粗（宿舍名、金额），
+  二级用 `body2`、次要信息用 `footnote1/2` + `onSurfaceVariantSummary`；可点区域给 `ChevronForward`；
+  子页面统一「顶栏返回箭头」，不再用底部文字「返回」。
 - 账单列表的翻页靠滚动位置触发（距底部 600px），监听写在 `snapshotFlow` 里而不是把 `scrollState.value`
   读进组合：后者会让整页按像素重组，列表越长越卡。
 
