@@ -4,7 +4,8 @@
 
 - 包名：`com.kernixdev.conest` ／ 应用名：**CoNest**
 - UI：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)（HyperOS 设计语言，不用 Material3）
-- 当前进度：**P0–P4 完成**（工程 + 接口层 + Mock 切换；认证；个人资料；宿舍；选校 + 名单更新；成员 + 实时）；后续分期见 [`HANDOFF.md`](HANDOFF.md)
+- 当前进度：**P0–P4 完成**（工程 + 接口层 + Mock 切换；认证；个人资料；宿舍；选校 + 名单更新；成员 + 实时）；后续分期见 [`TODO.md`](TODO.md)
+- 项目记忆（新会话入口）：[PROJECT.md](PROJECT.md) · 架构 [ARCHITECTURE.md](ARCHITECTURE.md) · 结构 [STRUCTURE.md](STRUCTURE.md) · 决策 [DECISIONS.md](DECISIONS.md) · 待办 [TODO.md](TODO.md) · 变更 [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -211,58 +212,9 @@ Gradle Wrapper 走腾讯云镜像，Maven 走阿里云镜像；要用官方源�
 
 ---
 
-## 验证记录（Pixel 10 Pro AVD · Android 17 / API 37）
+## 验证记录
 
-**P0**
-
-- `:app:assembleDebug` → BUILD SUCCESSFUL。
-- `adb install` + 启动 → 无 `FATAL EXCEPTION`；首页自检卡片显示 Mock `GET /me` 数据；
-  底部玻璃导航栏在模拟器（SkSL 不支持玻璃着色器）上正确降级为纯色，未崩溃。
-
-**P1**
-
-- 登录 `kernix@conest.local` → 进主界面；错误账号 → 红字「邮箱或密码错误」。
-- `发送验证码` → 倒计时 60→56→39→31s + 提示「验证码已发送（Mock 固定 123456）」；
-  填 `123456` + 密码 + 昵称 → 注册成功并自动登录（主页昵称 = 填的昵称）。
-- `am force-stop` 后重启 → 直接进主界面（令牌持久化生效）。
-- 「我的」→ 退出登录 → 回登录页，表单（含密码）已清空。
-
-**P2**
-
-- 改昵称：`我的 → 修改 → Ame → 保存` → 提示「昵称已更新」，字母头像变 `A`，首页自检卡同步显示 `Ame`。
-- 换头像：Photo Picker 选图 → 提示「头像已更新」，圆形头像显示所选图片。
-- `am force-stop` 后重启 → 昵称与图片头像仍在。
-- `run-as` 检查：`files/mock_profiles.json` 记录了昵称与头像地址，`files/avatars/` 只留最新一张。
-
-**P3**
-
-- 账号 A 创建宿舍 `3hao-512` → 邀请码 `LP69BL`，`1 位成员`；点「复制邀请码」提示「已复制到剪贴板」。
-- 重启后主页宿舍卡仍显示该宿舍（`mock_dorms.json` 落盘）。
-- 账号 B 登录后输入 `LP69BL` 加入 → 宿舍信息页显示 `2 位成员`；`mock_dorms.json` 里两个邮箱指向同一 `dorm_*`。
-
-**P3.5**
-
-- 类型页 → 中学名单 25 862 条（A 组：阿巴嘎旗蒙古族中学…）。
-- 右侧索引条点 **H** → 精确跳到 H 组（Harrow International School Shanghai / 哈巴河县初级中学…）。
-- 搜索 `Harrow` → 命中唯一结果；搜不存在的英文 → 「没有匹配的学校」。
-- 该期的「学校写宿舍」在 P3.6 已迁移到个人资料（见下）。
-
-**P3.6**
-
-- 「我的 → 学校 → 选择」→ 中学名单顶部显示 **在线名单 v2 · 25862 所**（Mock 的 `catalog.version = 2` 触发下载）。
-- 选中「哈巴河县初级中学」→ 回「我的」显示该中学；`mock_profiles.json` 里 `school` 字段已写入。
-- 重启后学校仍在；`files/schools/` 下有 `middle.json`（2.44 MB）、`university.json`（288 KB）、`meta.json`（`2`）。
-
-**P4**
-
-- 宿舍信息页出现「成员」卡片：`ame / 3891955863`，字母头像 + 加入日期。
-- 停留在该页 20 秒：列表自动多出 `roommate1`、`roommate2`（Mock 推送 `member.joined`，无需手动刷新）。
-- 到 4 人后停止推送；宿舍「N 位成员」与列表一致（`member.joined` 时同时刷新宿舍与成员）。
-
-验证截图仅保存在本地 `.preview/`（已 gitignore，不入库）。
-
----
-
+各期的实测步骤与结论（含 AVD 上的具体操作、落盘文件核对）统一记在 [CHANGELOG.md](CHANGELOG.md)，这里不复述。
 ## 已知坑
 
 1. **玻璃着色器降级**：`miuix-glass` 的 RuntimeShader 在某些 GPU/驱动（含 Pixel 10 Pro AVD 的 GL 翻译层）上
@@ -288,7 +240,12 @@ MiSans（小米官方免费字体）已用 `pyftsubset` 子集化到 GB2312 常�
 
 | 文件 | 内容 |
 | --- | --- |
-| [`HANDOFF.md`](HANDOFF.md) | 决策、业务规则、分期计划与验收记录（新对话先读这个） |
+| [`PROJECT.md`](PROJECT.md) | **项目状态与入口**（新会话先读这个） |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | 分层、接口层、令牌、实时、名单、构建陷阱 |
+| [`STRUCTURE.md`](STRUCTURE.md) | 文件结构与每个文件的职责 |
+| [`DECISIONS.md`](DECISIONS.md) | 技术决策记录（含用户拍板的业务规则） |
+| [`TODO.md`](TODO.md) | 待办、已知缺陷、技术债 |
+| [`CHANGELOG.md`](CHANGELOG.md) | 各期变更与验收记录 |
 | [`docs/api.md`](docs/api.md) | 接口契约：响应包、错误码、认证、资料、宿舍、学期、账单（含编辑/历史/校验）、WebSocket |
 | [`docs/expense-versions.md`](docs/expense-versions.md) | 账单 commit 结构、哈希算法（含测试向量）、服务端写入流程、前端校验职责 |
 | [`tools/expense_chain_ref.py`](tools/expense_chain_ref.py) | 哈希链参考实现：`canonical()` / `commit_hash()` / `verify()` |
