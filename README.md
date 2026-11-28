@@ -37,6 +37,8 @@
 $env:JAVA_HOME = "C:\Users\Kernix\AppData\Local\android-toolchain\android-studio\jbr"
 .\gradlew.bat :app:assembleDebug
 adb install -r app\build\outputs\apk\debug\app-debug.apk
+# 纯 JVM 单测（版本链向量 / 金额 / 学期），不需要模拟器
+.\gradlew.bat :app:testDebugUnitTest
 ```
 
 Mock 与真实后端切换（`gradle.properties`）：

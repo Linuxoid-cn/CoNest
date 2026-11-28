@@ -25,7 +25,7 @@ P0–P7 的计划内范围已全部完成。往下走有两个方向，等用户
 - [ ] **账单列表/详情没有付款人头像**：`ExpenseDto` 只有 `payerId/payerName`，没有 `avatarUrl`；接真实后端时按需补契约字段。
 - [ ] **`3002` 版本冲突没在设备上直接复现过**：需要第二个客户端并发编辑；当前只验证了「只传变化字段 + `expectedVersion`」的正常路径，冲突分支靠服务端比较实现。
 - [ ] **本地链校验只拉单页 100 版**：历史超过 100 版时只校验前 100 版（`ExpenseRepository.HISTORY_LIMIT`），接后端前要改成翻页拉全量。
-- [ ] **无测试与 CI**：`app/src/test`、`androidTest`、`.github/workflows` 都不存在，回归靠手动构建 + 模拟器 adb 验证（哈希链是用临时 `kotlinc` 跑 `docs/expense-versions.md` §3.2 三条向量校验的，没有沉淀成用例）。
+- [ ] **无 CI、无设备端测试**：`androidTest` 与 `.github/workflows` 都不存在；纯 JVM 用例已有（`app/src/test`：版本链向量、金额、学期，共 19 条），回归仍靠手动构建 + 模拟器 adb 验证。
 - [ ] **Miuix TextField 用旧重载**：密码遮罩依赖 `VisualTransformation`（库的新 API 未暴露 SecureTextField），文件已 `@Suppress("DEPRECATION")`，等库升级再迁。
 - [ ] **Mock 实时加人有上限（4 人）**：达到后不再推送，想重复演示需要新建宿舍或清应用数据。
 - [ ] **Mock 幂等只在进程内**：`Idempotency-Key → 账单 id` 是内存映射，杀进程后同一个 key 会再写一条（真实后端保留 24h）；联调够用，别再当真。

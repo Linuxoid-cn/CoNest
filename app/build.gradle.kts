@@ -92,4 +92,7 @@ dependencies {
     implementation(libs.okhttp.logging)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // 纯 JVM 单元测试：版本链 canonical/hash、金额「元↔分」、学期区间校验
+    testImplementation(libs.junit)
 }

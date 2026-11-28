@@ -88,6 +88,14 @@
 - **性能测量**：`dumpsys gfxinfo` 采样 —— 本 AVD 的 `ro.hardware.egl=emulation`（软件渲染），宿舍详情页（无列表）滑动中位数已 ~101ms/帧，账单列表（60 行）~129ms/帧，说明这台模拟器无法代表真机帧率；只确认了「列表未引入数量级恶化」，真机帧率需要另测（记在 TODO）。
 - 剩余待用户决策项不变（跨币种、编辑权限、作废、学期历史等），见 `TODO.md`。
 
+## 测试补强（P7 后）
+
+- 新增 `app/src/test`（纯 JVM，JUnit 4.13.2，登记在 `libs.versions.toml`）：把之前「临时 `kotlinc` 跑一遍」的验证固化成用例。
+- `ExpenseChainTest`（7 条）：`docs/expense-versions.md` §3.2 的 v1/v2/v3 向量逐字节比对、乱序整链校验、篡改快照在第 2 版断链、prevHash 断链、canonical 键序与非 ASCII/转义规则。
+- `ExpenseValidationTest`（6 条）：元↔分解析（含千分位、截断规则）、非法输入、金额上限、符号与千分位展示、编辑框回填往返、说明/币种规则。
+- `TermValidationTest`（6 条）：日期解析、错误文案、区间顺序与 400 天边界、两个学期模板跨学年、模板自检。
+- 验收：`gradlew.bat :app:testDebugUnitTest` 全绿（19 条，0 失败 0 跳过），不需要模拟器。
+
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

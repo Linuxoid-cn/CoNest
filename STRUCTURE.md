@@ -147,4 +147,14 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 ## 不存在的目录（避免误判）
 
 - 没有 `domain/` 层、没有多 module，全部在 `:app`。
-- 没有单元测试 / CI：`app/src/test`、`androidTest`、`.github/workflows` 均不存在（见 TODO）。
+- 没有 `androidTest`（设备端 UI 测试）与 `.github/workflows`（CI）；纯 JVM 用例在 `app/src/test`（见下）。
+
+## app/src/test（纯 JVM 单元测试）
+
+| 文件 | 职责 |
+| --- | --- |
+| `core/validation/ExpenseChainTest.kt` | 版本链：文档 §3.2 三条向量、整链校验、篡改与断链定位、canonical 转义 |
+| `core/validation/ExpenseValidationTest.kt` | 金额「元↔分」解析/格式化、金额/说明/币种规则 |
+| `core/validation/TermValidationTest.kt` | 学期日期解析、区间校验（顺序 / 400 天）、两个学期模板 |
+
+跑法：`gradlew.bat :app:testDebugUnitTest`（不需要模拟器）。
