@@ -96,6 +96,10 @@ class ExpenseStore(dataDir: File) {
     @Synchronized
     fun count(): Int = db.expenses.size
 
+    /** 全部账单快照（只读，管理后台用，按契约倒序）。 */
+    @Synchronized
+    fun all(): List<StoredExpense> = db.expenses.sortedWith(NEWEST_FIRST)
+
     /** 全部账单的 commit 总数（仪表盘计数用）。 */
     @Synchronized
     fun commitCount(): Int = db.expenses.sumOf { it.commits.size }

@@ -3,6 +3,7 @@ package com.kernixdev.conest.ui.profile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,13 +12,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +42,7 @@ import com.kernixdev.conest.ui.common.Pill
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.common.SettingsRow
 import com.kernixdev.conest.ui.theme.ErrorRed
+import coil3.compose.AsyncImage
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -61,6 +70,7 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    var showPresets by rememberSaveable { mutableStateOf(false) }
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -174,6 +184,21 @@ fun ProfileScreen(
                             actionText = stringResource(R.string.profile_school_pick),
                             onAction = onPickSchool,
                         )
+                        HorizontalDivider()
+                        // 预留接口 `GET /avatars/presets` 的入口：不选相册图时直接挑内置头像
+                        SettingsRow(
+                            label = stringResource(R.string.profile_avatar_presets),
+                            value = if (ui.pickingPreset) {
+                                stringResource(R.string.profile_saving)
+                            } else {
+                                stringResource(R.string.profile_avatar_presets_hint)
+                            },
+                            actionText = stringResource(R.string.profile_school_pick),
+                            onAction = {
+                                viewModel.loadPresets()
+                                showPresets = true
+                            },
+                        )
                     }
                 }
 
@@ -213,8 +238,7 @@ fun ProfileScreen(
     )
 
     if (ui.editingNickname) {
-        Dialog(onDismissRequest = viewModel::cancelEditNickname) {
-            Card {
+        Dialog(onDismissRequest = viewModel::cancelEditNickname) {            Card {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -257,6 +281,67 @@ fun ProfileScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // 预设头像：`GET /avatars/presets`（网络图，Coil 加载；点一个就 PATCH /me）
+    if (showPresets) {
+        Dialog(onDismissRequest = { showPresets = false }) {
+            Card {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.profile_presets_title),
+                        style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = stringResource(R.string.profile_presets_hint),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    when {
+                        ui.presetsLoading -> Text(
+                            text = stringResource(R.string.profile_presets_loading),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+
+                        ui.presets.isEmpty() -> Text(
+                            text = ui.error ?: stringResource(R.string.profile_presets_empty),
+                            style = MiuixTheme.textStyles.body2,
+                            color = if (ui.error != null) ErrorRed else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+
+                        else -> ui.presets.chunked(4).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { preset ->
+                                    AsyncImage(
+                                        model = preset.url,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !ui.pickingPreset) {
+                                                showPresets = false
+                                                viewModel.choosePreset(preset.url)
+                                            },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    TextButton(
+                        text = stringResource(R.string.profile_cancel),
+                        onClick = { showPresets = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

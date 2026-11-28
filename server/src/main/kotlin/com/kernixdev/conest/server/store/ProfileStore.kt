@@ -67,6 +67,10 @@ class ProfileStore(dataDir: File) {
     @Synchronized
     fun count(): Int = users.size
 
+    /** 全部用户快照（只读，管理后台用）。 */
+    @Synchronized
+    fun all(): List<StoredUser> = users
+
     @Synchronized
     fun create(email: String, nickname: String, password: String): StoredUser {
         val now = OffsetDateTime.now().toString()

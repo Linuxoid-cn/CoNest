@@ -36,8 +36,11 @@ class RequestContext(
         private set
 
     /** 把 [body] 标记成 HTML 并原样返回（`GET /` 用）。 */
-    fun asHtml(body: String): String {
-        responseContentType = "text/html; charset=utf-8"
+    fun asHtml(body: String): String = asText(body, "text/html; charset=utf-8")
+
+    /** 原样返回文本类响应（CSS / JS / SVG / HTML），并设置对应 Content-Type。 */
+    fun asText(body: String, contentType: String): String {
+        responseContentType = contentType
         return body
     }
 

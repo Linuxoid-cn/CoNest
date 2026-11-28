@@ -9,7 +9,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P10 完成，已提交并推送（见文末最近提交）。** 客户端默认**已切到自建服务端**（`conest.mockApi=false`，`http://127.0.0.1:8080/api/v1/` + `adb reverse tcp:8080 tcp:8080`）；本机 Docker Desktop 正在跑 `conest-server`（`http://localhost:8080/` 是管理仪表盘）。服务端 41 条路由，`scripts/smoke.ps1` 115 项断言。
+**P0–P11 完成，已提交并推送（见文末最近提交）。** 客户端默认连自建服务端（`conest.mockApi=false` + `adb reverse`），本机 Docker 在跑 `conest-server`；**管理后台**：`http://localhost:8080/`（浅/深色、8 个页面：概览/宿舍/账单/用户/审计/接口实验室/学校/系统）。服务端 51 条路由、115 项冒烟断言；客户端 37 条单测。
 
 ## 当前阶段
 
@@ -29,6 +29,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P9 | 账单只改/作废（改·作废徽标 + 变更记录）、分摊与类别、宿舍长权限与转让、省份快筛、学期排到学年前 | ✅ 完成 |
 | P9.1 | **撤销作废**（`restore` commit，列表回到「改」）、**宿舍改名 / 移除成员**（群主式管理）、**仓库拆成 `app/` + `server/` + `shared/`**、服务端骨架落地 | ✅ 完成 |
 | P10 | 账单导出 Excel、多学期历史、邀请码有效期、宿舍审计日志（服务端只读）、被移除提示页、本地通知、网络头像、服务端 Docker 化 + 管理仪表盘 | ✅ 完成 |
+| P11 | 管理后台重设计（Apple HIG + Linear）、8 个只读页面、只读 admin 接口、客户端启用预设头像（预留接口） | ✅ 完成 |
 | 测试 | 纯 JVM 单测：版本链 / 金额 / 分摊 / 类别 / 邀请码有效期 / xlsx 导出 / 学期（37 条） | ✅ 完成 |
 | — | 下一步待定：接真实设备/局域网部署，或新功能（先问用户） | ⬜ 待定 |
 
@@ -52,7 +53,8 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 41 条路由 · Docker 部署（`server/Dockerfile` + `docker-compose.yml`） |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 51 条路由（含只读 admin 接口）· Docker 部署 |
+| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + 8 页 · **无鉴权，仅本机/内网** |
 | 客户端连服务端 | `gradle.properties`：`conest.mockApi=false` + `conest.apiBaseUrl=http://127.0.0.1:8080/api/v1/`；模拟器/真机需 `adb reverse tcp:8080 tcp:8080`（局域网设备改宿主机 LAN IP） |
 | 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（`--restart unless-stopped`，volume `conest-data` → `/data`），仪表盘 `http://localhost:8080/` |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |

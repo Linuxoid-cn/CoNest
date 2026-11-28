@@ -813,30 +813,43 @@ GET /dorms/current/audit?limit=50&cursor=<idx:0>&type=dorm.renamed
 
 ---
 
-## 10. 管理仪表盘（P10）
+## 10. 管理仪表盘（P10 / P11）
 
 ```http
-GET /            → text/html（自包含页面，10s 自动刷新）
+GET /            → text/html（原生 HTML/CSS/JS，零 CDN；`web/` 打进 jar）
+GET /app.css /app.js /favicon.svg → 静态资源
 GET /api/v1/admin/overview → JSON
 ```
 
-`/api/v1/admin/overview` 返回服务状态与计数（字段示例）：
+`/` 是给运维看的管理后台（Apple HIG + Linear 视觉：浅/深色、侧边栏、表格、时间线、骨架屏）；
+所有 `/api/v1/admin/...` 都是**只读**接口，不新增任何业务写操作。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/admin/overview` | 计数、近 14 天序列、最近审计、路由表、存储文件 |
+| GET | `/api/v1/admin/dorms?limit&cursor&q` | 宿舍列表（邀请码 / 宿舍长 / 成员数 / 学期数 / 邀请码过期时间） |
+| GET | `/api/v1/admin/users?limit&cursor&q` | 用户列表（昵称 / 邮箱 / 学校 / 所属宿舍） |
+| GET | `/api/v1/admin/expenses?limit&cursor&q&status` | 跨宿舍账单（类别 / 状态 / 版本 / 付款人） |
+| GET | `/api/v1/admin/audit?limit&cursor&type` | 全站审计（倒序，可按 type 过滤） |
+| GET | `/api/v1/admin/endpoints` | 路由清单 + 归属 + 实现状态（`real` / `stub` / `not_implemented`） |
+| GET | `/api/v1/admin/schools` | 名单版本与数量（同 `/schools/catalog`） |
 
 ```json
+// GET /api/v1/admin/overview（节选）
 {
   "version": "0.10.0",
-  "startedAt": "2026-11-28T18:00:00+08:00",
-  "uptimeSeconds": 3600,
-  "port": 8080,
-  "counts": { "profiles": 3, "dorms": 1, "expenses": 2, "commits": 5, "auditEvents": 7 },
-  "recentEvents": [ { "type": "dorm.renamed", "actorName": "Kernix", "createdAt": "..." } ],
-  "routes": [ "GET /api/v1/me", "POST /api/v1/expenses" ],
-  "storage": [ { "file": "dorms.json", "bytes": 1024 } ]
+  "uptime": "1 小时 2 分 3 秒",
+  "counts": { "users": 3, "dorms": 3, "expenses": 9, "commits": 10, "auditEvents": 5 },
+  "series": [ { "date": "2026-11-28", "count": 3, "amountMinor": 12345 } ],
+  "recentEvents": [ { "type": "dorm.renamed", "actorName": "Alice", "createdAt": "..." } ],
+  "routes": [ { "method": "GET", "path": "/api/v1/me" } ],
+  "stores": [ { "name": "dorms.json", "sizeBytes": 1600, "exists": true } ]
 }
 ```
 
-- **无鉴权**：只用于本机 / 内网排查，README 明确写了不要暴露到公网。
-- 仪表盘与 JSON 同源同值；浏览器打开 `http://localhost:8080/` 即可看到。
+- 分页统一 `cursor = idx:<offset>`，`limit` 1–100，`nextCursor == null` 表示没有更多。
+- **无鉴权**：只用于本机 / 内网排查；同源同值，页面与 JSON 计数一致。
+- 「接口实验室」页会列出**客户端预留但尚未使用**的接口（`GET /avatars/presets`、`POST /files/upload-ticket` 标 `stub`，`GET /realtime` 标 `not_implemented`），点击 GET 行可直接看响应/错误信封。
 
 ---
 
@@ -850,3 +863,4 @@ GET /api/v1/admin/overview → JSON
 | 2026-11-28 | P9 落地：账单**只作废不删除**（`POST /expenses/{id}/revoke`，`status` / `lastOp` / `historyCount`）、类别 `category`、分摊 `splitMemberIds` / `splits[]`；宿舍长 `leaderId` / `leaderName` / `role` 与 `POST /dorms/current/leader`；新增错误码 `3005` / `3006`；补 §8.8 Mock 行为 |
 | 2026-11-28 | P9.1：作废可撤销（`POST /expenses/{id}/restore`，`op = restore`）；宿舍管理补齐 `PATCH /dorms/current`（改名）与 `DELETE /dorms/current/members/{memberId}`（移除成员） |
 | 2026-11-28 | P10：多学期 CRUD（`/dorms/current/terms`，旧 `/term` 兼容）+ 统计 `termId`；邀请码有效期（`PATCH /dorms/current/invite`，新错误码 `2004`）；宿舍审计日志（`GET /dorms/current/audit`，只读）；`GET /me/removed`；管理仪表盘（`GET /` 与 `/api/v1/admin/overview`） |
+| 2026-11-28 | P11：管理后台重构（原生 `web/` 资源 + 浅/深色 + 8 个页面）；新增只读管理接口 `admin/dorms`、`admin/users`、`admin/expenses`、`admin/audit`、`admin/endpoints`、`admin/schools`；`overview` 增加 `series`（近 14 天）；客户端启用预留接口 `GET /avatars/presets`（预设头像） |

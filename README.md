@@ -93,14 +93,22 @@ Mock 约定：验证码固定 `123456`，任意合法邮箱可登录，`error@co
 cd server
 docker compose up -d --build     # 首次构建约 3–5 分钟（容器内跑 gradle）
 docker compose logs -f
-# 仪表盘：http://localhost:8080/   （数据在 docker volume conest-data）
+# 管理后台：http://localhost:8080/
 docker compose down
 ```
 
 - 镜像也可手工构建：`docker build -f server/Dockerfile -t conest-server .`（**构建上下文必须是仓库根**）。
 - 服务端监听 `0.0.0.0:8080`，数据目录 `/data`（volume `conest-data`），健康检查打 `/api/v1/admin/overview`。
 - 客户端连本机服务端：`conest.mockApi=false` + `conest.apiBaseUrl=http://10.0.2.2:8080/api/v1/`（模拟器；真机改局域网 IP）。
-- 仪表盘 `/` 与 `/api/v1/admin/overview` **无鉴权**，只在本机/内网使用。
+- 管理后台 `/` 与 `/api/v1/admin/**` **无鉴权**，只在本机/内网使用。
+
+## 管理后台
+
+`http://localhost:8080/`（原生 HTML/CSS/JS，零 CDN，打进 jar）：
+
+- 视觉：Apple HIG + Linear 风格的设计 token（白/灰主色、蓝仅主操作、红仅危险、绿仅健康；12px 卡片、1px 细边框、浮层才用阴影），**浅色 + 深色**自动跟随并可手动切换。
+- 页面：概览（KPI + 近 14 天柱状图 + 最近审计 + 系统卡）／宿舍／账单（全部·正常·已作废）／用户／审计时间线／接口实验室（按模块分组，GET 可直接预览响应）／学校名单／系统状态。
+- 只读：所有 `/api/v1/admin/*` 仅提供查询，不提供任何业务写操作；「接口实验室」会标出客户端预留但未实现的接口（`avatars/presets`、`files/upload-ticket` = stub，`realtime` = 未实现）。
 
 ## 文档导航
 

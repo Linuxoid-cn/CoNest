@@ -317,6 +317,12 @@
     <string name="profile_change_avatar">更换头像</string>
     <string name="profile_avatar_hint">点击头像从相册选图</string>
     <string name="profile_avatar_uploading">头像处理中…</string>
+    <string name="profile_avatar_presets">预设头像</string>
+    <string name="profile_avatar_presets_hint">不想从相册选？挑一个内置头像</string>
+    <string name="profile_presets_title">选择预设头像</string>
+    <string name="profile_presets_hint">点一个即可设为头像（网络图片，加载失败会回退字母头像）。</string>
+    <string name="profile_presets_loading">正在加载预设头像…</string>
+    <string name="profile_presets_empty">服务端还没有提供预设头像</string>
     <string name="profile_edit_nickname_title">修改昵称</string>
     <string name="profile_save">保存</string>
     <string name="profile_saving">保存中…</string>

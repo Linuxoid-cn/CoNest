@@ -41,6 +41,7 @@ build/
 __pycache__/
 # 服务端运行数据与构建产物
 /server/data/
+/server/data-preview/
 /server/build/
 *.py[cod]
 

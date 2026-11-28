@@ -1,10 +1,20 @@
 package com.kernixdev.conest.server.service
 
 import com.kernixdev.conest.server.config.ServerConfig
+import com.kernixdev.conest.server.http.AdminAuditListDto
 import com.kernixdev.conest.server.http.AdminCountsDto
+import com.kernixdev.conest.server.http.AdminDayPointDto
+import com.kernixdev.conest.server.http.AdminDormItemDto
+import com.kernixdev.conest.server.http.AdminDormListDto
+import com.kernixdev.conest.server.http.AdminEndpointDto
+import com.kernixdev.conest.server.http.AdminEndpointListDto
+import com.kernixdev.conest.server.http.AdminExpenseItemDto
+import com.kernixdev.conest.server.http.AdminExpenseListDto
 import com.kernixdev.conest.server.http.AdminOverviewDto
 import com.kernixdev.conest.server.http.AdminRouteDto
 import com.kernixdev.conest.server.http.AdminStoreFileDto
+import com.kernixdev.conest.server.http.AdminUserItemDto
+import com.kernixdev.conest.server.http.AdminUserListDto
 import com.kernixdev.conest.server.http.DormEventDto
 import com.kernixdev.conest.server.http.Router
 import com.kernixdev.conest.server.store.DormEventStore
@@ -12,17 +22,26 @@ import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
 import com.kernixdev.conest.server.store.ProfileStore
 import com.kernixdev.conest.server.store.StoredDormEvent
+import com.kernixdev.conest.server.store.StoredDorm
+import com.kernixdev.conest.server.store.StoredExpense
 import java.io.File
 import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 仪表盘 + 运维概览。
+ * 管理后台：静态前端（`web/`）+ 只读数据接口。
  *
- * 同一个数据源出两种视图：
- * - `GET /` → 自包含 HTML（内联 CSS，不引外部 CDN，`<meta refresh>` 每 10 秒自动刷新）；
- * - `GET /api/v1/admin/overview` → 同源同值的 JSON。
+ * 页面本身零依赖（原生 HTML/CSS/JS，无 CDN），资源打进 jar 的 `/web/` 下：
+ * - `GET /` → `index.html`
+ * - `GET /assets/app.css`、`/assets/app.js`、`/favicon.svg` → 静态文件
+ *
+ * 数据接口全部**只读**（`/api/v1/admin/...`），不新增任何业务写操作：
+ * 概览、宿舍、账单、用户、审计、接口清单。
  *
  * **无鉴权**：默认只监听 127.0.0.1；部署到服务器时请只在本机/内网暴露（见 README）。
  */
@@ -36,7 +55,12 @@ class AdminService(
     private val router: Router,
 ) {
 
-    /** `GET /api/v1/admin/overview`：计数、最近事件、路由表、数据文件。 */
+    /** 静态资源缓存：页面很小，进程内只读一次（启动后不会变）。 */
+    private val assetCache = ConcurrentHashMap<String, String>()
+
+    // ------------------------------------------------------------------ 概览
+
+    /** `GET /api/v1/admin/overview`：计数、近 14 天序列、最近事件、路由表、数据文件。 */
     fun overview(): AdminOverviewDto {
         val now = OffsetDateTime.now()
         val uptime = Duration.between(startedAt, now).seconds.coerceAtLeast(0L)
@@ -50,93 +74,233 @@ class AdminService(
             port = config.port,
             dataDir = config.dataDir.absolutePath,
             counts = counts(),
+            series = dailySeries(DAYS_IN_SERIES),
             recentEvents = events.recent(RECENT_EVENT_LIMIT).map { it.toDto() },
             routes = router.describe().map { (method, path) -> AdminRouteDto(method = method, path = path) },
             stores = storeFiles(),
         )
     }
 
-    /** `GET /`：一段自包含 HTML（内联 CSS，中文，每 10 秒刷新）。 */
-    fun html(): String {
-        val data = overview()
-        val rows = data.counts
-        return buildString(8 * 1024) {
-            append("<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n")
-            append("<meta charset=\"utf-8\">\n")
-            // 每 10 秒整页刷新（最简单的自动刷新，不需要 JS）
-            append("<meta http-equiv=\"refresh\" content=\"10\">\n")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-            append("<title>CoNest Server · 仪表盘</title>\n")
-            append("<style>")
-            append(STYLE)
-            append("</style>\n</head>\n<body>\n")
-
-            append("<header>\n")
-            append("<h1>CoNest Server <span class=\"ver\">v${esc(data.version)}</span></h1>\n")
-            append("<p class=\"sub\">启动时间 <b>${esc(shortTime(data.startedAt))}</b>")
-            append(" · 运行 <b>${esc(data.uptime)}</b>")
-            append(" · 端口 <b>${data.port}</b>")
-            append(" · 监听 <b>${esc(data.host)}</b>")
-            append(" · 每 10 秒自动刷新</p>\n")
-            append("<p class=\"warn\">本页与 <code>/api/v1/admin/overview</code> 无鉴权，仅限本机/内网使用。</p>\n")
-            append("</header>\n")
-
-            // ---------------------------------------------------------- 计数
-            append("<section class=\"cards\">\n")
-            card(this, "用户", rows.users.toString(), "profiles.json")
-            card(this, "宿舍", rows.dorms.toString(), "dorms.json")
-            card(this, "账单", rows.expenses.toString(), "expenses.json")
-            card(this, "commit 总数", rows.commits.toString(), "版本链全部记录")
-            card(this, "审计事件", rows.auditEvents.toString(), "dorm_events.json")
-            append("</section>\n")
-
-            // ---------------------------------------------------------- 审计
-            append("<section>\n<h2>最近 ${RECENT_EVENT_LIMIT} 条审计事件")
-            append("<span class=\"hint\">共 ${rows.auditEvents} 条，倒序</span></h2>\n")
-            if (data.recentEvents.isEmpty()) {
-                append("<p class=\"empty\">还没有审计事件（建宿舍 / 改名 / 移除成员 / 转让 / 学期变更 / 邀请码有效期都会记一条）。</p>\n")
-            } else {
-                append("<table><thead><tr><th>时间</th><th>类型</th><th>操作人</th><th>目标</th><th>详情</th></tr></thead><tbody>\n")
-                for (event in data.recentEvents) {
-                    append("<tr>")
-                    append("<td class=\"mono nowrap\" title=\"${esc(event.createdAt)}\">${esc(shortTime(event.createdAt))}</td>")
-                    append("<td class=\"mono\">${esc(event.type)}</td>")
-                    append("<td>${esc(event.actorName)}</td>")
-                    append("<td>${esc(targetOf(event))}</td>")
-                    append("<td class=\"detail\">${esc(event.detail)}</td>")
-                    append("</tr>\n")
-                }
-                append("</tbody></table>\n")
-            }
-            append("</section>\n")
-
-            // ---------------------------------------------------------- 路由表
-            append("<section>\n<h2>路由表<span class=\"hint\">${data.routes.size} 条</span></h2>\n")
-            append("<table class=\"routes\"><thead><tr><th>方法</th><th>路径</th></tr></thead><tbody>\n")
-            for (route in data.routes) {
-                append("<tr><td class=\"mono method\">${esc(route.method)}</td><td class=\"mono\">${esc(route.path)}</td></tr>\n")
-            }
-            append("</tbody></table>\n</section>\n")
-
-            // ---------------------------------------------------------- 数据文件
-            append("<section>\n<h2>数据文件<span class=\"hint\">${esc(data.dataDir)}</span></h2>\n")
-            append("<table><thead><tr><th>文件</th><th>大小</th><th>路径</th></tr></thead><tbody>\n")
-            for (store in data.stores) {
-                append("<tr>")
-                append("<td class=\"mono\">${esc(store.name)}</td>")
-                append("<td class=\"mono nowrap\">${if (store.exists) esc(humanSize(store.sizeBytes)) else "—"}</td>")
-                append("<td class=\"mono detail\">${esc(store.path)}</td>")
-                append("</tr>\n")
-            }
-            append("</tbody></table>\n</section>\n")
-
-            append("<footer>CoNest Server v${esc(data.version)} · 生成于 ${esc(shortTime(data.now))}")
-            append(" · 数据目录 <code>${esc(data.dataDir)}</code></footer>\n")
-            append("</body>\n</html>\n")
+    /** 近 [days] 天的记账笔数 / 金额（按设备时区切日；已作废的只计笔数不计金额）。 */
+    private fun dailySeries(days: Int): List<AdminDayPointDto> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val buckets = LinkedHashMap<LocalDate, Pair<Int, Long>>()
+        for (offset in days - 1 downTo 0) buckets[today.minusDays(offset.toLong())] = 0 to 0L
+        for (expense in expenses.all()) {
+            val date = runCatching {
+                OffsetDateTime.parse(expense.occurredAt).atZoneSameInstant(zone).toLocalDate()
+            }.getOrNull() ?: continue
+            val current = buckets[date] ?: continue
+            val count = current.first + 1
+            val amount = current.second + if (expense.status == "revoked") 0L else expense.amountMinor
+            buckets[date] = count to amount
+        }
+        return buckets.map { (date, value) ->
+            AdminDayPointDto(date = date.toString(), count = value.first, amountMinor = value.second)
         }
     }
 
-    // ------------------------------------------------------------------ 内部：取数
+    // ------------------------------------------------------------------ 静态资源
+
+    /** `GET /`：管理后台首页（资源缺失时给一个可读的降级页，而不是 500）。 */
+    fun html(): String = asset("index.html") ?: FALLBACK_HTML
+
+    /**
+     * 从 classpath `/web/<name>` 读取静态资源；只允许平铺文件名（防目录穿越）。
+     *
+     * 读取结果缓存，避免每次刷新都读 jar。
+     */
+    fun asset(name: String): String? {
+        if (name.isBlank() || name.contains("..") || name.contains('/') || name.contains('\\')) return null
+        assetCache[name]?.let { return it }
+        val text = runCatching {
+            javaClass.getResourceAsStream("/web/$name")?.use { stream ->
+                String(stream.readBytes(), Charsets.UTF_8)
+            }
+        }.getOrNull() ?: return null
+        assetCache[name] = text
+        return text
+    }
+
+    /** 按扩展名给静态资源挑 Content-Type。 */
+    fun contentTypeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "css" -> "text/css; charset=utf-8"
+        "js" -> "application/javascript; charset=utf-8"
+        "svg" -> "image/svg+xml"
+        "json" -> "application/json; charset=utf-8"
+        "woff2" -> "font/woff2"
+        else -> "text/html; charset=utf-8"
+    }
+
+    // ------------------------------------------------------------------ 宿舍
+
+    /** `GET /api/v1/admin/dorms?limit&cursor&q`：只读列表，按创建时间倒序。 */
+    fun dormList(limit: Int, cursor: String?, query: String?): AdminDormListDto {
+        val keyword = query?.trim()?.lowercase().orEmpty()
+        val filtered = dorms.all()
+            .sortedByDescending { runCatching { Instant.parse(it.createdAt) }.getOrDefault(Instant.EPOCH) }
+            .filter { dorm ->
+                keyword.isEmpty() ||
+                    dorm.name.lowercase().contains(keyword) ||
+                    dorm.inviteCode.lowercase().contains(keyword) ||
+                    profiles.displayName(dorm.leaderEmail).lowercase().contains(keyword)
+            }
+        val (page, next) = paginate(filtered, limit, cursor)
+        return AdminDormListDto(
+            items = page.map { it.toAdminDto() },
+            nextCursor = next,
+            total = filtered.size,
+        )
+    }
+
+    private fun StoredDorm.toAdminDto(): AdminDormItemDto = AdminDormItemDto(
+        id = id,
+        name = name,
+        inviteCode = inviteCode,
+        leaderName = profiles.displayName(leaderEmail),
+        memberCount = memberEmails.size,
+        termsCount = terms.size,
+        createdAt = createdAt,
+        inviteExpiresAt = inviteExpiry(this),
+    )
+
+    /** 邀请码过期时间：永久（ttl 为 null）返回 null。 */
+    private fun inviteExpiry(dorm: StoredDorm): String? {
+        val ttl = dorm.inviteCodeTtlSeconds ?: return null
+        if (dorm.inviteCodeIssuedAt.isBlank()) return null
+        return runCatching {
+            OffsetDateTime.parse(dorm.inviteCodeIssuedAt).plusSeconds(ttl).toString()
+        }.getOrNull()
+    }
+
+    // ------------------------------------------------------------------ 用户
+
+    /** `GET /api/v1/admin/users?limit&cursor&q`：只读，按创建时间倒序。 */
+    fun userList(limit: Int, cursor: String?, query: String?): AdminUserListDto {
+        val keyword = query?.trim()?.lowercase().orEmpty()
+        val filtered = profiles.all()
+            .sortedByDescending { runCatching { Instant.parse(it.createdAt) }.getOrDefault(Instant.EPOCH) }
+            .filter { user ->
+                keyword.isEmpty() ||
+                    user.email.lowercase().contains(keyword) ||
+                    user.nickname.lowercase().contains(keyword) ||
+                    (user.school ?: "").lowercase().contains(keyword)
+            }
+        val (page, next) = paginate(filtered, limit, cursor)
+        return AdminUserListDto(
+            items = page.map { user ->
+                AdminUserItemDto(
+                    id = user.id,
+                    email = user.email,
+                    nickname = user.nickname,
+                    school = user.school,
+                    avatarUrl = user.avatarUrl,
+                    dormName = dorms.currentDormOf(user.email)?.name,
+                )
+            },
+            nextCursor = next,
+            total = filtered.size,
+        )
+    }
+
+    // ------------------------------------------------------------------ 账单
+
+    /** `GET /api/v1/admin/expenses?limit&cursor&q&status`：只读，跨宿舍，按发生时间倒序。 */
+    fun expenseList(limit: Int, cursor: String?, query: String?, status: String?): AdminExpenseListDto {
+        val keyword = query?.trim()?.lowercase().orEmpty()
+        val dormNames = dorms.all().associate { it.id to it.name }
+        val filtered = expenses.all()
+            .filter { status.isNullOrBlank() || it.status == status }
+            .filter { expense ->
+                keyword.isEmpty() ||
+                    expense.note.lowercase().contains(keyword) ||
+                    (dormNames[expense.dormId] ?: "").lowercase().contains(keyword) ||
+                    profiles.displayName(expense.payerEmail).lowercase().contains(keyword)
+            }
+        val (page, next) = paginate(filtered, limit, cursor)
+        return AdminExpenseListDto(
+            items = page.map { it.toAdminDto(dormNames) },
+            nextCursor = next,
+            total = filtered.size,
+        )
+    }
+
+    private fun StoredExpense.toAdminDto(dormNames: Map<String, String>): AdminExpenseItemDto =
+        AdminExpenseItemDto(
+            id = id,
+            dormName = dormNames[dormId] ?: "",
+            amountMinor = amountMinor,
+            currency = currency,
+            note = note,
+            category = category,
+            status = status,
+            version = version,
+            historyCount = commits.size,
+            payerName = profiles.displayName(payerEmail),
+            occurredAt = occurredAt,
+            createdAt = createdAt,
+        )
+
+    // ------------------------------------------------------------------ 审计
+
+    /** `GET /api/v1/admin/audit?limit&cursor&type`：全站审计，倒序。 */
+    fun auditList(limit: Int, cursor: String?, type: String?): AdminAuditListDto {
+        // 复用宿舍维度的分页语义：这里「全站」= 不按 dormId 过滤
+        val all = collectAllEvents()
+            .filter { type.isNullOrBlank() || it.type == type }
+        val (page, next) = paginate(all, limit, cursor)
+        return AdminAuditListDto(
+            items = page.map { it.toDto() },
+            nextCursor = next,
+            total = all.size,
+        )
+    }
+
+    /** 全站审计事件（`recent` 只给最近 N 条，这里需要全量做 type 过滤 + 分页）。 */
+    private fun collectAllEvents(): List<StoredDormEvent> {
+        val total = events.count()
+        if (total <= 0) return emptyList()
+        // 一次取全量：审计表在单机规模下很小（每宿舍每天几条），避免给 store 再加一个接口
+        return events.recent(total)
+    }
+
+    // ------------------------------------------------------------------ 接口实验室
+
+    /** `GET /api/v1/admin/endpoints`：路由 + 归属 + 实现状态（只读，不发起任何写操作）。 */
+    fun endpoints(): AdminEndpointListDto = AdminEndpointListDto(
+        items = router.describe().map { (method, path) ->
+            AdminEndpointDto(
+                method = method,
+                path = path,
+                scope = scopeOf(path),
+                status = statusOf(path),
+            )
+        },
+    )
+
+    private fun scopeOf(path: String): String = when {
+        path.startsWith("/api/v1/auth") -> "auth"
+        path.startsWith("/api/v1/me") || path.startsWith("/api/v1/avatars") ||
+            path.startsWith("/api/v1/files") -> "me"
+        path.contains("/dorms/current/audit") -> "audit"
+        path.contains("/dorms/current/invite") -> "invite"
+        path.contains("/terms") || path.endsWith("/term") -> "term"
+        path.startsWith("/api/v1/dorms") -> "dorm"
+        path.startsWith("/api/v1/expenses") -> "expense"
+        path.startsWith("/api/v1/schools") -> "school"
+        path.startsWith("/api/v1/realtime") -> "realtime"
+        path.startsWith("/api/v1/admin") -> "admin"
+        else -> "other"
+    }
+
+    private fun statusOf(path: String): String = when {
+        path.endsWith("/realtime") -> "not_implemented"
+        path.contains("/avatars/presets") || path.contains("/files/upload-ticket") -> "stub"
+        else -> "real"
+    }
+
+    // ------------------------------------------------------------------ 内部：取数 / 分页
 
     private fun counts(): AdminCountsDto = AdminCountsDto(
         users = profiles.count(),
@@ -157,6 +321,15 @@ class AdminService(
         )
     }
 
+    /** 通用分页：`cursor = idx:<offset>`；返回（当页, 下一页游标）。 */
+    private fun <T> paginate(all: List<T>, limit: Int, cursor: String?): Pair<List<T>, String?> {
+        val size = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val offset = cursor?.removePrefix(CURSOR_PREFIX)?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val page = all.drop(offset).take(size)
+        val consumed = offset + page.size
+        return page to if (consumed < all.size) "$CURSOR_PREFIX$consumed" else null
+    }
+
     private fun StoredDormEvent.toDto(): DormEventDto = DormEventDto(
         id = id,
         dormId = dormId,
@@ -170,23 +343,15 @@ class AdminService(
         createdAt = createdAt,
     )
 
-    private fun targetOf(event: DormEventDto): String = when {
-        event.targetName.isNotBlank() -> "${event.dormName} · ${event.targetName}"
-        else -> event.dormName
-    }
-
-    private fun card(out: StringBuilder, label: String, value: String, note: String) {
-        out.append("<div class=\"card\"><div class=\"label\">${esc(label)}</div>")
-        out.append("<div class=\"value\">${esc(value)}</div>")
-        out.append("<div class=\"note\">${esc(note)}</div></div>\n")
-    }
-
     companion object {
 
         /** 服务端版本（`BuildConfig` 在纯 JVM 模块不好用，这里直接写常量）。 */
         const val SERVER_VERSION = "0.10.0"
 
         private const val RECENT_EVENT_LIMIT = 20
+        private const val DAYS_IN_SERIES = 14
+        private const val MAX_PAGE_SIZE = 100
+        private const val CURSOR_PREFIX = "idx:"
 
         private val STORE_FILES = listOf(
             "profiles.json",
@@ -197,10 +362,26 @@ class AdminService(
             "secret.key",
         )
 
+        /** 资源缺失时的降级页：提示先构建/重启，而不是白屏。 */
+        private val FALLBACK_HTML = """
+            <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+            <title>CoNest Admin</title><style>
+            body{font:14px/1.6 -apple-system,"PingFang SC",sans-serif;background:#fafafa;color:#1d1d1f;
+                 display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+            .card{background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:12px;padding:24px 28px;
+                  max-width:520px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+            code{font-family:ui-monospace,Consolas,monospace;background:#f5f5f7;padding:1px 6px;border-radius:6px}
+            </style></head><body><div class="card">
+            <h1 style="font-size:20px;margin:0 0 8px">管理后台资源缺失</h1>
+            <p style="color:#6e6e73;margin:0 0 12px">服务端没有找到 <code>web/index.html</code>。</p>
+            <p style="color:#6e6e73;margin:0">请确认 <code>server/src/main/resources/web/</code> 存在后重新构建并重启。</p>
+            </div></body></html>
+        """.trimIndent()
+
         private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
 
-        /** ISO-8601 → `MM-dd HH:mm:ss`（解析失败就原样返回，不让仪表盘因为脏数据 500）。 */
-        private fun shortTime(iso: String): String =
+        /** ISO-8601 → `MM-dd HH:mm:ss`（解析失败原样返回，避免脏数据把页面打挂）。 */
+        fun shortTime(iso: String): String =
             runCatching { OffsetDateTime.parse(iso).format(TIME_FORMAT) }.getOrDefault(iso)
 
         /** 秒 → `1 天 2 小时 3 分 4 秒`（前导 0 单位省略）。 */
@@ -229,56 +410,5 @@ class AdminService(
             }
             return "%.1f %s".format(value, units[index])
         }
-
-        /** HTML 转义：宿舍名/昵称/详情都是用户输入，必须转义后再拼进页面。 */
-        private fun esc(raw: String): String = buildString(raw.length + 8) {
-            for (ch in raw) {
-                when (ch) {
-                    '&' -> append("&amp;")
-                    '<' -> append("&lt;")
-                    '>' -> append("&gt;")
-                    '"' -> append("&quot;")
-                    '\'' -> append("&#39;")
-                    else -> append(ch)
-                }
-            }
-        }
-
-        /** 内联样式：不引任何外部 CDN，断网/内网也能看。 */
-        private val STYLE = """
-            :root { color-scheme: dark; }
-            * { box-sizing: border-box; }
-            body { margin: 0; padding: 24px; background: #0f1218; color: #e6edf3;
-                   font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
-            header { margin-bottom: 20px; }
-            h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: .3px; }
-            h1 .ver { font-size: 13px; font-weight: 500; color: #7ee787; background: #12351f;
-                      border: 1px solid #1f6f3f; border-radius: 10px; padding: 1px 8px; vertical-align: middle; }
-            h2 { margin: 0 0 10px; font-size: 16px; }
-            h2 .hint { margin-left: 10px; font-size: 12px; font-weight: 400; color: #8b949e; }
-            .sub { margin: 0; color: #9aa7b4; font-size: 13px; }
-            .sub b { color: #e6edf3; font-weight: 600; }
-            .warn { margin: 6px 0 0; font-size: 12px; color: #d29922; }
-            section { margin: 22px 0; background: #161b22; border: 1px solid #21262d;
-                      border-radius: 10px; padding: 16px; }
-            .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-                     gap: 12px; background: none; border: 0; padding: 0; }
-            .card { background: #161b22; border: 1px solid #21262d; border-radius: 10px; padding: 14px 16px; }
-            .card .label { font-size: 12px; color: #8b949e; }
-            .card .value { font-size: 26px; font-weight: 700; color: #58a6ff; line-height: 1.3; }
-            .card .note { font-size: 11px; color: #6e7681; }
-            table { width: 100%; border-collapse: collapse; font-size: 13px; }
-            th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #21262d; vertical-align: top; }
-            th { color: #8b949e; font-weight: 600; font-size: 12px; }
-            tbody tr:hover { background: #1c2129; }
-            .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 12px; }
-            .nowrap { white-space: nowrap; }
-            .detail { color: #9aa7b4; word-break: break-all; }
-            .method { color: #7ee787; font-weight: 600; width: 70px; }
-            .routes td:nth-child(2) { color: #c9d1d9; }
-            .empty { color: #8b949e; margin: 0; }
-            footer { margin-top: 24px; color: #6e7681; font-size: 12px; }
-            code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #79c0ff; }
-        """.trimIndent()
     }
 }

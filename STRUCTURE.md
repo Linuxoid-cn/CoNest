@@ -58,6 +58,10 @@ CoNest/
 | `server/.dockerignore` / `Dockerfile.dockerignore` | 排除 `build/`、`data/`、日志 |
 | `server/run.ps1` | 本机一键 `:server:run` 并打印仪表盘地址 |
 | `server/config/application.properties` | 端口 / 绑定地址 / 数据目录 / token 有效期（`-D` 可覆盖） |
+| `server/src/main/resources/web/index.html` | 管理后台外壳：内联 SVG 图标精灵、侧边栏、顶栏、toast、主题预置 |
+| `server/src/main/resources/web/app.css` | 设计 token（浅/深色）+ 布局 + 控件 + 表格 + 时间线 + 柱状图 + 骨架/空态 + 响应式 |
+| `server/src/main/resources/web/app.js` | 原生 JS：路由、fetch 封装、toast、8 个页面渲染、分页与搜索 |
+| `server/src/main/resources/web/favicon.svg` | 品牌图标（深浅色自适应） |
 | `server/scripts/smoke.ps1` | 115 项端到端冒烟断言（认证 / 宿舍 / 账单链 / 作废恢复 / 多学期 / 邀请码 TTL / 审计 / 仪表盘 / 错误码） |
 | `server/README.md` | 怎么跑、41 条路由清单、Docker 部署、数据与备份、已验证记录、已知缺口 |
 | `src/main/kotlin/.../server/Main.kt` | 读配置 → 装配 store/service → 建路由 → 启动 HttpServer（含 shutdown hook） |
@@ -79,7 +83,7 @@ CoNest/
 | `src/main/kotlin/.../server/store/IdempotencyStore.kt` | `Idempotency-Key` 去重（24h） |
 | `src/main/kotlin/.../server/service/AuthService.kt` | 验证码 / 注册 / 登录 / 刷新 / 登出 |
 | `src/main/kotlin/.../server/service/MeService.kt` | 资料读改、头像预设、上传票据 stub、`/me/removed` |
-| `src/main/kotlin/.../server/service/AdminService.kt` | 管理仪表盘 HTML + `/api/v1/admin/overview`（同源同值） |
+| `server/src/main/kotlin/.../server/service/AdminService.kt` | 管理后台：`web/` 静态资源 + 只读数据接口（概览/宿舍/账单/用户/审计/接口清单） |
 | `src/main/kotlin/.../server/service/DormService.kt` | 建/加入/当前/成员/改名/移除/转让/学期 |
 | `src/main/kotlin/.../server/service/ExpenseService.kt` | 列表/新增/详情/编辑/作废/恢复/历史/校验/统计（链写入全在服务端） |
 | `src/main/kotlin/.../server/service/SchoolService.kt` | 从 classpath 读学校名单 + catalog 版本 |
@@ -138,8 +142,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `core/net/dto/ExpenseDtos.kt` | 账单 DTO：列表/详情（含 `status` / `lastOp` / `category` / `splits`）、新增、编辑、作废、历史 commit、校验、统计 |
 | `core/net/dto/TermDtos.kt` | 学期 DTO（含 `id`）+ 增改请求与列表 |
 | `core/net/dto/MemberDtos.kt` | 成员与成员列表 DTO |
-| `core/net/dto/AuditDtos.kt` | `GET /dorms/current/audit` 事件出参 + 列表 |
-| `core/net/dto/SchoolDtos.kt` | 名单版本 DTO |
+| `core/net/dto/AuditDtos.kt` | `GET /dorms/current/audit` 事件出参 + 列表 || `core/net/dto/SchoolDtos.kt` | 名单版本 DTO |
 
 ### data
 
@@ -193,8 +196,8 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/common/AvatarBadge.kt` | 圆形头像：**Coil 加载 https 头像**，失败/本地图/无图回退首字母 |
 | `ui/common/RemovedNoticeCard.kt` | 「你已被移出 X（时间，操作人）」红色提示卡（宿舍空态用） |
 | `ui/notify/NotificationHelper.kt` | 本地通知三渠道（新账单 / 成员变动 / 系统），点击回 MainActivity |
-| `ui/profile/ProfileScreen.kt` | 头像、昵称弹窗、学校入口、退出登录 |
-| `ui/profile/ProfileViewModel.kt` | 昵称/头像/学校保存与会话同步 |
+| `ui/profile/ProfileScreen.kt` | 头像（相册 / **预设头像**）、昵称弹窗、学校入口、退出登录 |
+| `ui/profile/ProfileViewModel.kt` | 昵称/头像（含预设）/学校保存与会话同步 |
 | `ui/bills/BillsScreen.kt` | 统计卡（日/周/月/学期/学年）+ 账单列表（倒序 / 触底自动翻页 / 类别胶囊 / 「改·作废」徽标 / 空态 / 点击进详情） |
 | `ui/bills/BillsUiState.kt` | 列表 + 统计 + 新增/编辑页状态 + `ExpenseDraft`（含类别与分摊） |
 | `ui/bills/BillsViewModel.kt` | 列表分页、统计（含学期胶囊）、静默刷新、`bindUser()`、新增/编辑、**导出（全量翻页）**、通知轮询基线 |

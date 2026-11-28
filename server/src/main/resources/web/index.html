@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="CoNest 宿舍账本 · 服务端管理后台">
+<title>CoNest · 管理后台</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script>
+/* 首屏主题预置：先于 CSS 生效，避免闪白/闪黑。
+   优先级：localStorage 记忆 > 系统 prefers-color-scheme。 */
+(function () {
+  var theme = 'light';
+  try {
+    var saved = localStorage.getItem('conest.theme');
+    if (saved === 'light' || saved === 'dark') {
+      theme = saved;
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      theme = 'dark';
+    }
+  } catch (e) { /* 隐私模式下 localStorage 可能抛错，忽略 */ }
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     图标精灵：全部内联 SVG 线性图标（24×24 视口，stroke 1.5，currentColor）
+     页面里统一用 <svg class="icon"><use href="#i-xxx"/></svg> 引用
+     ══════════════════════════════════════════════════════════════════ -->
+<svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="g-stroke" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></g>
+  </defs>
+
+  <symbol id="i-overview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3.5" y="3.5" width="7" height="7" rx="2"></rect>
+    <rect x="13.5" y="3.5" width="7" height="7" rx="2"></rect>
+    <rect x="3.5" y="13.5" width="7" height="7" rx="2"></rect>
+    <rect x="13.5" y="13.5" width="7" height="7" rx="2"></rect>
+  </symbol>
+
+  <symbol id="i-dorm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15.5V14h-7v6.5H5.5A1.5 1.5 0 0 1 4 19v-8.5Z"></path>
+  </symbol>
+
+  <symbol id="i-expense" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2v-17Z"></path>
+    <path d="M9.5 8.5h5M9.5 12.5h5"></path>
+  </symbol>
+
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="8" r="3.5"></circle>
+    <path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5"></path>
+  </symbol>
+
+  <symbol id="i-audit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.5 12h3.5l2.5-6 4 12 2.5-6h4.5"></path>
+  </symbol>
+
+  <symbol id="i-endpoint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect>
+    <path d="M7.5 10 10 12.5 7.5 15M12.5 15h4"></path>
+  </symbol>
+
+  <symbol id="i-school" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 5.5A1.5 1.5 0 0 1 6 4h13v16H6a1.5 1.5 0 0 0-1.5 1.5v-16Z"></path>
+    <path d="M9 4v7l2.5-1.8L14 11V4"></path>
+  </symbol>
+
+  <symbol id="i-system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3.5" y="4" width="17" height="6.5" rx="2"></rect>
+    <rect x="3.5" y="13.5" width="17" height="6.5" rx="2"></rect>
+    <path d="M7 7.25h.01M7 16.75h.01"></path>
+  </symbol>
+
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="6.5"></circle>
+    <path d="M16 16l4.5 4.5"></path>
+  </symbol>
+
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 12a8 8 0 1 1-2.6-5.9"></path>
+    <path d="M20 4.5V10h-5.5"></path>
+  </symbol>
+
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="4"></circle>
+    <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M18 6l-1.4 1.4M7.4 16.6 6 18"></path>
+  </symbol>
+
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6Z"></path>
+  </symbol>
+
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="9" width="11" height="11" rx="2.5"></rect>
+    <path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4H6.5A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"></path>
+  </symbol>
+
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12.5 10 17.5 19.5 7"></path>
+  </symbol>
+
+  <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.5 5.5 16 12l-6.5 6.5"></path>
+  </symbol>
+
+  <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5.5 9.5 12 16l6.5-6.5"></path>
+  </symbol>
+
+  <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7"></path>
+  </symbol>
+
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4.5 21 19.5H3L12 4.5Z"></path>
+    <path d="M12 10v4.2M12 17h.01"></path>
+  </symbol>
+
+  <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.5 12.5 6 5.5h12l2.5 7V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19v-6.5Z"></path>
+    <path d="M3.5 12.5h5l1 2.5h5l1-2.5h5"></path>
+  </symbol>
+
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path>
+  </symbol>
+
+  <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 3.5h7.5L19 9v11.5H6V3.5Z"></path>
+    <path d="M13 3.5V9h6M9.5 13h7M9.5 16.5h5"></path>
+  </symbol>
+
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="8.5"></circle>
+    <path d="M12 11v5.5M12 7.8h.01"></path>
+  </symbol>
+</svg>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     左侧固定侧边栏
+     ══════════════════════════════════════════════════════════════════ -->
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M16.5 7.6A6 6 0 1 0 16.5 16.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path></svg>
+    </span>
+    <span class="brand-text">
+      <span class="brand-name">CoNest</span>
+      <span class="brand-ver" id="brandVersion">v—</span>
+    </span>
+  </div>
+
+  <nav class="nav" aria-label="主导航">
+    <a class="nav-item" href="#/overview" data-route="overview">
+      <svg class="icon" aria-hidden="true"><use href="#i-overview"></use></svg>
+      <span class="nav-label">概览</span>
+      <span class="nav-tip">概览</span>
+    </a>
+    <a class="nav-item" href="#/dorms" data-route="dorms">
+      <svg class="icon" aria-hidden="true"><use href="#i-dorm"></use></svg>
+      <span class="nav-label">宿舍</span>
+      <span class="nav-tip">宿舍</span>
+    </a>
+    <a class="nav-item" href="#/expenses" data-route="expenses">
+      <svg class="icon" aria-hidden="true"><use href="#i-expense"></use></svg>
+      <span class="nav-label">账单</span>
+      <span class="nav-tip">账单</span>
+    </a>
+    <a class="nav-item" href="#/users" data-route="users">
+      <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+      <span class="nav-label">用户</span>
+      <span class="nav-tip">用户</span>
+    </a>
+    <a class="nav-item" href="#/audit" data-route="audit">
+      <svg class="icon" aria-hidden="true"><use href="#i-audit"></use></svg>
+      <span class="nav-label">审计日志</span>
+      <span class="nav-tip">审计日志</span>
+    </a>
+    <a class="nav-item" href="#/endpoints" data-route="endpoints">
+      <svg class="icon" aria-hidden="true"><use href="#i-endpoint"></use></svg>
+      <span class="nav-label">接口实验室</span>
+      <span class="nav-tip">接口实验室</span>
+    </a>
+    <a class="nav-item" href="#/schools" data-route="schools">
+      <svg class="icon" aria-hidden="true"><use href="#i-school"></use></svg>
+      <span class="nav-label">学校名单</span>
+      <span class="nav-tip">学校名单</span>
+    </a>
+    <a class="nav-item" href="#/system" data-route="system">
+      <svg class="icon" aria-hidden="true"><use href="#i-system"></use></svg>
+      <span class="nav-label">系统状态</span>
+      <span class="nav-tip">系统状态</span>
+    </a>
+  </nav>
+
+  <div class="sidebar-foot">
+    <div class="health" id="health" title="服务健康检查">
+      <span class="health-dot" aria-hidden="true"></span>
+      <span class="health-text">检查中…</span>
+    </div>
+    <a class="foot-link" href="#/endpoints" title="接口清单见 docs/api.md">
+      <svg class="icon" aria-hidden="true"><use href="#i-doc"></use></svg>
+      <span>接口文档</span>
+    </a>
+  </div>
+</aside>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     主区域：顶栏 + 内容
+     ══════════════════════════════════════════════════════════════════ -->
+<div class="shell">
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 class="page-title" id="pageTitle">概览</h1>
+      <p class="page-sub" id="pageSubtitle">服务端数据总线概况</p>
+    </div>
+    <div class="topbar-right">
+      <div class="search" id="searchWrap" hidden>
+        <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+        <input class="search-input" id="searchInput" type="text" placeholder="搜索…" autocomplete="off" spellcheck="false" aria-label="搜索">
+        <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <button class="icon-btn" id="btnRefresh" type="button" title="刷新" aria-label="刷新">
+        <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+      </button>
+      <button class="icon-btn" id="btnTheme" type="button" title="切换主题" aria-label="切换主题">
+        <svg class="icon" id="themeIcon" aria-hidden="true"><use href="#i-moon"></use></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="content" id="view" tabindex="-1">
+    <!-- 页面内容由 app.js 注入 -->
+  </main>
+</div>
+
+<!-- 右上角 toast 堆栈 -->
+<div class="toast-stack" id="toastStack" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

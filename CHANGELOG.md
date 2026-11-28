@@ -144,6 +144,15 @@
 - **单测**：新增 `InviteTtlTest`（5）、`BillExporterTest`（7），共 **37 条**全绿。
 - **验收**：Docker 镜像本机构建成功并运行（`Up (healthy)`）；客户端登录 → 建房（`Docker－Do－rm512`）→ 记 ¥66 → 导出 xlsx（openpyxl 校验 2 行 × 9 列、金额为数字）→ 仪表盘 `users=3 dorms=3 expenses=3 commits=3 audit=5`；`GET /` 返回仪表盘 HTML（含版本、计数、审计表、41 条路由）。
 
+## P11 — 管理后台重设计 + 预留接口接线（本次提交）
+
+- **后台视觉体系**：按 Apple HIG + Linear 重做 `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）。设计 token：白/浅灰/深灰主色，蓝 `#0a84ff` 只用于主操作与选中，红仅危险、绿仅健康；13 档字号（32/22/16/14/13/12）、4/8/12/16/24/32 间距、卡片 12px / 控件 8–10px 圆角、1px 细边框、浮层才用阴影；Inter/SF/PingFang 字体栈，金额等宽数字。**浅色 + 深色**（跟随系统 + 手动切换 + `localStorage` 记忆，head 内联脚本防闪白）。
+- **8 个页面**：概览（4 KPI + 近 14 天柱状图 hover tooltip + 最近审计 + 系统卡）、宿舍、账单（全部/正常/已作废分段筛选、类别胶囊、作废删除线）、用户、审计（时间线 + 类型筛选 + 游标加载更多）、接口实验室（按模块分组、GET 行展开只读 JSON、stub/未实现标记）、学校名单、系统状态。
+- **交互**：切页 150ms 淡入、浮层 scale+fade、刷新旋转、骨架 shimmer、toast、`focus-visible`、`prefers-reduced-motion` 全关动画；<1024px 侧栏收成图标条、<720px 单列 + 表格横滚；所有 fetch 失败都有「加载失败 + 重试」，不白屏。
+- **服务端只读管理接口**：`/api/v1/admin/{overview,dorms,users,expenses,audit,endpoints,schools}`（分页 `idx:n`、搜索、type/status 过滤），`overview` 新增 `series`（近 14 天笔数/金额，作废只计笔数）；静态资源走 `GET /`、`/app.css`、`/app.js`、`/favicon.svg`。
+- **客户端预留接口接线**：`GET /avatars/presets`（P2 起就打通、界面一直没用）现在在「我的 → 预设头像」里可选，网络图由 Coil 加载，选中即 `PATCH /me`；接口实验室同时把 `avatars/presets`、`files/upload-ticket` 标为 `stub`、`realtime` 标为 `not_implemented`。
+- **验收**：`:server:installDist` + 本机 8090 预览 → Chrome headless 截图（概览/账单/宿舍/审计/接口实验室/学校/系统/深色/700px 窄屏）；部署新镜像到 `conest-server`（`Up (healthy)`），`localhost:8080` 概览 `users=3 dorms=3 expenses=9 audit=5`，`/admin/dorms|users|expenses|audit|endpoints|schools` 全部 200；`:app:assembleDebug` + 37 条单测仍全绿。
+
 ## 文档体系（commit `93c864b`）
 
 - 建立项目记忆：`PROJECT.md` / `ARCHITECTURE.md` / `STRUCTURE.md` / `DECISIONS.md` / `TODO.md` / `CHANGELOG.md`。

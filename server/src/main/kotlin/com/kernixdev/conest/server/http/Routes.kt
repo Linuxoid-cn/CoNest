@@ -221,12 +221,74 @@ object Routes {
             )
         }
 
-        // ------------------------------------------------------------ 仪表盘（无鉴权）
-        // `/` 与 `/api/v1/...` 段数不同，这里是完整匹配，不会被前缀路由吞掉
-        router.get("/") { ctx -> ctx.asHtml(admin.html()) }
+        // ------------------------------------------------------------ 管理后台（无鉴权）
+        // `/` 与 `/api/v1/...` 段数不同，这里是完整匹配，不会被前缀路由吞掉。
+        // 页面 = 原生 HTML/CSS/JS（`server/src/main/resources/web/`），零 CDN 依赖。
+        router.get("/") { ctx -> ctx.asText(admin.html(), "text/html; charset=utf-8") }
+        // 前端资源：index.html 里用相对路径引用（app.css / app.js / favicon.svg）
+        router.get("/app.css") { ctx ->
+            ctx.asText(admin.asset("app.css") ?: "", admin.contentTypeOf("app.css"))
+        }
+        router.get("/app.js") { ctx ->
+            ctx.asText(admin.asset("app.js") ?: "", admin.contentTypeOf("app.js"))
+        }
+        // 兼容 /assets/<file> 形式（便于以后拆多个资源文件）
+        router.get("/assets/{file}") { ctx ->
+            val file = ctx.param("file")
+            val body = admin.asset(file)
+                ?: throw ApiException(ApiCodes.NOT_FOUND, "静态资源不存在：$file", status = 404)
+            ctx.asText(body, admin.contentTypeOf(file))
+        }
+        router.get("/favicon.svg") { ctx ->
+            ctx.asText(admin.asset("favicon.svg") ?: "", "image/svg+xml")
+        }
+        // 浏览器仍可能请求 /favicon.ico：回空响应，免得日志里刷 404
+        router.get("/favicon.ico") { ctx -> ctx.asText("", "image/x-icon") }
+
         router.get("/api/v1/admin/overview") { ctx -> okBody(admin.overview(), ctx.requestId) }
-        // 浏览器会自动请求 favicon：回一个空响应，免得日志里每 10 秒一条 404
-        router.get("/favicon.ico") { ctx -> ctx.asHtml("") }
+        router.get("/api/v1/admin/dorms") { ctx ->
+            okBody(
+                admin.dormList(
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                    query = ctx.query("q"),
+                ),
+                ctx.requestId,
+            )
+        }
+        router.get("/api/v1/admin/users") { ctx ->
+            okBody(
+                admin.userList(
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                    query = ctx.query("q"),
+                ),
+                ctx.requestId,
+            )
+        }
+        router.get("/api/v1/admin/expenses") { ctx ->
+            okBody(
+                admin.expenseList(
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                    query = ctx.query("q"),
+                    status = ctx.query("status"),
+                ),
+                ctx.requestId,
+            )
+        }
+        router.get("/api/v1/admin/audit") { ctx ->
+            okBody(
+                admin.auditList(
+                    limit = ctx.queryInt("limit", DEFAULT_AUDIT_LIMIT),
+                    cursor = ctx.query("cursor"),
+                    type = ctx.query("type"),
+                ),
+                ctx.requestId,
+            )
+        }
+        router.get("/api/v1/admin/endpoints") { ctx -> okBody(admin.endpoints(), ctx.requestId) }
+        router.get("/api/v1/admin/schools") { ctx -> okBody(school.catalog(), ctx.requestId) }
     }
 
     private const val DEFAULT_LIMIT = 20

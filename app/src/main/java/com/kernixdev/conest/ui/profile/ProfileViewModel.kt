@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.core.net.ApiResult
+import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.validation.AuthValidation
 import com.kernixdev.conest.data.local.AvatarStore
 import com.kernixdev.conest.data.repository.AuthRepository
@@ -25,6 +26,10 @@ data class ProfileUiState(
     val savingNickname: Boolean = false,
     val uploadingAvatar: Boolean = false,
     val savingSchool: Boolean = false,
+    /** 预设头像列表（`GET /avatars/presets`，P2 预留、P10 起在界面上用起来）。 */
+    val presets: List<AvatarPresetDto> = emptyList(),
+    val presetsLoading: Boolean = false,
+    val pickingPreset: Boolean = false,
     val error: String? = null,
     val message: String? = null,
 )
@@ -126,6 +131,50 @@ class ProfileViewModel(
 
     /** 本地 `file://` 头像 → 可解码的绝对路径；网络地址返回 null（P2 不加载网络图）。 */
     fun localPathOf(avatarUrl: String?): String? = avatarStore.localPathOf(avatarUrl)
+
+    // ------------------------------------------------------------ 预设头像（预留接口）
+
+    /**
+     * 拉一次预设头像（`GET /avatars/presets`）。
+     *
+     * 这是 P2 就打通、但界面一直没用的接口；现在作为「换头像」的第二入口：
+     * 不想从相册选图时，直接挑一个内置头像（网络 URL，由 Coil 加载）。
+     */
+    fun loadPresets() {
+        if (_ui.value.presetsLoading || _ui.value.presets.isNotEmpty()) return
+        viewModelScope.launch {
+            _ui.update { it.copy(presetsLoading = true, error = null) }
+            when (val result = meRepository.avatarPresets()) {
+                is ApiResult.Success -> _ui.update {
+                    it.copy(presetsLoading = false, presets = result.data)
+                }
+
+                is ApiResult.Failure -> _ui.update {
+                    it.copy(presetsLoading = false, error = result.error.message)
+                }
+            }
+        }
+    }
+
+    /** 选中一个预设头像：直接 `PATCH /me` 回填 URL，并同步全局会话。 */
+    fun choosePreset(url: String) {
+        if (_ui.value.pickingPreset || url.isBlank()) return
+        viewModelScope.launch {
+            _ui.update { it.copy(pickingPreset = true, error = null, message = null) }
+            when (val result = meRepository.updateProfile(avatarUrl = url)) {
+                is ApiResult.Success -> {
+                    authRepository.updateUser(result.data)
+                    _ui.update {
+                        it.copy(pickingPreset = false, message = AVATAR_UPDATED)
+                    }
+                }
+
+                is ApiResult.Failure -> _ui.update {
+                    it.copy(pickingPreset = false, error = result.error.message)
+                }
+            }
+        }
+    }
 
     /** 选校页选完学校后保存到 `PATCH /me`。 */
     fun setSchool(school: String, onSaved: () -> Unit) {

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="CoNest">
+  <style>
+    /* 品牌标记：深色圆角方块 + 白色 "C"（与侧边栏 .brand-mark 一致） */
+    .chip { fill: #1d1d1f; }
+    .mark { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .chip { fill: #f5f5f7; }
+      .mark { stroke: #131315; }
+    }
+  </style>
+  <rect class="chip" x="0" y="0" width="32" height="32" rx="9"/>
+  <path class="mark" d="M22.2 10.6A7.6 7.6 0 1 0 22.2 21.4"
+        fill="none" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

@@ -206,6 +206,14 @@ data class AdminStoreFileDto(
     val exists: Boolean = false,
 )
 
+/** 计数的日序列（管理后台「近 14 天」柱状图）：某天的账单笔数与合计（分）。 */
+@Serializable
+data class AdminDayPointDto(
+    val date: String = "",
+    val count: Int = 0,
+    val amountMinor: Long = 0L,
+)
+
 /** `GET /api/v1/admin/overview`（无鉴权，仅本机/内网使用）。 */
 @Serializable
 data class AdminOverviewDto(
@@ -218,9 +226,99 @@ data class AdminOverviewDto(
     val port: Int = 0,
     val dataDir: String = "",
     val counts: AdminCountsDto = AdminCountsDto(),
+    val series: List<AdminDayPointDto> = emptyList(),
     val recentEvents: List<DormEventDto> = emptyList(),
     val routes: List<AdminRouteDto> = emptyList(),
     val stores: List<AdminStoreFileDto> = emptyList(),
+)
+
+/** 管理后台：宿舍列表项（只读）。 */
+@Serializable
+data class AdminDormItemDto(
+    val id: String = "",
+    val name: String = "",
+    val inviteCode: String = "",
+    val leaderName: String = "",
+    val memberCount: Int = 0,
+    val termsCount: Int = 0,
+    val createdAt: String = "",
+    val inviteExpiresAt: String? = null,
+)
+
+/** `GET /api/v1/admin/dorms`。 */
+@Serializable
+data class AdminDormListDto(
+    val items: List<AdminDormItemDto> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+/** 管理后台：用户列表项（只读，不含密码相关字段）。 */
+@Serializable
+data class AdminUserItemDto(
+    val id: String = "",
+    val email: String = "",
+    val nickname: String = "",
+    val school: String? = null,
+    val avatarUrl: String? = null,
+    val dormName: String? = null,
+)
+
+/** `GET /api/v1/admin/users`。 */
+@Serializable
+data class AdminUserListDto(
+    val items: List<AdminUserItemDto> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+/** 管理后台：账单列表项（只读，跨宿舍）。 */
+@Serializable
+data class AdminExpenseItemDto(
+    val id: String = "",
+    val dormName: String = "",
+    val amountMinor: Long = 0L,
+    val currency: String = "CNY",
+    val note: String = "",
+    val category: String = "",
+    val status: String = "active",
+    val version: Int = 1,
+    val historyCount: Int = 0,
+    val payerName: String = "",
+    val occurredAt: String = "",
+    val createdAt: String = "",
+)
+
+/** `GET /api/v1/admin/expenses`。 */
+@Serializable
+data class AdminExpenseListDto(
+    val items: List<AdminExpenseItemDto> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+/** `GET /api/v1/admin/audit`（全站审计，只读）。 */
+@Serializable
+data class AdminAuditListDto(
+    val items: List<DormEventDto> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+/** 接口实验室的一行：路径 + 归属 + 实现状态。 */
+@Serializable
+data class AdminEndpointDto(
+    val method: String = "",
+    val path: String = "",
+    val scope: String = "",
+    /** `real` 已实现 / `stub` 占位 / `not_implemented` 未实现。 */
+    val status: String = "real",
+)
+
+/** `GET /api/v1/admin/endpoints`。 */
+@Serializable
+data class AdminEndpointListDto(
+    val items: List<AdminEndpointDto> = emptyList(),
 )
 
 /** 分摊里的一行：谁、应付多少分。 */

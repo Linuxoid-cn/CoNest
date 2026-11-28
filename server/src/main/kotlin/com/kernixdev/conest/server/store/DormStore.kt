@@ -92,6 +92,10 @@ class DormStore(dataDir: File) {
     @Synchronized
     fun count(): Int = db.dorms.size
 
+    /** 全部宿舍快照（只读，管理后台用）。 */
+    @Synchronized
+    fun all(): List<StoredDorm> = db.dorms
+
     @Synchronized
     fun create(leaderEmail: String, name: String): StoredDorm {
         val now = OffsetDateTime.now().toString()
