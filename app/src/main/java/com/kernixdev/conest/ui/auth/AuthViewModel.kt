@@ -1,10 +1,12 @@
 package com.kernixdev.conest.ui.auth
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.kernixdev.conest.R
 import com.kernixdev.conest.core.AppGraph
 import com.kernixdev.conest.core.config.AppConfig
 import com.kernixdev.conest.core.net.ApiError
@@ -34,7 +36,11 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
 
     fun onEmailChange(value: String) = _state.update { it.copy(email = value, error = null) }
 
-    fun onPasswordChange(value: String) = _state.update { it.copy(password = value, error = null) }
+    fun onPasswordChange(value: String) = _state.update { it.copy(password = value, error = null, errorRes = null) }
+
+    /** P18：注册时的「确认密码」。 */
+    fun onPasswordConfirmChange(value: String) =
+        _state.update { it.copy(passwordConfirm = value, error = null, errorRes = null) }
 
     fun onCodeChange(value: String) = _state.update { it.copy(code = value.filter(Char::isDigit).take(6), error = null) }
 
@@ -44,7 +50,9 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
 
     fun switchMode(mode: AuthMode) {
         if (_state.value.mode == mode) return
-        _state.update { it.copy(mode = mode, error = null, hint = null) }
+        _state.update {
+            it.copy(mode = mode, error = null, hint = null, errorRes = null, hintRes = null, hintArg = null)
+        }
     }
 
     fun sendCode() {
@@ -55,17 +63,19 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            _state.update { it.copy(error = null, hint = null) }
+            _state.update { it.copy(error = null, hint = null, errorRes = null, hintRes = null, hintArg = null) }
             val purpose = if (snapshot.mode == AuthMode.Register) "register" else "login"
             when (val result = authRepository.requestEmailCode(snapshot.email, purpose)) {
                 is ApiResult.Success -> {
                     _state.update {
                         it.copy(
-                            hint = if (AppConfig.useMockApi) {
-                                "验证码已发送（Mock 固定 ${AppConfig.MOCK_EMAIL_CODE}）"
+                            hint = null,
+                            hintRes = if (AppConfig.useMockApi) {
+                                R.string.auth_hint_code_sent_mock
                             } else {
-                                "验证码已发送，请查收邮箱"
+                                R.string.auth_hint_code_sent
                             },
+                            hintArg = if (AppConfig.useMockApi) AppConfig.MOCK_EMAIL_CODE else null,
                         )
                     }
                     startCountdown(result.data.toInt())
@@ -85,12 +95,16 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
         if (snapshot.mode == AuthMode.Register) {
             AuthValidation.codeError(snapshot.code)?.let { return fail(it) }
             AuthValidation.nicknameError(snapshot.nickname)?.let { return fail(it) }
+            // P18：两遍密码必须一致（界面里也会实时提示，这里兜一道）
+            if (snapshot.password != snapshot.passwordConfirm) {
+                return failRes(R.string.auth_password_mismatch)
+            }
         }
-        if (snapshot.needCode && snapshot.code.isBlank()) return fail("请输入邮箱验证码")
+        if (snapshot.needCode && snapshot.code.isBlank()) return failRes(R.string.auth_need_code)
         AuthValidation.passwordError(snapshot.password)?.let { return fail(it) }
 
         viewModelScope.launch {
-            _state.update { it.copy(submitting = true, error = null, hint = null) }
+            _state.update { it.copy(submitting = true, error = null, hint = null, errorRes = null) }
             val result = if (snapshot.mode == AuthMode.Register) {
                 authRepository.register(
                     email = snapshot.email,
@@ -109,7 +123,7 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
             when (result) {
                 is ApiResult.Success -> _state.update {
                     // 成功即离开本页，顺手清掉密码/验证码，避免下次登出回来还留着
-                    it.copy(submitting = false, password = "", code = "", hint = null)
+                    it.copy(submitting = false, password = "", passwordConfirm = "", code = "", hint = null)
                 }
 
                 is ApiResult.Failure -> {
@@ -127,7 +141,12 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
     }
 
     private fun fail(message: String) {
-        _state.update { it.copy(error = message) }
+        _state.update { it.copy(error = message, errorRes = null) }
+    }
+
+    /** 本地校验失败，提示走资源 id（跟随语言）。 */
+    private fun failRes(@StringRes res: Int) {
+        _state.update { it.copy(error = null, errorRes = res) }
     }
 
     private fun startCountdown(seconds: Int) {

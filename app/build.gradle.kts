@@ -38,6 +38,21 @@ val apiBaseUrl: String =
 val mockApi: Boolean =
     (localMockApi ?: providers.gradleProperty("conest.mockApi").orNull ?: "false").toBoolean()
 
+/**
+ * 正式签名（可选）：`local.properties` / 环境变量二选一。
+ *
+ *   conest.keystore=release.jks
+ *   conest.keystore.password=…
+ *   conest.key.alias=conest
+ *   conest.key.password=…
+ *
+ * 没配就没有 `release` 签名配置，release 构建自动回退到 debug 签名（仍然能装）。
+ */
+val keystorePath: String? = (
+    localProperties.getProperty("conest.keystore")
+        ?: System.getenv("CONEST_KEYSTORE_FILE")
+    )?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.kernixdev.conest"
 
@@ -51,8 +66,9 @@ android {
         applicationId = "com.kernixdev.conest"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // P18：1.1.0 = 多语言 + 设置页 + 更新通道（客户端更新弹窗 / 后台发布）
+        versionCode = 2
+        versionName = "1.1.0"
 
         buildConfigField("boolean", "MOCK_API", mockApi.toString())
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
@@ -69,12 +85,34 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            /**
+             * 签名（P18）：
+             * - 本机 / CI 配了 keystore（`local.properties` 的 `conest.keystore.*` 或环境变量
+             *   `CONEST_KEYSTORE_FILE` 等）→ 用正式签名；
+             * - 没配 → 回退到 debug 签名，保证 `assembleRelease` 也能产出一个**能装**的 APK。
+             *   GitHub Actions 的「构建最新 APK」就是走这条路径，产物在 Release 附件里。
+             */
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = rootProject.file(keystorePath)
+                storePassword = localProperties.getProperty("conest.keystore.password")
+                    ?: System.getenv("CONEST_KEYSTORE_PASSWORD")
+                keyAlias = localProperties.getProperty("conest.key.alias")
+                    ?: System.getenv("CONEST_KEY_ALIAS")
+                keyPassword = localProperties.getProperty("conest.key.password")
+                    ?: System.getenv("CONEST_KEY_PASSWORD")
+            }
+        }
     }
 
     compileOptions {

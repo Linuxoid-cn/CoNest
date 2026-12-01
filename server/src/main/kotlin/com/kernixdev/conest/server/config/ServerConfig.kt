@@ -26,6 +26,14 @@ data class ServerConfig(
     val adminToken: String,
     /** 请求处理线程数（P16：从单线程改成固定线程池）。 */
     val workerThreads: Int,
+    /** GitHub 仓库（`owner/repo`）：P18 后台「客户端更新 → GitHub 构建」用；空 = 该功能只显示配置说明。 */
+    val githubRepo: String = "",
+    /** GitHub PAT（需要 `workflow` 权限）。不落盘、不打日志，只从环境变量 / 配置文件读。 */
+    val githubToken: String = "",
+    /** 工作流文件名（`.github/workflows/` 下），默认 `android-release.yml`。 */
+    val githubWorkflow: String = DEFAULT_GITHUB_WORKFLOW,
+    /** 触发构建的默认分支。 */
+    val githubRef: String = "main",
     /** 配置来源，启动日志里打印，排障时一眼看出读的是哪份。 */
     val source: String,
 ) {
@@ -42,6 +50,9 @@ data class ServerConfig(
 
         /** 请求处理线程数默认值（P16：原来单线程，一台设备拉 2.5 万条学校名单会拖住所有人）。 */
         const val DEFAULT_WORKER_THREADS: Int = 8
+
+        /** 默认构建工作流文件名（`.github/workflows/android-release.yml`）。 */
+        const val DEFAULT_GITHUB_WORKFLOW: String = "android-release.yml"
 
         fun load(): ServerConfig {
             val workingDir = File(System.getProperty("user.dir")).absoluteFile
@@ -76,9 +87,21 @@ data class ServerConfig(
             applyOverride(props, "dataDir", "conest.dataDir")
             applyOverride(props, "tokenTtlMinutes", "conest.tokenTtlMinutes")
             applyOverride(props, "adminToken", "conest.adminToken")
+            applyOverride(props, "githubRepo", "conest.githubRepo")
+            applyOverride(props, "githubToken", "conest.githubToken")
+            applyOverride(props, "githubWorkflow", "conest.githubWorkflow")
+            applyOverride(props, "githubRef", "conest.githubRef")
             // 环境变量兜底（Docker / 云平台一般不习惯传 -D）
             System.getenv("CONEST_ADMIN_TOKEN")?.takeIf { it.isNotBlank() }
                 ?.let { props.setProperty("adminToken", it) }
+            System.getenv("CONEST_GITHUB_REPO")?.takeIf { it.isNotBlank() }
+                ?.let { props.setProperty("githubRepo", it) }
+            System.getenv("CONEST_GITHUB_TOKEN")?.takeIf { it.isNotBlank() }
+                ?.let { props.setProperty("githubToken", it) }
+            System.getenv("CONEST_GITHUB_WORKFLOW")?.takeIf { it.isNotBlank() }
+                ?.let { props.setProperty("githubWorkflow", it) }
+            System.getenv("CONEST_GITHUB_REF")?.takeIf { it.isNotBlank() }
+                ?.let { props.setProperty("githubRef", it) }
 
             val host = props.getProperty("host", DEFAULT_HOST).trim().ifEmpty { DEFAULT_HOST }
             val port = props.getProperty("port", DEFAULT_PORT.toString()).trim().toIntOrNull() ?: DEFAULT_PORT
@@ -101,6 +124,11 @@ data class ServerConfig(
                 tokenTtlMinutes = ttl,
                 adminToken = adminToken,
                 workerThreads = workers,
+                githubRepo = props.getProperty("githubRepo", "").trim(),
+                githubToken = props.getProperty("githubToken", "").trim(),
+                githubWorkflow = props.getProperty("githubWorkflow", DEFAULT_GITHUB_WORKFLOW).trim()
+                    .ifBlank { DEFAULT_GITHUB_WORKFLOW },
+                githubRef = props.getProperty("githubRef", "main").trim().ifBlank { "main" },
                 source = source,
             )
         }

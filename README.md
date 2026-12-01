@@ -1,6 +1,15 @@
 # CoNest
 
+<p align="center">
+  <a href="README.md"><b>简体中文</b></a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="docs/release-notes/1.1.0.md">更新说明 / Release notes</a> ·
+  <a href="#客户端更新更新通道p18">客户端更新</a>
+</p>
+
 面向大学宿舍的账本 App：邮箱登录 → 建/加宿舍（6 位邀请码）→ 宿舍记账（多币种、类别、分摊，**只能改/作废不能删**）→ 日/周/月/学期/学年统计，成员与账单变更秒级同步。
+
+> **English**: CoNest is a dorm-expense ledger for university students: email sign-in → create/join a dorm with a 6-digit invite code → log bills (multi-currency, categories, splits, **edit/void only — never delete**) → day/week/month/term/year statistics, with near real-time sync between roommates. Full English overview: **[README.en.md](README.en.md)**.
 
 ## 截图
 
@@ -57,6 +66,10 @@ APP/
 | **Docker 化 + 管理仪表盘**（`http://localhost:8080/`，41 条路由、计数与审计） | ✅ P10 |
 | **管理后台账号密码登录**（超管 `CoNest` 密码每次启动重生成、不落盘）+ 账号管理 + 默认头像下发 + Web 终端 | ✅ P15–P17 |
 | **还款 = 成员提交申请 → 垫付人审核**：主页还款卡（还款 / 查看订单）+ 还款页 + `GET /settlements/mine` | ✅ P17 |
+| **多语言（简体中文 / 繁體中文 / English）**：设置页一秒切换，界面即时生效，不用重启 App | ✅ P18 |
+| **客户端更新通道**：启动自动查更新 + 好看的新版弹窗（可强制更新）+ 后台「客户端更新」页（上传 APK / 外链 / 一键 GitHub 构建） | ✅ P18 |
+| **设置页 + 关于**：基本设置（语言 / 更新通道 / 启动检查）与关于（版本 / 项目地址 / 开发者 Kernix） | ✅ P18 |
+| **GitHub Actions 自动出包**：推 tag 或手动触发，构建 APK 并挂到 Release | ✅ P18 |
 
 ## 技术栈
 
@@ -124,6 +137,46 @@ docker compose down              # 数据在 volume conest-data，不会丢
   `server/.env` 的 `CONEST_ADMIN_TOKEN` 是运维旁路（请求头 `X-Admin-Token`），建议只留在服务器本地。
 - 客户端连本机服务端：在 `local.properties` 写 `conest.mockApi=false` + `conest.apiBaseUrl=http://<电脑局域网IP>:8080/api/v1/`（模拟器与真机同一条路）。
 
+## 客户端更新（更新通道，P18）
+
+客户端 ↔ 服务端一条完整的更新链：
+
+```
+后台「客户端更新」登记版本 →（上传 APK 或填外部链接）→ 发布
+        ↓
+客户端启动时 GET /api/v1/app/update?channel=stable&versionCode=N
+        ↓
+本地 versionCode 更小 → 弹出更新卡片（强制更新则不给「稍后」）
+        ↓
+点「立即更新」→ 系统浏览器下载 APK → 覆盖安装（数据不动）
+```
+
+- **通道**：`stable` / `beta`，客户端在设置页里选，服务端按通道各给一条最新版本。
+- **说明双语**：一个版本存中文 + 英文说明，客户端按当前语言显示（缺英文自动回落中文）。
+- **三种发布方式**（都在后台同一页）：
+  1. **上传 APK**：拖拽或点选，原始字节直传（≤200 MB，服务端算 sha256），链接形如
+     `http://<host>/api/v1/app/download/<releaseId>.apk`；
+  2. **外部链接**：填 GitHub Release / CDN 直链，客户端直接跳到那边下载；
+  3. **GitHub 一键构建**：服务端 `workflow_dispatch` 触发
+     [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml)，
+     跑完在 Actions 里下载 APK，再回后台登记（或让它自动出 Release）。
+- **强制更新**：单版本勾「强制更新」，或设置「最低支持的 versionCode」做全量兜底。
+- **总开关**：关掉后 `GET /app/update` 返回 `enabled=false`，客户端完全不提示。
+
+## 发布与 CI（GitHub Actions）
+
+| 触发 | 做什么 |
+| --- | --- |
+| 推 `v*` tag（`git tag v1.1.0 && git push origin v1.1.0`） | 跑单测 → 构建 release APK → 上传 artifact → **创建 GitHub Release 并挂上 APK** |
+| Actions 页面手动 Run workflow | 同上；可覆盖版本名、选通道、决定是否发 Release |
+| 服务端后台「立即构建」 | `workflow_dispatch`，输入 `version_name` / `channel` |
+
+- 产物命名：`CoNest-<versionName>-<versionCode>.apk`，构建完成后可直接拖到后台「客户端更新」上传。
+- 签名：配了 keystore（`local.properties` 的 `conest.keystore.*` 或 `CONEST_KEYSTORE_*` 环境变量）就用正式签名；
+  没配时 release 构建回退到 debug 签名，所以流水线永远能出一个**能装**的 APK。
+- 版本号只有一处真相：`app/build.gradle.kts` 的 `versionCode` / `versionName`（当前 `2` / `1.1.0`）。
+- 最近一版的更新说明见 [`docs/release-notes/1.1.0.md`](docs/release-notes/1.1.0.md)（中英双语）。
+
 ## 管理后台
 
 `http://localhost:8080/`（原生 HTML/CSS/JS，零 CDN，打进 jar）：
@@ -142,7 +195,9 @@ docker compose down              # 数据在 volume conest-data，不会丢
 | [`DECISIONS.md`](DECISIONS.md) | 技术决策记录（含已拍板的业务规则） |
 | [`TODO.md`](TODO.md) | 待办、已知缺陷、技术债 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 各期变更与验收记录 |
-| [`docs/api.md`](docs/api.md) | v1 接口契约（响应包/错误码/认证/宿舍/学期/账单/WS/学校） |
+| [`docs/api.md`](docs/api.md) | v1 接口契约（响应包/错误码/认证/宿舍/学期/账单/WS/学校/**客户端更新**） |
+| [`docs/release-notes/1.1.0.md`](docs/release-notes/1.1.0.md) | **1.1.0 更新说明（中英双语 / bilingual release notes）** |
+| [`README.en.md`](README.en.md) | **English overview** |
 | [`docs/server-deploy.md`](docs/server-deploy.md) | **服务端 Docker 部署**：构建/启动/超管密码/数据卷备份/升级/排障 |
 | [`docs/expense-versions.md`](docs/expense-versions.md) | 账单 commit 与哈希链规范 |
 

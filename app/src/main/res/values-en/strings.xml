@@ -1,0 +1,498 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="app_name">CoNest</string>
+
+    <!-- Bottom navigation -->
+    <string name="tab_home">Home</string>
+    <string name="tab_bills">Bills</string>
+    <string name="tab_profile">Profile</string>
+
+    <!-- Auth (P1) -->
+    <string name="auth_login_title">Sign in</string>
+    <string name="auth_register_title">Sign up</string>
+    <string name="auth_subtitle_login">Sign in to CoNest with your email and track your dorm expenses together.</string>
+    <string name="auth_subtitle_register">After signing up you can create a dorm, or join your roommates with a 6-digit invite code.</string>
+    <string name="auth_email">Email</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_code">Verification code</string>
+    <string name="auth_nickname">Nickname</string>
+    <string name="auth_show_password">Show</string>
+    <string name="auth_hide_password">Hide</string>
+    <string name="auth_send_code">Send code</string>
+    <string name="auth_send_code_countdown">Resend (%1$d s)</string>
+    <string name="auth_login_action">Sign in</string>
+    <string name="auth_register_action">Sign up</string>
+    <string name="auth_submitting">Working…</string>
+    <string name="auth_switch_to_register">No account yet? Sign up</string>
+    <string name="auth_switch_to_login">Already have an account? Sign in</string>
+
+    <!-- Home: API self-check -->
+    <string name="home_diagnostics_title">API self-check</string>
+    <string name="home_env">Environment: %1$s</string>
+    <string name="home_base_url">API base URL: %1$s</string>
+    <string name="home_state_loading">Requesting GET /me …</string>
+    <string name="home_state_ready">Connected: %1$s (%2$s)</string>
+    <string name="home_state_failed">Request failed: %1$s</string>
+    <string name="home_dorm_title">Dorm</string>
+    <string name="home_dorm_body">No dorm yet. Creating a dorm and joining with an invite code arrive in P3.</string>
+    <string name="home_greeting">Hi, %1$s</string>
+    <string name="home_greeting_sub">Keep every expense clear, together with your roommates</string>
+    <string name="home_env_mock">Mock data source</string>
+    <string name="home_env_real">Live backend</string>
+
+    <!-- Dorm (P3) -->
+    <string name="dorm_title">Dorm</string>
+    <string name="dorm_loading">Loading dorm info…</string>
+    <string name="dorm_load_failed">Load failed: %1$s</string>
+    <string name="dorm_empty_hint">No dorm yet. Create one, or join using an invite code from a roommate.</string>
+    <string name="dorm_action_manage">Create or join a dorm</string>
+    <string name="dorm_action_detail">View dorm</string>
+    <string name="dorm_invite_short">Invite code %1$s</string>
+    <string name="dorm_member_count">%1$d members</string>
+    <string name="dorm_setup_title">Create or join a dorm</string>
+    <string name="dorm_setup_hint">An account can belong to only one dorm. Once you join, the invite code stays valid.</string>
+    <string name="dorm_create_title">Create a dorm</string>
+    <string name="dorm_name_label">Dorm name</string>
+    <string name="dorm_create_action">Create</string>
+    <string name="dorm_submitting">Working…</string>
+    <string name="dorm_join_title">Join a dorm</string>
+    <string name="dorm_invite_label">Invite code</string>
+    <string name="dorm_join_action">Join</string>
+    <string name="dorm_back_home">Back to home</string>
+    <string name="dorm_detail_title">Dorm info</string>
+    <string name="dorm_invite_hint">Send the invite code to your roommates so they can enter it when joining.</string>
+    <string name="dorm_copy_invite">Copy invite code</string>
+    <string name="dorm_copied">Copied to clipboard</string>
+    <string name="dorm_members_title">Members</string>
+    <string name="dorm_members_loading">Loading members…</string>
+    <string name="dorm_members_empty">No members yet</string>
+    <string name="dorm_members_error">Failed to load members: %1$s</string>
+    <string name="dorm_members_realtime">Roommates show up here as soon as they join</string>
+    <string name="dorm_leader_pill">Leader</string>
+    <string name="dorm_leader_label">Dorm leader</string>
+    <string name="dorm_leader_transfer">Transfer</string>
+    <string name="dorm_leader_transferring">Transferring…</string>
+    <string name="dorm_leader_transfer_title">Transfer dorm leader</string>
+    <string name="dorm_leader_transfer_body">After you transfer to %1$s, you can no longer edit or revoke bills, and they become the new dorm leader. Continue?</string>
+    <string name="dorm_leader_hint">The dorm leader can rename the dorm, manage members, edit or revoke bills, and transfer leadership to another roommate.</string>
+    <string name="dorm_rename_action">Rename</string>
+    <string name="dorm_rename_title">Rename dorm</string>
+    <string name="dorm_member_manage">Manage</string>
+    <string name="dorm_member_manage_title">Manage %1$s</string>
+    <string name="dorm_member_manage_body">Make leader: you lose bill-editing rights and they gain full control.\nRemove member: they leave this dorm, but past bills and the version chain are kept.</string>
+    <string name="dorm_member_remove">Remove member</string>
+    <string name="dorm_member_removing">Removing…</string>
+
+    <!-- Term settings (P6) -->
+    <string name="dorm_term_title">Term</string>
+    <string name="dorm_term_loading">Loading term settings…</string>
+    <string name="dorm_term_error">Failed to load the term: %1$s</string>
+    <string name="dorm_term_unset">No term range set yet. The Term view in stats falls back to this month.</string>
+    <string name="dorm_term_current">%1$s · %2$s ~ %3$s</string>
+    <string name="dorm_term_set">Set term</string>
+    <string name="dorm_term_first">First term</string>
+    <string name="dorm_term_second">Second term</string>
+    <string name="dorm_term_name_label">Name</string>
+    <string name="dorm_term_start_label">Start date</string>
+    <string name="dorm_term_end_label">End date</string>
+    <string name="dorm_term_date_hint">Date format YYYY-MM-DD, up to 400 days long.</string>
+    <string name="dorm_term_save">Save</string>
+    <string name="dorm_term_saving">Saving…</string>
+
+    <!-- Multiple terms (P10) -->
+    <string name="dorm_term_add">Add term</string>
+    <string name="dorm_term_add_title">Add term</string>
+    <string name="dorm_term_edit_title">Edit term</string>
+    <string name="dorm_term_edit">Edit</string>
+    <string name="dorm_term_delete">Delete</string>
+    <string name="dorm_term_delete_title">Delete this term?</string>
+    <string name="dorm_term_delete_body">After you delete %1$s, the Term view in stats no longer selects it. Existing bills are unaffected.</string>
+    <string name="dorm_term_leader_only">Only the dorm leader can add or edit terms.</string>
+
+    <!-- Invite code validity (P10) -->
+    <string name="dorm_invite_permanent">Never expires</string>
+    <string name="dorm_invite_expired">Expired</string>
+    <string name="dorm_invite_remaining_days">%1$d days %2$d hours left</string>
+    <string name="dorm_invite_remaining_hours">%1$d hours %2$d minutes left</string>
+    <string name="dorm_invite_remaining_minutes">%1$d minutes left</string>
+    <string name="dorm_invite_ttl_action">Validity</string>
+    <string name="dorm_invite_ttl_saving">Saving…</string>
+    <string name="dorm_invite_ttl_title">Set invite code validity</string>
+    <string name="dorm_invite_ttl_current">Current: %1$s</string>
+    <string name="dorm_invite_ttl_amount">Validity amount</string>
+    <string name="dorm_invite_ttl_hint">Once it expires, roommates can no longer join with this code. The code itself does not change. Maximum is 10 years.</string>
+    <string name="dorm_invite_ttl_invalid">Enter an amount greater than 0</string>
+    <string name="dorm_invite_unit_minute">Minutes</string>
+    <string name="dorm_invite_unit_hour">Hours</string>
+    <string name="dorm_invite_unit_day">Days</string>
+    <string name="dorm_invite_unit_month">Months</string>
+    <string name="dorm_invite_unit_year">Years</string>
+    <string name="dorm_invite_unit_permanent">Forever</string>
+
+    <!-- Removed from dorm (P10) -->
+    <string name="dorm_removed_title">You were removed from the dorm</string>
+    <string name="dorm_removed_body">%1$s · %2$s was removed by %3$s. Past bills are kept, and you can create a new dorm or join another one.</string>
+    <string name="dorm_removed_recreate">Create a dorm again</string>
+    <string name="dorm_removed_join">Join a dorm</string>
+    <string name="dorm_removed_unknown_dorm">Dorm</string>
+
+    <!-- Dorm admin log (P10, read-only) -->
+    <string name="dorm_audit_title">Admin log</string>
+    <string name="dorm_audit_loading">Loading admin log…</string>
+    <string name="dorm_audit_error">Failed to load the admin log: %1$s</string>
+    <string name="dorm_audit_empty">No admin actions yet</string>
+    <string name="dorm_audit_loading_more">Loading…</string>
+    <string name="dorm_audit_more_hint">Scroll up to load more</string>
+    <string name="dorm_audit_unknown_actor">Unknown</string>
+    <string name="dorm_audit_type_created">Dorm created</string>
+    <string name="dorm_audit_type_renamed">Renamed</string>
+    <string name="dorm_audit_type_transferred">Leadership transferred</string>
+    <string name="dorm_audit_type_removed">Member removed</string>
+    <string name="dorm_audit_type_invite_ttl">Invite code validity</string>
+    <string name="dorm_audit_type_term_created">Term created</string>
+    <string name="dorm_audit_type_term_updated">Term updated</string>
+    <string name="dorm_audit_type_term_deleted">Term deleted</string>
+
+    <!-- Bill export to Excel (P11) -->
+    <string name="bills_export_action">Export Excel</string>
+    <string name="bills_export_failed">Export failed</string>
+    <string name="bills_export_truncated">Exported the first 500 bills</string>
+    <string name="bills_export_chooser">Share bill sheet</string>
+    <string name="bills_export_status_active">Active</string>
+    <string name="bills_export_status_revoked">Revoked</string>
+
+    <!-- Local notifications (P11) -->
+    <string name="notify_channel_expense">New bills</string>
+    <string name="notify_channel_expense_desc">Alerts you when a roommate adds a bill</string>
+    <string name="notify_channel_member">Roommates and members</string>
+    <string name="notify_channel_member_desc">Someone joins the dorm or a member profile changes</string>
+    <string name="notify_channel_system">System messages</string>
+    <string name="notify_channel_system_desc">Things you need to know, such as being removed from the dorm</string>
+    <string name="notify_expense_title">New bill</string>
+    <string name="notify_expense_body">%1$s added %2$s</string>
+    <string name="notify_expense_body_with_note">%1$s added %2$s · %3$s</string>
+    <string name="notify_member_title">Dorm membership changed</string>
+    <string name="notify_member_body">Your dorm membership changed</string>
+    <string name="notify_member_body_named">%1$s joined the dorm</string>
+    <string name="notify_removed_title">You were removed from the dorm</string>
+    <string name="notify_removed_body">You were removed from %1$s. You can create a new dorm or join another one.</string>
+
+    <!-- School picker (P3.5) -->
+    <string name="school_type_title">Choose school type</string>
+    <string name="school_type_hint">Pick a type first, then choose a school from the offline list. The list can update online.</string>
+    <string name="school_type_middle">Middle and high school</string>
+    <string name="school_type_middle_desc">Junior high, senior high, and combined schools</string>
+    <string name="school_type_university">University</string>
+    <string name="school_type_university_desc">Undergraduate and college programs</string>
+    <string name="school_picker_middle">Choose a school</string>
+    <string name="school_picker_university">Choose a university</string>
+    <string name="school_search_hint">Search school name, province, or city</string>
+    <string name="school_province_all">All</string>
+    <string name="school_province_label">Filter by province</string>
+    <string name="school_loading">Loading the list…</string>
+    <string name="school_empty">No matching schools</string>
+    <string name="school_selected">Selected</string>
+    <string name="school_load_failed">Failed to load the list: %1$s</string>
+    <string name="school_source_builtin">Built-in list · %1$d schools</string>
+    <string name="school_source_server">Online list v%1$d · %2$d schools</string>
+    <string name="school_back">Back</string>
+
+    <!-- Bills (P5) -->
+    <string name="bills_title">Bills</string>
+    <string name="bills_add">Add bill</string>
+    <string name="bills_loading">Loading bills…</string>
+    <string name="bills_load_failed">Failed to load bills: %1$s</string>
+    <string name="bills_load_more">Load more</string>
+    <string name="bills_loading_more">Loading…</string>
+    <string name="bills_more_hint">Scroll up to load more</string>
+    <string name="bills_empty_title">No bills yet</string>
+    <string name="bills_empty_body">Add the first one and your roommates will see it too. Amounts are stored in cents, so there are no rounding errors.</string>
+    <string name="bills_no_dorm_title">No dorm yet</string>
+    <string name="bills_no_dorm_body">Bills belong to a dorm: create one or join a roommate dorm first to start tracking together.</string>
+    <string name="bills_open_dorm">Create or join a dorm</string>
+    <string name="bills_note_empty">No note</string>
+    <string name="bills_row_meta">%1$s · %2$s</string>
+    <string name="bills_row_meta_category">%1$s · %2$s · %3$s</string>
+    <string name="bills_badge_edited">Edited</string>
+    <string name="bills_badge_revoked">Revoked</string>
+    <!-- P15: repayment status -->
+    <string name="bills_badge_settled">Paid</string>
+    <string name="bills_badge_pending">Pending</string>
+    <string name="bills_settle_all">All</string>
+    <string name="bills_settle_unsettled">Unpaid</string>
+    <string name="bills_settle_pending">Pending</string>
+    <string name="bills_settle_settled">Paid</string>
+    <string name="summary_unsettled">Unpaid: %1$s</string>
+    <string name="bills_offline_cache">Offline: showing cached data, it updates once you are back online</string>
+    <string name="debts_title">Who owes whom</string>
+    <string name="debts_count">%1$d bills</string>
+    <string name="settle_remind_action">Send reminder</string>
+    <string name="settle_remind_done">Reminder sent: they will see it next time they open the app</string>
+    <string name="summary_all_settled">All settled for this period ✓</string>
+    <string name="bills_row_split">Split between %1$d people</string>
+
+    <!-- Bill categories (P9) -->
+    <string name="expense_category_water_electricity">Utilities</string>
+    <string name="expense_category_rent">Rent</string>
+    <string name="expense_category_daily">Daily supplies</string>
+    <string name="expense_category_meal">Meals</string>
+    <string name="expense_category_other">Other</string>
+
+    <!-- Stats (P6) -->
+    <string name="summary_title">Stats</string>
+    <string name="summary_period_day">Day</string>
+    <string name="summary_period_week">Week</string>
+    <string name="summary_period_month">Month</string>
+    <string name="summary_period_term">Term</string>
+    <string name="summary_period_year">Academic year</string>
+    <string name="summary_loading">Calculating…</string>
+    <string name="summary_error">Failed to calculate: %1$s</string>
+    <string name="summary_range">%1$s ~ %2$s</string>
+    <string name="summary_empty">No bills in this period</string>
+    <string name="summary_count">%1$d bills</string>
+    <string name="bills_list_section">Bill history</string>
+    <string name="summary_term_fallback">This term has no range set yet, so stats use the current month.</string>
+    <string name="summary_setup_term">Set up a term</string>
+
+    <!-- Bill details / history (P6) -->
+    <string name="expense_detail_title">Bill details</string>
+    <string name="expense_detail_loading">Loading bill…</string>
+    <string name="expense_detail_error">Failed to load the bill: %1$s</string>
+    <string name="expense_detail_payer_label">Paid by</string>
+    <string name="expense_detail_time_label">Time</string>
+    <string name="expense_detail_history_label">Changes</string>
+    <string name="expense_detail_category_label">Category</string>
+    <string name="expense_detail_category_empty">Uncategorized</string>
+    <string name="expense_detail_split_label">Split</string>
+    <string name="expense_detail_split_value">%1$d people · %2$s each</string>
+    <string name="expense_detail_split_empty">No split (the payer covers the whole bill)</string>
+    <string name="expense_detail_split_title">Split details</string>
+    <string name="expense_detail_split_person">%1$s owes %2$s</string>
+    <string name="expense_detail_history_value">Version %1$d</string>
+    <string name="expense_detail_version_pill">v%1$d</string>
+    <string name="expense_detail_head_hash">Chain head %1$s</string>
+    <string name="expense_detail_edit">Edit</string>
+    <string name="expense_detail_revoke">Revoke bill</string>
+    <string name="expense_detail_revoked_pill">Revoked</string>
+    <string name="expense_detail_revoked_hint">Revoked: excluded from stats, but history and the version chain are kept.</string>
+    <string name="expense_detail_readonly_hint">Only the dorm leader can edit or revoke bills.</string>
+    <string name="expense_detail_revoke_title">Revoke this bill?</string>
+    <string name="expense_detail_revoke_body">Revoking adds a Revoke entry with the time and the person who did it. The bill stops counting in stats but all history stays visible, and you can undo it later.</string>
+    <string name="expense_detail_restore">Undo revoke</string>
+    <string name="expense_detail_restore_title">Undo the revocation?</string>
+    <string name="expense_detail_restore_body">Undoing adds a Restore entry with the time and the person who did it. The bill counts in stats again and shows as Edited in the list.</string>
+    <string name="expense_op_restore">Restore</string>
+    <string name="expense_detail_refresh">Refresh</string>
+    <string name="expense_history_title">Change history</string>
+    <string name="expense_history_loading">Loading history…</string>
+    <string name="expense_history_error">Failed to load history: %1$s</string>
+    <string name="expense_history_empty">No version history yet</string>
+    <string name="expense_history_who">%1$s · %2$s</string>
+    <string name="expense_version_badge">v%1$d</string>
+    <string name="expense_history_fields">Changed: %1$s</string>
+    <string name="expense_op_create">Created</string>
+    <string name="expense_op_edit">Edited</string>
+    <string name="expense_op_revoke">Revoked</string>
+    <!-- Badge prefix for admin-side remote operations: admin revoke / admin edit / admin restore -->
+    <string name="expense_op_admin_prefix">Admin</string>
+    <!-- Reason shown for admin operations in change history (e.g. duplicate bill, revoked by admin) -->
+    <string name="expense_history_reason">Reason: %1$s</string>
+    <string name="expense_chain_checking_short">Verifying…</string>
+    <string name="expense_chain_ok">Chain verified (%1$d versions)</string>
+    <string name="expense_chain_broken">Version %1$d failed verification</string>
+
+    <!-- Add / edit bill (P5 + P6) -->
+    <string name="expense_new_title">Add bill</string>
+    <string name="expense_edit_title">Edit bill</string>
+    <string name="expense_amount_label">Amount</string>
+    <string name="expense_currency_label">Currency</string>
+    <string name="expense_note_label">Note</string>
+    <string name="expense_note_hint">Optional, up to 200 characters, e.g. takeout.</string>
+    <string name="expense_payer_label">Paid by</string>
+    <string name="expense_payer_loading">Loading members…</string>
+    <string name="expense_payer_error">Failed to load members: %1$s</string>
+    <string name="expense_payer_empty">The dorm has no members yet, so there is no payer to pick.</string>
+    <string name="expense_category_label">Category</string>
+    <string name="expense_split_label">Split</string>
+    <string name="expense_split_hint">Select the roommates who share this bill and split it evenly. Any leftover cents are added starting with the first person.</string>
+    <string name="expense_split_all">Select all</string>
+    <string name="expense_split_none">Clear</string>
+    <string name="expense_split_preview">%1$s each</string>
+    <string name="expense_split_summary">%1$d people · %2$s each</string>
+    <string name="expense_split_empty">Nobody selected: the payer covers the whole bill.</string>
+    <string name="expense_save">Save</string>
+    <string name="expense_saving">Saving…</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_account_section">Account</string>
+    <string name="profile_nickname_label">Nickname</string>
+    <string name="profile_email_label">Email</string>
+    <string name="profile_school_label">School</string>
+    <string name="profile_school_empty">Not selected</string>
+    <string name="profile_school_pick">Choose</string>
+    <string name="profile_edit_action">Edit</string>
+    <string name="profile_change_avatar">Change photo</string>
+    <string name="profile_avatar_hint">Tap the photo to pick one from your gallery</string>
+    <string name="profile_avatar_uploading">Updating photo…</string>
+    <string name="profile_avatar_presets">Preset photos</string>    <string name="profile_avatar_presets_hint">Do not want to use your gallery? Pick a built-in photo</string>
+    <string name="profile_presets_title">Choose a preset photo</string>
+    <string name="profile_presets_hint">Tap one to use it as your photo (images load from the network; a letter avatar is used if loading fails).</string>
+    <string name="profile_presets_loading">Loading preset photos…</string>
+    <string name="profile_presets_empty">The server has no preset photos yet</string>
+    <!-- P15: my payment code -->
+    <string name="profile_pay_qr">My payment code</string>
+    <string name="profile_pay_qr_empty">Not set (upload a payment code so others can scan it when paying you)</string>
+    <string name="profile_pay_qr_set">Set, tap to change</string>
+    <string name="profile_pay_qr_uploading">Uploading…</string>
+    <string name="profile_pay_qr_title">My payment code</string>
+    <string name="profile_pay_qr_hint">WeChat, Alipay, or bank payment codes all work (image ≤5 MB). Roommates tap View payment code on the bill details to scan it.</string>
+    <string name="profile_pay_qr_upload">Upload payment code</string>
+    <string name="profile_pay_qr_change">Change payment code</string>
+    <string name="profile_pay_qr_clear">Clear</string>
+    <string name="profile_edit_nickname_title">Edit nickname</string>
+    <string name="profile_save">Save</string>
+    <string name="profile_saving">Saving…</string>
+    <string name="profile_cancel">Cancel</string>
+    <string name="profile_logout">Sign out</string>
+
+    <!-- Common actions -->
+    <string name="action_retry">Retry</string>
+    <string name="action_save">Save</string>
+    <string name="action_confirm">OK</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+
+    <!-- ══ P15: repayment status (paid / unpaid / pending) ══ -->
+    <string name="settle_title">Repayment</string>
+    <string name="settle_payer">Paid by</string>
+    <string name="settle_payer_leader">· Dorm leader</string>
+    <string name="settle_unsettled">Unpaid</string>
+    <string name="settle_unsettled_hint">%1$s paid this upfront. After you transfer the money, tap Request repayment. It counts as paid only after the payer approves.</string>
+    <string name="settle_payer_waiting">Wait for members to submit repayment requests. Once the money arrives, tap Confirm received here.</string>
+    <string name="settle_not_participant">This bill was not split with you, so you do not owe anything.</string>
+    <string name="settle_pending_line">%1$s submitted a repayment request, waiting for the payer to approve</string>
+    <string name="settle_pending_note">Note: %1$s</string>
+    <string name="settle_wait_payer">Repayment request submitted, waiting for the payer to approve.</string>
+    <string name="settle_confirm_action">Confirm received</string>
+    <string name="settle_reject_action">Decline</string>
+    <string name="settle_reject_title">Decline this repayment?</string>
+    <string name="settle_reject_reason">Reason (the other person can see it)</string>
+    <string name="settle_reject_submit">Decline</string>
+    <string name="settle_rejected_hint">Last declined: %1$s</string>
+    <string name="settle_done_line">Settled · %1$s · confirmed by %2$s</string>
+    <string name="settle_revoked_hint">This bill was revoked, so nothing is owed.</string>
+    <string name="settle_request_action">Request repayment</string>
+    <string name="settle_request_title">Submit a repayment request</string>
+    <string name="settle_request_hint">You can attach a transfer screenshot so the payer can check it at a glance. The bill counts as paid once they confirm receipt.</string>
+    <string name="settle_request_note">Note (optional, e.g. sent 66 on WeChat)</string>
+    <string name="settle_request_submit">Submit request</string>
+    <string name="settle_attach_proof">Attach transfer screenshot</string>
+    <string name="settle_proof_selected">Selected: %1$s</string>
+    <string name="settle_show_qr">View payment code</string>
+    <string name="settle_qr_title">Scan to pay the payer</string>
+    <string name="settle_proof_title">Transfer proof</string>
+    <string name="settle_proof_open">View proof</string>
+
+    <!-- ══ Repayment center (Home repayment + repayment screen) ══ -->
+    <string name="repayment_title">Repayment</string>
+    <string name="repayment_hero_label">I owe</string>
+    <string name="repayment_all_clear">All settled</string>
+    <string name="repayment_hero_hint">%1$d to pay · %2$d to review · %3$d to confirm</string>
+    <string name="repayment_hint_to_pay">%1$d to pay</string>
+    <string name="repayment_hint_review">%1$d waiting for your review</string>
+    <string name="repayment_hint_waiting">%1$d waiting for your confirmation</string>
+    <string name="repayment_hint_clear">Nothing to pay and no requests to review</string>
+    <string name="repayment_home_review">%1$d waiting for your review</string>
+    <string name="repayment_action_pay">Pay</string>
+    <string name="repayment_action_orders">View orders</string>
+    <string name="repayment_section_review">To review</string>
+    <string name="repayment_section_waiting">Submitted by me</string>
+    <string name="repayment_section_pay">I owe</string>
+    <string name="repayment_empty_pay">Nothing to pay right now. Add a bill first.</string>
+    <string name="repayment_empty_review">No one has submitted a repayment request yet</string>
+    <string name="repayment_item_unnamed">Untitled bill</string>
+    <string name="repayment_payer">Paid by %1$s</string>
+    <string name="repayment_pay_hint">After you transfer to %1$s, tap Pay to submit a request. It counts as settled once the payer approves.</string>
+    <string name="repayment_pending_line">%1$s submitted a repayment request</string>
+    <string name="repayment_confirm_action">Confirm received</string>
+    <string name="repayment_wait_line">Waiting for %1$s to approve</string>
+    <string name="repayment_rejected_line">Last declined: %1$s</string>
+    <string name="repayment_note_line">Note: %1$s</string>
+    <string name="repayment_busy">Working…</string>
+    <string name="repayment_picker_title">Pick a bill to repay</string>
+    <string name="repayment_picker_hint">After you pick one, submit a repayment request (you can attach a transfer screenshot)</string>
+    <string name="repayment_loading">Loading repayment info…</string>
+    <string name="repayment_home_hint">Member submits → payer approves → settled</string>
+
+    <!-- ══ P15: bill receipt attachments ══ -->
+    <string name="attach_title">Receipts (%1$d)</string>
+    <string name="attach_add">+ Add</string>
+    <string name="attach_uploading">Uploading…</string>
+    <string name="attach_empty">No receipts yet. Add transfer screenshots or paper receipts, up to 5 MB each.</string>
+    <string name="attach_unnamed">Untitled file</string>
+    <string name="attach_meta">%1$s · uploaded by %2$s</string>
+    <string name="attach_remove">Delete</string>
+    <string name="attach_clear">Clear</string>
+    <string name="attach_read_failed">Could not read this file. Try a different one.</string>
+    <string name="attach_too_large">Files must be 5 MB or smaller (currently %1$s)</string>
+    <string name="attach_open_failed">Could not open this file</string>
+
+    <!-- ══ P18: confirm password (sign up) ══ -->
+    <string name="auth_password_confirm">Confirm password</string>
+    <string name="auth_password_mismatch">Passwords do not match</string>
+    <string name="auth_need_code">Enter the email verification code</string>
+    <string name="auth_hint_code_sent">Verification code sent. Check your inbox.</string>
+    <string name="auth_hint_code_sent_mock">Verification code sent (Mock fixed code %1$s)</string>
+
+    <!-- ══ P18: settings (language / updates / about) ══ -->
+    <string name="profile_settings">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_basic_section">General</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_title">Choose language</string>
+    <string name="settings_language_hint">The app switches language right away, and anything you are typing is kept.</string>
+    <string name="settings_update_channel">Update channel</string>
+    <string name="settings_channel_stable">Stable</string>
+    <string name="settings_channel_beta">Beta</string>
+    <string name="settings_channel_title">Choose update channel</string>
+    <string name="settings_channel_hint">Stable only gets release builds. Beta gets new features early.</string>
+    <string name="settings_check_update">Check for updates</string>
+    <string name="settings_checking_update">Checking for updates…</string>
+    <string name="settings_up_to_date">You are on the latest version</string>
+    <string name="settings_update_failed">Failed to check for updates: %1$s</string>
+    <string name="settings_auto_check">Check for updates on launch</string>
+    <string name="settings_switch_on">On</string>
+    <string name="settings_switch_off">Off</string>
+    <string name="settings_about_section">About</string>
+    <string name="settings_version">Version %1$s (%2$d)</string>
+    <string name="settings_version_label">Version</string>
+    <string name="settings_project_url">Project URL</string>
+    <string name="settings_developer">Developer</string>
+    <string name="settings_developer_name">Kernix</string>
+    <string name="settings_server">API base URL</string>
+    <string name="settings_open_link_failed">No app can open this link</string>
+
+    <!-- Update dialog -->
+    <string name="update_title">New version available</string>
+    <string name="update_title_force">Update required</string>
+    <string name="update_versions">Current %1$s → latest %2$s</string>
+    <string name="update_notes">Release notes</string>
+    <string name="update_no_notes">No release notes for this version yet.</string>
+    <string name="update_meta">%1$s · %2$s</string>
+    <string name="update_download">Update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_force_hint">You must update to keep using the app.</string>
+    <string name="update_open_failed">Could not open the download page. Visit %1$s manually.</string>
+    <string name="update_downloading_hint">The download page is open in your browser. Come back after installing the new version.</string>
+
+    <!-- Home: about / developer -->
+    <string name="home_about_title">About</string>
+    <string name="home_about_hint">Keep every dorm expense clear, together with your roommates</string>
+    <string name="home_project_url">Project URL</string>
+    <string name="home_developer">Developer</string>
+    <string name="home_developer_name">Kernix</string>
+    <string name="home_update_available">New version %1$s available</string>
+    <string name="home_check_update">Check for updates</string>
+</resources>

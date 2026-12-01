@@ -900,7 +900,7 @@ async function renderSchools(view, token) {
         <span class="card-title">学校名单（逐条）</span>
         <span class="card-hint">校名 / 省份 / 城市都能搜；服务端分页，单页 60 条</span>
       </div>
-      <div class="card-pad" style="padding-bottom:0">
+      <div class="tool-pad">
         <div class="tool-row">
           <div class="segmented" role="group" aria-label="名单类型">
             <button type="button" data-school-type="university" aria-pressed="true">高校</button>

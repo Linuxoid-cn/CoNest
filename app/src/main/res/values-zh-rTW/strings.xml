@@ -1,0 +1,498 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-TW">
+    <string name="app_name">CoNest</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_home">首頁</string>
+    <string name="tab_bills">帳單</string>
+    <string name="tab_profile">我的</string>
+
+    <!-- 认证（P1） -->
+    <string name="auth_login_title">登入</string>
+    <string name="auth_register_title">註冊</string>
+    <string name="auth_subtitle_login">用電子郵件登入 CoNest，和室友一起記宿舍的帳。</string>
+    <string name="auth_subtitle_register">註冊後即可建立宿舍，或憑 6 位邀請碼加入室友的宿舍。</string>
+    <string name="auth_email">電子郵件</string>
+    <string name="auth_password">密碼</string>
+    <string name="auth_code">驗證碼</string>
+    <string name="auth_nickname">暱稱</string>
+    <string name="auth_show_password">顯示</string>
+    <string name="auth_hide_password">隱藏</string>
+    <string name="auth_send_code">傳送驗證碼</string>
+    <string name="auth_send_code_countdown">重新傳送（%1$d s）</string>
+    <string name="auth_login_action">登入</string>
+    <string name="auth_register_action">註冊</string>
+    <string name="auth_submitting">處理中…</string>
+    <string name="auth_switch_to_register">還沒有帳號？去註冊</string>
+    <string name="auth_switch_to_login">已有帳號？去登入</string>
+
+    <!-- 主页：接口层自检 -->
+    <string name="home_diagnostics_title">介面層自我檢測</string>
+    <string name="home_env">環境：%1$s</string>
+    <string name="home_base_url">介面位址：%1$s</string>
+    <string name="home_state_loading">正在請求 GET /me …</string>
+    <string name="home_state_ready">已連線：%1$s（%2$s）</string>
+    <string name="home_state_failed">請求失敗：%1$s</string>
+    <string name="home_dorm_title">宿舍</string>
+    <string name="home_dorm_body">還沒有宿舍。建立宿舍 / 邀請碼加入會在 P3 階段接上。</string>
+    <string name="home_greeting">你好，%1$s</string>
+    <string name="home_greeting_sub">和室友一起，把每一筆帳記清楚</string>
+    <string name="home_env_mock">Mock 資料來源</string>
+    <string name="home_env_real">真實後端</string>
+
+    <!-- 宿舍（P3） -->
+    <string name="dorm_title">宿舍</string>
+    <string name="dorm_loading">正在讀取宿舍資訊…</string>
+    <string name="dorm_load_failed">讀取失敗：%1$s</string>
+    <string name="dorm_empty_hint">還沒有宿舍。建立一個，或用室友的邀請碼加入。</string>
+    <string name="dorm_action_manage">建立 / 加入宿舍</string>
+    <string name="dorm_action_detail">查看宿舍</string>
+    <string name="dorm_invite_short">邀請碼 %1$s</string>
+    <string name="dorm_member_count">%1$d 位成員</string>
+    <string name="dorm_setup_title">建立 / 加入宿舍</string>
+    <string name="dorm_setup_hint">一個帳號只能屬於一個宿舍，加入後邀請碼長期有效。</string>
+    <string name="dorm_create_title">建立宿舍</string>
+    <string name="dorm_name_label">宿舍名稱</string>
+    <string name="dorm_create_action">建立</string>
+    <string name="dorm_submitting">處理中…</string>
+    <string name="dorm_join_title">加入宿舍</string>
+    <string name="dorm_invite_label">邀請碼</string>
+    <string name="dorm_join_action">加入</string>
+    <string name="dorm_back_home">返回首頁</string>
+    <string name="dorm_detail_title">宿舍資訊</string>
+    <string name="dorm_invite_hint">把邀請碼傳給室友，他們在「加入宿舍」裡輸入即可。</string>
+    <string name="dorm_copy_invite">複製邀請碼</string>
+    <string name="dorm_copied">已複製到剪貼簿</string>
+    <string name="dorm_members_title">成員</string>
+    <string name="dorm_members_loading">正在載入成員…</string>
+    <string name="dorm_members_empty">還沒有成員</string>
+    <string name="dorm_members_error">成員載入失敗：%1$s</string>
+    <string name="dorm_members_realtime">室友加入後會在這裡自動出現</string>
+    <string name="dorm_leader_pill">舍長</string>
+    <string name="dorm_leader_label">舍長</string>
+    <string name="dorm_leader_transfer">轉讓</string>
+    <string name="dorm_leader_transferring">轉讓中…</string>
+    <string name="dorm_leader_transfer_title">轉讓舍長</string>
+    <string name="dorm_leader_transfer_body">轉讓給 %1$s 後，你將不再能修改或作廢帳單；對方將成為新的舍長。確定嗎？</string>
+    <string name="dorm_leader_hint">舍長可以修改姓名、管理成員、修改/作廢帳單，也可以轉讓給其他室友。</string>
+    <string name="dorm_rename_action">改名</string>
+    <string name="dorm_rename_title">修改宿舍名稱</string>
+    <string name="dorm_member_manage">管理</string>
+    <string name="dorm_member_manage_title">管理 %1$s</string>
+    <string name="dorm_member_manage_body">設為舍長：你會失去改帳權限，對方取得全部管理權。\n移除成員：對方不再屬於本宿舍，歷史帳單與版本鏈仍然保留。</string>
+    <string name="dorm_member_remove">移除成員</string>
+    <string name="dorm_member_removing">移除中…</string>
+
+    <!-- 学期配置（P6） -->
+    <string name="dorm_term_title">學期</string>
+    <string name="dorm_term_loading">正在讀取學期設定…</string>
+    <string name="dorm_term_error">學期讀取失敗：%1$s</string>
+    <string name="dorm_term_unset">還沒設定學期期間。統計裡的「學期」會先依本月計算。</string>
+    <string name="dorm_term_current">%1$s · %2$s ~ %3$s</string>
+    <string name="dorm_term_set">設定學期</string>
+    <string name="dorm_term_first">第一學期</string>
+    <string name="dorm_term_second">第二學期</string>
+    <string name="dorm_term_name_label">名稱</string>
+    <string name="dorm_term_start_label">開始日期</string>
+    <string name="dorm_term_end_label">結束日期</string>
+    <string name="dorm_term_date_hint">日期格式 YYYY-MM-DD，期間不超過 400 天。</string>
+    <string name="dorm_term_save">儲存</string>
+    <string name="dorm_term_saving">儲存中…</string>
+
+    <!-- 多学期（P10） -->
+    <string name="dorm_term_add">新增學期</string>
+    <string name="dorm_term_add_title">新增學期</string>
+    <string name="dorm_term_edit_title">修改學期</string>
+    <string name="dorm_term_edit">改</string>
+    <string name="dorm_term_delete">刪</string>
+    <string name="dorm_term_delete_title">刪除這份學期？</string>
+    <string name="dorm_term_delete_body">刪除「%1$s」後，統計裡的「學期」不會再選到它；現有帳單不受影響。</string>
+    <string name="dorm_term_leader_only">只有舍長可以新增或修改學期。</string>
+
+    <!-- 邀请码有效期（P10） -->
+    <string name="dorm_invite_permanent">永久有效</string>
+    <string name="dorm_invite_expired">已過期</string>
+    <string name="dorm_invite_remaining_days">剩 %1$d 天 %2$d 小時</string>
+    <string name="dorm_invite_remaining_hours">剩 %1$d 小時 %2$d 分鐘</string>
+    <string name="dorm_invite_remaining_minutes">剩 %1$d 分鐘</string>
+    <string name="dorm_invite_ttl_action">有效期</string>
+    <string name="dorm_invite_ttl_saving">儲存中…</string>
+    <string name="dorm_invite_ttl_title">設定邀請碼有效期</string>
+    <string name="dorm_invite_ttl_current">目前：%1$s</string>
+    <string name="dorm_invite_ttl_amount">有效期數量</string>
+    <string name="dorm_invite_ttl_hint">過期後邀請碼即失效，室友就加入不了；邀請碼本身不變，最長 10 年。</string>
+    <string name="dorm_invite_ttl_invalid">請輸入大於 0 的數量</string>
+    <string name="dorm_invite_unit_minute">分鐘</string>
+    <string name="dorm_invite_unit_hour">小時</string>
+    <string name="dorm_invite_unit_day">天</string>
+    <string name="dorm_invite_unit_month">月</string>
+    <string name="dorm_invite_unit_year">年</string>
+    <string name="dorm_invite_unit_permanent">永久</string>
+
+    <!-- 被移出宿舍（P10） -->
+    <string name="dorm_removed_title">你已被移出宿舍</string>
+    <string name="dorm_removed_body">%1$s · %2$s 被 %3$s 移出。歷史帳單仍會保留，你可以重新建立宿舍或加入其他宿舍。</string>
+    <string name="dorm_removed_recreate">重新建立宿舍</string>
+    <string name="dorm_removed_join">加入宿舍</string>
+    <string name="dorm_removed_unknown_dorm">宿舍</string>
+
+    <!-- 宿舍管理日志（P10，只读） -->
+    <string name="dorm_audit_title">管理日誌</string>
+    <string name="dorm_audit_loading">正在讀取管理日誌…</string>
+    <string name="dorm_audit_error">管理日誌讀取失敗：%1$s</string>
+    <string name="dorm_audit_empty">還沒有管理操作</string>
+    <string name="dorm_audit_loading_more">正在載入…</string>
+    <string name="dorm_audit_more_hint">繼續上滑載入更多</string>
+    <string name="dorm_audit_unknown_actor">未知</string>
+    <string name="dorm_audit_type_created">建立宿舍</string>
+    <string name="dorm_audit_type_renamed">改名</string>
+    <string name="dorm_audit_type_transferred">轉讓舍長</string>
+    <string name="dorm_audit_type_removed">移除成員</string>
+    <string name="dorm_audit_type_invite_ttl">邀請碼有效期</string>
+    <string name="dorm_audit_type_term_created">新增學期</string>
+    <string name="dorm_audit_type_term_updated">修改學期</string>
+    <string name="dorm_audit_type_term_deleted">刪除學期</string>
+
+    <!-- 账单导出 Excel（P11） -->
+    <string name="bills_export_action">匯出 Excel</string>
+    <string name="bills_export_failed">匯出失敗</string>
+    <string name="bills_export_truncated">已匯出前 500 筆</string>
+    <string name="bills_export_chooser">分享帳單表格</string>
+    <string name="bills_export_status_active">正常</string>
+    <string name="bills_export_status_revoked">已作廢</string>
+
+    <!-- 本地通知（P11） -->
+    <string name="notify_channel_expense">新帳單</string>
+    <string name="notify_channel_expense_desc">室友記帳時提醒你</string>
+    <string name="notify_channel_member">室友與成員</string>
+    <string name="notify_channel_member_desc">有人加入宿舍、成員資料變更</string>
+    <string name="notify_channel_system">系統訊息</string>
+    <string name="notify_channel_system_desc">被移出宿舍等需要你知道的事</string>
+    <string name="notify_expense_title">新帳單</string>
+    <string name="notify_expense_body">%1$s 記了一筆 %2$s</string>
+    <string name="notify_expense_body_with_note">%1$s 記了一筆 %2$s · %3$s</string>
+    <string name="notify_member_title">宿舍成員變動</string>
+    <string name="notify_member_body">宿舍成員有變動</string>
+    <string name="notify_member_body_named">%1$s 加入了宿舍</string>
+    <string name="notify_removed_title">你已被移出宿舍</string>
+    <string name="notify_removed_body">你已被移出「%1$s」，可以重新建立或加入別的宿舍。</string>
+
+    <!-- 选校（P3.5） -->
+    <string name="school_type_title">選擇學校類型</string>
+    <string name="school_type_hint">先選類型，再從離線名單裡挑學校；名單可線上更新。</string>
+    <string name="school_type_middle">中學</string>
+    <string name="school_type_middle_desc">國中、高中與完全中學</string>
+    <string name="school_type_university">大學</string>
+    <string name="school_type_university_desc">大學與專科院校</string>
+    <string name="school_picker_middle">選擇中學</string>
+    <string name="school_picker_university">選擇大學</string>
+    <string name="school_search_hint">搜尋學校名稱 / 縣市</string>
+    <string name="school_province_all">全部</string>
+    <string name="school_province_label">依縣市篩選</string>
+    <string name="school_loading">正在載入名單…</string>
+    <string name="school_empty">沒有符合的學校</string>
+    <string name="school_selected">已選</string>
+    <string name="school_load_failed">名單載入失敗：%1$s</string>
+    <string name="school_source_builtin">內建名單 · %1$d 所</string>
+    <string name="school_source_server">線上名單 v%1$d · %2$d 所</string>
+    <string name="school_back">返回</string>
+
+    <!-- 账单（P5） -->
+    <string name="bills_title">帳單</string>
+    <string name="bills_add">記一筆</string>
+    <string name="bills_loading">正在載入帳單…</string>
+    <string name="bills_load_failed">帳單載入失敗：%1$s</string>
+    <string name="bills_load_more">載入更多</string>
+    <string name="bills_loading_more">正在載入…</string>
+    <string name="bills_more_hint">繼續上滑載入更多</string>
+    <string name="bills_empty_title">還沒有帳單</string>
+    <string name="bills_empty_body">記下第一筆，室友也能看到。金額以「分」儲存，不會出現小數誤差。</string>
+    <string name="bills_no_dorm_title">還沒有宿舍</string>
+    <string name="bills_no_dorm_body">帳單是以宿舍為單位的：先建立宿舍或加入室友的宿舍，才能一起記帳。</string>
+    <string name="bills_open_dorm">去建立 / 加入宿舍</string>
+    <string name="bills_note_empty">沒有備註</string>
+    <string name="bills_row_meta">%1$s · %2$s</string>
+    <string name="bills_row_meta_category">%1$s · %2$s · %3$s</string>
+    <string name="bills_badge_edited">改</string>
+    <string name="bills_badge_revoked">作廢</string>
+    <!-- P15：还款状态 -->
+    <string name="bills_badge_settled">已還</string>
+    <string name="bills_badge_pending">待確認</string>
+    <string name="bills_settle_all">全部</string>
+    <string name="bills_settle_unsettled">未還</string>
+    <string name="bills_settle_pending">待確認</string>
+    <string name="bills_settle_settled">已還</string>
+    <string name="summary_unsettled">還沒還：%1$s</string>
+    <string name="bills_offline_cache">離線模式：顯示的是本機快取，連上網路後會自動更新</string>
+    <string name="debts_title">誰欠誰</string>
+    <string name="debts_count">%1$d 筆</string>
+    <string name="settle_remind_action">提醒一下</string>
+    <string name="settle_remind_done">已提醒：對方下次開啟就能看到</string>
+    <string name="summary_all_settled">這個期間已經全部還清 ✓</string>
+    <string name="bills_row_split">%1$d 人分攤</string>
+
+    <!-- 账单类别（P9） -->
+    <string name="expense_category_water_electricity">水電費</string>
+    <string name="expense_category_rent">房租</string>
+    <string name="expense_category_daily">日用品</string>
+    <string name="expense_category_meal">餐飲</string>
+    <string name="expense_category_other">其他</string>
+
+    <!-- 统计（P6） -->
+    <string name="summary_title">統計</string>
+    <string name="summary_period_day">日</string>
+    <string name="summary_period_week">週</string>
+    <string name="summary_period_month">月</string>
+    <string name="summary_period_term">學期</string>
+    <string name="summary_period_year">學年</string>
+    <string name="summary_loading">正在統計…</string>
+    <string name="summary_error">統計失敗：%1$s</string>
+    <string name="summary_range">%1$s ~ %2$s</string>
+    <string name="summary_empty">這段時間還沒有帳單</string>
+    <string name="summary_count">%1$d 筆</string>
+    <string name="bills_list_section">帳單紀錄</string>
+    <string name="summary_term_fallback">本學期期間還沒設定，先依「本月」統計。</string>
+    <string name="summary_setup_term">去設定學期</string>
+
+    <!-- 账单详情 / 历史（P6） -->
+    <string name="expense_detail_title">帳單詳情</string>
+    <string name="expense_detail_loading">正在載入帳單…</string>
+    <string name="expense_detail_error">帳單載入失敗：%1$s</string>
+    <string name="expense_detail_payer_label">付款人</string>
+    <string name="expense_detail_time_label">時間</string>
+    <string name="expense_detail_history_label">變更</string>
+    <string name="expense_detail_category_label">類別</string>
+    <string name="expense_detail_category_empty">未分類</string>
+    <string name="expense_detail_split_label">分攤</string>
+    <string name="expense_detail_split_value">%1$d 人 · 每人 %2$s</string>
+    <string name="expense_detail_split_empty">沒有分攤（整筆由付款人負擔）</string>
+    <string name="expense_detail_split_title">分攤明細</string>
+    <string name="expense_detail_split_person">%1$s 應付 %2$s</string>
+    <string name="expense_detail_history_value">%1$d 版</string>
+    <string name="expense_detail_version_pill">v%1$d</string>
+    <string name="expense_detail_head_hash">鏈頭 %1$s</string>
+    <string name="expense_detail_edit">編輯</string>
+    <string name="expense_detail_revoke">作廢這筆帳</string>
+    <string name="expense_detail_revoked_pill">已作廢</string>
+    <string name="expense_detail_revoked_hint">已作廢：不計入統計，歷史與版本鏈仍然保留。</string>
+    <string name="expense_detail_readonly_hint">只有舍長可以修改或作廢帳單。</string>
+    <string name="expense_detail_revoke_title">作廢這筆帳？</string>
+    <string name="expense_detail_revoke_body">作廢後會寫一筆「作廢」紀錄（含時間與操作人），不計入統計，但仍可查看全部歷史；作廢後可以再取消。</string>
+    <string name="expense_detail_restore">取消作廢</string>
+    <string name="expense_detail_restore_title">取消作廢？</string>
+    <string name="expense_detail_restore_body">取消會再寫一筆「還原」紀錄（含時間與操作人），這筆帳重新計入統計；列表上會顯示「改」。</string>
+    <string name="expense_op_restore">還原</string>
+    <string name="expense_detail_refresh">重新整理</string>
+    <string name="expense_history_title">變更紀錄</string>
+    <string name="expense_history_loading">正在載入歷史…</string>
+    <string name="expense_history_error">歷史載入失敗：%1$s</string>
+    <string name="expense_history_empty">還沒有版本紀錄</string>
+    <string name="expense_history_who">%1$s · %2$s</string>
+    <string name="expense_version_badge">v%1$d</string>
+    <string name="expense_history_fields">本次變更：%1$s</string>
+    <string name="expense_op_create">建立</string>
+    <string name="expense_op_edit">編輯</string>
+    <string name="expense_op_revoke">作廢</string>
+    <!-- 管理后台远程操作的徽标前缀：后台作废 / 后台改 / 后台恢复 -->
+    <string name="expense_op_admin_prefix">後台</string>
+    <!-- 变更记录里后台操作的原因（例如「重复记账，后台作废」） -->
+    <string name="expense_history_reason">原因：%1$s</string>
+    <string name="expense_chain_checking_short">驗證中…</string>
+    <string name="expense_chain_ok">鏈驗證通過（%1$d 版）</string>
+    <string name="expense_chain_broken">第 %1$d 版驗證失敗</string>
+
+    <!-- 新增 / 编辑账单（P5 + P6） -->
+    <string name="expense_new_title">記一筆</string>
+    <string name="expense_edit_title">編輯帳單</string>
+    <string name="expense_amount_label">金額</string>
+    <string name="expense_currency_label">幣別</string>
+    <string name="expense_note_label">備註</string>
+    <string name="expense_note_hint">選填，最多 200 個字，例如「外送」。</string>
+    <string name="expense_payer_label">付款人</string>
+    <string name="expense_payer_loading">正在載入成員…</string>
+    <string name="expense_payer_error">成員載入失敗：%1$s</string>
+    <string name="expense_payer_empty">宿舍還沒有成員，目前沒有可選的付款人。</string>
+    <string name="expense_category_label">類別</string>
+    <string name="expense_split_label">分攤</string>
+    <string name="expense_split_hint">勾選參與分帳的室友，依人數平均分攤；除不盡的 1 分從前面的人開始補。</string>
+    <string name="expense_split_all">全選</string>
+    <string name="expense_split_none">清除</string>
+    <string name="expense_split_preview">每人 %1$s</string>
+    <string name="expense_split_summary">%1$d 人 · 每人 %2$s</string>
+    <string name="expense_split_empty">未勾選參與人：整筆由付款人負擔。</string>
+    <string name="expense_save">儲存</string>
+    <string name="expense_saving">儲存中…</string>
+
+    <!-- 我的 -->
+    <string name="profile_title">我的</string>
+    <string name="profile_account_section">帳號資訊</string>
+    <string name="profile_nickname_label">暱稱</string>
+    <string name="profile_email_label">電子郵件</string>
+    <string name="profile_school_label">學校</string>
+    <string name="profile_school_empty">未選擇</string>
+    <string name="profile_school_pick">選擇</string>
+    <string name="profile_edit_action">修改</string>
+    <string name="profile_change_avatar">更換大頭貼</string>
+    <string name="profile_avatar_hint">點擊大頭貼從相簿選圖</string>
+    <string name="profile_avatar_uploading">大頭貼處理中…</string>
+    <string name="profile_avatar_presets">預設大頭貼</string>    <string name="profile_avatar_presets_hint">不想從相簿選？挑一個內建大頭貼</string>
+    <string name="profile_presets_title">選擇預設大頭貼</string>
+    <string name="profile_presets_hint">點一個即可設為大頭貼（網路圖片，載入失敗會改用字母大頭貼）。</string>
+    <string name="profile_presets_loading">正在載入預設大頭貼…</string>
+    <string name="profile_presets_empty">伺服器端還沒有提供預設大頭貼</string>
+    <!-- P15：我的收款码 -->
+    <string name="profile_pay_qr">我的收款碼</string>
+    <string name="profile_pay_qr_empty">未設定（拍一張收款碼，別人還錢時掃碼）</string>
+    <string name="profile_pay_qr_set">已設定，點開可更換</string>
+    <string name="profile_pay_qr_uploading">上傳中…</string>
+    <string name="profile_pay_qr_title">我的收款碼</string>
+    <string name="profile_pay_qr_hint">微信 / 支付寶 / 銀行收款碼都可以（圖片 ≤5 MB）。室友在帳單詳情點「看收款碼」就能掃。</string>
+    <string name="profile_pay_qr_upload">上傳收款碼</string>
+    <string name="profile_pay_qr_change">更換收款碼</string>
+    <string name="profile_pay_qr_clear">清除</string>
+    <string name="profile_edit_nickname_title">修改暱稱</string>
+    <string name="profile_save">儲存</string>
+    <string name="profile_saving">儲存中…</string>
+    <string name="profile_cancel">取消</string>
+    <string name="profile_logout">登出</string>
+
+    <!-- 通用操作 -->
+    <string name="action_retry">重試</string>
+    <string name="action_save">儲存</string>
+    <string name="action_confirm">確定</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_back">返回</string>
+    <string name="action_close">關閉</string>
+
+    <!-- ══ P15：还款状态（已还 / 未还 / 待确认）══ -->
+    <string name="settle_title">還款</string>
+    <string name="settle_payer">代墊人</string>
+    <string name="settle_payer_leader">· 舍長</string>
+    <string name="settle_unsettled">未還</string>
+    <string name="settle_unsettled_hint">這筆錢由 %1$s 先代墊。轉完帳點「還款申請」，等代墊人審核通過才算還清。</string>
+    <string name="settle_payer_waiting">等成員提交還款申請；收到錢後在這裡點「確認已收到」。</string>
+    <string name="settle_not_participant">這筆帳沒有分攤給你，不用還款。</string>
+    <string name="settle_pending_line">%1$s 提交了還款申請，等代墊人審核</string>
+    <string name="settle_pending_note">留言：%1$s</string>
+    <string name="settle_wait_payer">已提交還款申請，等代墊人審核。</string>
+    <string name="settle_confirm_action">確認已收到</string>
+    <string name="settle_reject_action">駁回</string>
+    <string name="settle_reject_title">駁回這筆還款？</string>
+    <string name="settle_reject_reason">原因（對方能看到）</string>
+    <string name="settle_reject_submit">駁回</string>
+    <string name="settle_rejected_hint">上次被駁回：%1$s</string>
+    <string name="settle_done_line">已還清 · %1$s · 由 %2$s 確認</string>
+    <string name="settle_revoked_hint">這筆帳已作廢，不用再還了。</string>
+    <string name="settle_request_action">還款申請</string>
+    <string name="settle_request_title">提交還款申請</string>
+    <string name="settle_request_hint">可以附上一張轉帳截圖，代墊人一眼就能核對；對方確認收款後這筆帳才算還清。</string>
+    <string name="settle_request_note">留言（選填，例如「微信轉了 66」）</string>
+    <string name="settle_request_submit">提交申請</string>
+    <string name="settle_attach_proof">附轉帳截圖</string>
+    <string name="settle_proof_selected">已選：%1$s</string>
+    <string name="settle_show_qr">看收款碼</string>
+    <string name="settle_qr_title">掃碼轉給代墊人</string>
+    <string name="settle_proof_title">轉帳憑證</string>
+    <string name="settle_proof_open">查看憑證</string>
+
+    <!-- ══ 还款中心（主页「还款」+ 还款页）══ -->
+    <string name="repayment_title">還款</string>
+    <string name="repayment_hero_label">我還欠</string>
+    <string name="repayment_all_clear">全部還清</string>
+    <string name="repayment_hero_hint">%1$d 筆待還 · %2$d 筆等你審核 · %3$d 筆等你確認</string>
+    <string name="repayment_hint_to_pay">%1$d 筆待還</string>
+    <string name="repayment_hint_review">%1$d 筆等你審核</string>
+    <string name="repayment_hint_waiting">%1$d 筆等你確認</string>
+    <string name="repayment_hint_clear">沒有待還的帳，也沒有要審核的申請</string>
+    <string name="repayment_home_review">%1$d 筆等你審核</string>
+    <string name="repayment_action_pay">還款</string>
+    <string name="repayment_action_orders">查看訂單</string>
+    <string name="repayment_section_review">等我審核</string>
+    <string name="repayment_section_waiting">我提交的</string>
+    <string name="repayment_section_pay">我該還的</string>
+    <string name="repayment_empty_pay">現在沒有待還的帳單，先記一筆吧</string>
+    <string name="repayment_empty_review">還沒有人提交還款申請</string>
+    <string name="repayment_item_unnamed">未命名帳單</string>
+    <string name="repayment_payer">代墊人 %1$s</string>
+    <string name="repayment_pay_hint">轉給 %1$s 後點「還款」提交申請，代墊人審核通過才算還清</string>
+    <string name="repayment_pending_line">%1$s 提交了還款申請</string>
+    <string name="repayment_confirm_action">確認收款</string>
+    <string name="repayment_wait_line">等待 %1$s 審核</string>
+    <string name="repayment_rejected_line">上次被駁回：%1$s</string>
+    <string name="repayment_note_line">留言：%1$s</string>
+    <string name="repayment_busy">處理中…</string>
+    <string name="repayment_picker_title">選一筆要還的帳</string>
+    <string name="repayment_picker_hint">選好之後就提交還款申請（可以附轉帳截圖）</string>
+    <string name="repayment_loading">正在載入還款資訊…</string>
+    <string name="repayment_home_hint">成員提交 → 代墊人審核 → 已還清</string>
+
+    <!-- ══ P15：账单凭据附件 ══ -->
+    <string name="attach_title">憑證（%1$d）</string>
+    <string name="attach_add">+ 新增</string>
+    <string name="attach_uploading">上傳中…</string>
+    <string name="attach_empty">還沒有憑證。可以新增轉帳截圖、收據，單檔不超過 5 MB。</string>
+    <string name="attach_unnamed">未命名檔案</string>
+    <string name="attach_meta">%1$s · %2$s 上傳</string>
+    <string name="attach_remove">刪除</string>
+    <string name="attach_clear">清除</string>
+    <string name="attach_read_failed">讀不到這個檔案，換一個試試</string>
+    <string name="attach_too_large">檔案大小上限為 5 MB（目前 %1$s）</string>
+    <string name="attach_open_failed">打不開這個檔案</string>
+
+    <!-- ══ P18：确认密码（注册） ══ -->
+    <string name="auth_password_confirm">確認密碼</string>
+    <string name="auth_password_mismatch">兩次輸入的密碼不一致</string>
+    <string name="auth_need_code">請輸入電子郵件驗證碼</string>
+    <string name="auth_hint_code_sent">驗證碼已寄出，請查看電子郵件</string>
+    <string name="auth_hint_code_sent_mock">驗證碼已寄出（Mock 固定 %1$s）</string>
+
+    <!-- ══ P18：设置（语言 / 更新 / 关于） ══ -->
+    <string name="profile_settings">設定</string>
+    <string name="settings_title">設定</string>
+    <string name="settings_basic_section">基本設定</string>
+    <string name="settings_language">語言</string>
+    <string name="settings_language_title">選擇語言</string>
+    <string name="settings_language_hint">切換後介面會立刻變成所選語言，正在輸入的內容不會遺失。</string>
+    <string name="settings_update_channel">更新頻道</string>
+    <string name="settings_channel_stable">穩定版</string>
+    <string name="settings_channel_beta">測試版</string>
+    <string name="settings_channel_title">選擇更新頻道</string>
+    <string name="settings_channel_hint">穩定版只收正式版本；測試版會提前取得新功能。</string>
+    <string name="settings_check_update">檢查更新</string>
+    <string name="settings_checking_update">正在檢查更新…</string>
+    <string name="settings_up_to_date">已是最新版本</string>
+    <string name="settings_update_failed">檢查更新失敗：%1$s</string>
+    <string name="settings_auto_check">啟動時檢查更新</string>
+    <string name="settings_switch_on">已開啟</string>
+    <string name="settings_switch_off">已關閉</string>
+    <string name="settings_about_section">關於</string>
+    <string name="settings_version">版本 %1$s（%2$d）</string>
+    <string name="settings_version_label">版本</string>
+    <string name="settings_project_url">專案位址</string>
+    <string name="settings_developer">開發者</string>
+    <string name="settings_developer_name">Kernix</string>
+    <string name="settings_server">介面位址</string>
+    <string name="settings_open_link_failed">沒有可以開啟這個連結的應用程式</string>
+
+    <!-- 更新弹窗 -->
+    <string name="update_title">發現新版本</string>
+    <string name="update_title_force">需要更新</string>
+    <string name="update_versions">目前 %1$s → 最新 %2$s</string>
+    <string name="update_notes">更新說明</string>
+    <string name="update_no_notes">這個版本還沒寫更新說明。</string>
+    <string name="update_meta">%1$s · %2$s</string>
+    <string name="update_download">立即更新</string>
+    <string name="update_later">稍後</string>
+    <string name="update_force_hint">這個版本必須更新後才能繼續使用。</string>
+    <string name="update_open_failed">打不開下載頁面，請手動前往 %1$s</string>
+    <string name="update_downloading_hint">已在瀏覽器開啟下載頁面，裝好新版本再回來。</string>
+
+    <!-- 主页：关于 / 开发者 -->
+    <string name="home_about_title">關於</string>
+    <string name="home_about_hint">和室友一起，把每一筆宿舍帳記清楚</string>
+    <string name="home_project_url">專案位址</string>
+    <string name="home_developer">開發者</string>
+    <string name="home_developer_name">Kernix</string>
+    <string name="home_update_available">有新版本 %1$s</string>
+    <string name="home_check_update">檢查更新</string>
+</resources>

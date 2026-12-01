@@ -1919,6 +1919,533 @@
   }
 
   /* ══════════════════════════════════════════════════════════════════════
+     03.5 页面：客户端更新（P18）
+
+     三件事都在这一页：版本管理（登记 / 上传 APK / 强制更新 / 下线）、
+     更新策略（开关 / 下载入口 / 最低支持版本）、GitHub Actions 一键构建。
+     ══════════════════════════════════════════════════════════════════════ */
+
+  const appState = { data: null, builds: null };
+
+  const channelLabel = (ch) => (ch === 'beta' ? '测试版' : '稳定版');
+
+  /** 上传 APK 的 PUT：原始字节（不是 multipart，也不走 JSON base64） */
+  async function putApkBytes(url, file) {
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: file,
+      });
+    } catch (err) {
+      throw new ApiError('上传失败：' + (err && err.message ? err.message : '网络错误'));
+    }
+    const text = await res.text();
+    let env = null;
+    try { env = text ? JSON.parse(text) : null; } catch (e) { env = null; }
+    if (!res.ok || !env || env.code !== 0) {
+      throw new ApiError((env && env.message) || ('HTTP ' + res.status));
+    }
+    return env.data;
+  }
+
+  async function renderAppUpdate(view, token) {
+    view.innerHTML = skeletonCards(3) + skeletonTable(6, 4);
+    const data = await api(API + '/admin/app');
+    if (token !== viewToken) return;
+    appState.data = data;
+    appState.builds = null;
+    paintAppUpdate(view);
+    /* 构建记录单独拉：GitHub 慢或没配置都不该拖住整页 */
+    api(API + '/admin/app/builds')
+      .then((res) => {
+        if (appState.data !== data) return;
+        appState.builds = res;
+        const host = $x('#buildRuns', view);
+        if (host) paintBuildRuns(host);
+      })
+      .catch((err) => {
+        if (appState.data !== data) return;
+        appState.builds = { configured: !!data.githubReady, message: errorDetail(err), runs: [] };
+        const host = $x('#buildRuns', view);
+        if (host) paintBuildRuns(host);
+      });
+  }
+
+  function paintBuildRuns(host) {
+    const b = appState.builds || { configured: false, message: '加载中…', runs: [] };
+    if (!b.configured && !(b.runs || []).length) {
+      host.innerHTML = '<p class="field-hint">' + esc(b.message || '还没有构建记录') + '</p>';
+      return;
+    }
+    const runs = b.runs || [];
+    if (!runs.length) {
+      host.innerHTML = '<p class="field-hint">' + esc(b.message || '还没有构建记录（点右上角「立即构建」触发一次）') + '</p>';
+      return;
+    }
+    host.innerHTML = runs.map((run) => {
+      const tone = run.conclusion === 'success' ? 'tag-ok'
+        : run.conclusion === 'failure' ? 'tag-bad'
+          : run.status === 'in_progress' || run.status === 'queued' ? 'tag-warn' : '';
+      const label = run.conclusion
+        ? ({ success: '成功', failure: '失败', cancelled: '已取消', skipped: '跳过' }[run.conclusion] || run.conclusion)
+        : (run.status === 'in_progress' ? '构建中' : run.status === 'queued' ? '排队中' : run.status || '—');
+      return '<div class="kv-row">' +
+        '<span><span class="tag ' + tone + '">' + esc(label) + '</span> ' +
+        '<span class="mono">' + esc(run.branch || '—') + '</span></span>' +
+        '<span class="muted">' + esc(fmtDateTime(run.createdAt)) + '</span>' +
+        (run.url ? '<a class="link" href="' + esc(run.url) + '" target="_blank" rel="noopener">打开</a>' : '') +
+        '</div>';
+    }).join('');
+  }
+
+  function appReleaseRow(rel) {
+    const tags = [];
+    tags.push('<span class="tag' + (rel.published ? ' tag-ok' : '') + '">' + (rel.published ? '已发布' : '草稿') + '</span>');
+    tags.push('<span class="tag tag-mono">' + esc(channelLabel(rel.channel)) + '</span>');
+    if (rel.forceUpdate) tags.push('<span class="tag tag-bad">强制更新</span>');
+    if (rel.hasApk) tags.push('<span class="tag tag-accent">APK ' + esc(fmtBytes(rel.apkBytes)) + '</span>');
+    if (rel.externalUrl) tags.push('<span class="tag tag-warn">外部链接</span>');
+    if (!rel.hasApk && !rel.externalUrl) tags.push('<span class="tag">无安装包</span>');
+
+    return '<tr>' +
+      '<td><span class="apk-ver-sm">' + esc(rel.versionName) + '</span></td>' +
+      '<td class="col-num mono">' + esc(rel.versionCode) + '</td>' +
+      '<td><div class="tag-row">' + tags.join('') + '</div></td>' +
+      '<td class="cell-trunc"><span class="rel-url" title="' + esc(rel.downloadUrl || '') + '">' +
+        (rel.downloadUrl ? esc(rel.downloadUrl) : '<span class="dim">—</span>') + '</span></td>' +
+      '<td class="nowrap mono cell-sub">' + esc(rel.publishedAt ? fmtDateTime(rel.publishedAt) : fmtDateTime(rel.createdAt)) + '</td>' +
+      '<td class="col-right nowrap">' +
+        '<button class="btn btn-sm" type="button" data-upload="' + esc(rel.id) + '">上传 APK</button> ' +
+        '<button class="btn btn-sm" type="button" data-edit="' + esc(rel.id) + '">改</button> ' +
+        '<button class="btn btn-sm" type="button" data-publish="' + esc(rel.id) + '" data-on="' + (rel.published ? '1' : '0') + '">' +
+          (rel.published ? '下线' : '发布') + '</button> ' +
+        '<button class="btn btn-sm" type="button" data-force="' + esc(rel.id) + '" data-on="' + (rel.forceUpdate ? '1' : '0') + '">' +
+          (rel.forceUpdate ? '取消强制' : '强制') + '</button> ' +
+        '<button class="btn btn-sm" type="button" data-copy="' + esc(rel.downloadUrl || '') + '">复制链接</button> ' +
+        '<button class="btn btn-sm btn-danger" type="button" data-del="' + esc(rel.id) + '">删除</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function paintAppUpdate(view) {
+    const d = appState.data || {};
+    const releases = d.releases || [];
+    const latest = releases.find((r) => r.published) || null;
+    const publishedCount = releases.filter((r) => r.published).length;
+    const forceCount = releases.filter((r) => r.forceUpdate && r.published).length;
+
+    const heroNotes = latest
+      ? '<div class="apk-split">' +
+          '<div><div class="apk-label">中文说明</div><div class="rel-notes">' +
+            (latest.notesZh ? esc(latest.notesZh) : '<span class="dim">没写</span>') + '</div></div>' +
+          '<div><div class="apk-label">English notes</div><div class="rel-notes">' +
+            (latest.notesEn ? esc(latest.notesEn) : '<span class="dim">empty</span>') + '</div></div>' +
+        '</div>'
+      : '<p class="muted">还没有发布任何版本。先在下面「登记版本」，再给它传一个 APK（或填外部下载链接）。</p>';
+
+    view.innerHTML = `
+      <div class="grid-3">
+        ${statCard('download', '当前发布', latest ? latest.versionName : '—',
+          latest ? 'versionCode ' + latest.versionCode + ' · ' + channelLabel(latest.channel) : '还没有发布版本')}
+        ${statCard('alert', '更新提示', d.enabled ? '已开启' : '已关闭',
+          d.enabled ? '客户端启动时会查一次' : 'enabled=false，客户端不会提示更新')}
+        ${statCard('check', '版本规模', fmtInt(releases.length) + ' 个',
+          fmtInt(publishedCount) + ' 个已发布 · ' + fmtInt(forceCount) + ' 个强制')}
+      </div>
+
+      <section class="card apk-hero">
+        <div class="card-head">
+          <span class="card-title">${latest ? '当前发布 · ' + esc(latest.versionName) : '当前没有发布中的版本'}</span>
+          <span class="card-hint">客户端 GET /api/v1/app/update 拿到的就是这一条</span>
+        </div>
+        <div class="card-pad">
+          ${latest
+            ? '<div class="apk-hero-top">' +
+                '<div><div class="apk-ver">' + esc(latest.versionName) + '</div>' +
+                '<div class="apk-meta">versionCode ' + esc(latest.versionCode) + ' · ' +
+                  esc(channelLabel(latest.channel)) + ' · ' +
+                  (latest.apkBytes ? fmtBytes(latest.apkBytes) : '外部链接') + '</div></div>' +
+                '<div class="tag-row">' +
+                  (latest.forceUpdate ? '<span class="tag tag-bad">强制更新</span>' : '<span class="tag tag-ok">可选更新</span>') +
+                  (d.minSupportedVersionCode ? '<span class="tag tag-warn">最低 code ' + esc(d.minSupportedVersionCode) + '</span>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="apk-url"><code class="mono">' + esc(latest.downloadUrl || '（没有下载地址）') + '</code>' +
+                '<button class="btn btn-sm" type="button" data-copy="' + esc(latest.downloadUrl || '') + '">复制</button>' +
+                '<button class="btn btn-sm" type="button" id="appPreview">预览客户端返回</button>' +
+              '</div>'
+            : '<p class="muted">先登记一个版本，客户端才会看到更新。</p>'}
+          ${heroNotes}
+          <div id="appPreviewBox" class="mt2" hidden></div>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head"><span class="card-title">更新设置</span>
+            <span class="card-hint">关掉开关 = 客户端彻底不提示更新</span></div>
+          <div class="card-pad">
+            ${checkRow('appEnabled', '开启更新检查', '关闭后 GET /app/update 返回 enabled=false', !!d.enabled)}
+            ${field('下载入口前缀（留空 = 用本服务端）', textInput('appEndpoint', d.endpointUrl || '', {
+              mono: true,
+              placeholder: d.serverOrigin || 'http://192.168.1.20:8080',
+            }), '填 CDN 或 https 域名时会替换下载地址前缀；不填就是本机 /api/v1/app/download/...')}
+            <div class="field mt2">
+              <span class="field-label">最低支持的 versionCode</span>
+              <input class="input mono" type="number" min="0" name="appMinCode" value="${esc(d.minSupportedVersionCode || 0)}">
+              <span class="field-hint">低于这个值的客户端一律强制更新（0 = 不限制）。比「强制更新」更硬。</span>
+            </div>
+            <div class="form-actions">
+              <span class="muted mono">${esc(d.effectiveEndpoint || '')}</span>
+              <span class="spacer"></span>
+              <button class="btn btn-sm btn-primary" type="button" id="appSave">保存设置</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><span class="card-title">GitHub 构建</span>
+            <span class="card-hint">${d.githubReady ? '已配置 · 可一键出包' : '未配置'}</span></div>
+          <div class="card-pad">
+            <div class="kv-row"><span class="muted">仓库</span><span class="mono">${esc(d.githubRepo || '—')}</span></div>
+            <div class="kv-row"><span class="muted">工作流</span><span class="mono">${esc(d.githubWorkflow || '—')}</span></div>
+            <div class="kv-row"><span class="muted">分支</span><span class="mono">${esc(d.githubRef || '—')}</span></div>
+            <div class="kv-row"><span class="muted">上次触发</span><span>${esc(d.lastBuildAt ? fmtDateTime(d.lastBuildAt) + ' · ' + (d.lastBuildRef || '') : '—')}</span></div>
+            ${d.githubReady
+              ? '<div class="form-actions"><span class="field-hint">点一下就在 GitHub 上跑 .github/workflows/' +
+                  esc(d.githubWorkflow) + '，成功后到 Actions 里下载 APK，再回来登记版本</span>' +
+                  '<span class="spacer"></span>' +
+                  '<button class="btn btn-sm btn-primary" type="button" id="appBuild">立即构建</button></div>'
+              : '<p class="field-hint mt2">没配置也能用：直接在本页登记版本 + 上传 APK。' +
+                  '要一键构建，给服务端加 <code class="mono">CONEST_GITHUB_REPO=owner/repo</code> 与 ' +
+                  '<code class="mono">CONEST_GITHUB_TOKEN=ghp_…</code>（token 需要 workflow 权限）后重启。</p>'}
+            <div id="buildRuns" class="mt2"><div class="sk sk-line" style="height:40px"></div></div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head"><span class="card-title">登记新版本</span>
+          <span class="card-hint">先登记，再给它上传 APK（也可以只填外部下载链接）</span></div>
+        <div class="card-pad">
+          <div class="grid-3">
+            ${field('版本名 *', textInput('relName', '', { placeholder: '例如 1.1.0' }))}
+            <div class="field">
+              <span class="field-label">versionCode <span class="req">*</span></span>
+              <input class="input mono" type="number" min="1" name="relCode" placeholder="例如 2">
+              <span class="field-hint">必须大于客户端当前版本，且不能重复。</span>
+            </div>
+            <div class="field">
+              <span class="field-label">通道</span>
+              <div class="select"><select name="relChannel">
+                <option value="stable">稳定版 stable</option>
+                <option value="beta">测试版 beta</option>
+              </select>${icon('chevron-down', 'select-caret')}</div>
+            </div>
+          </div>
+          <div class="grid-2 mt2">
+            <label class="field"><span class="field-label">更新说明（中文）</span>
+              <textarea class="textarea" name="relNotesZh" placeholder="一条一行，例如：&#10;· 新增多语言与设置页&#10;· 支持后台上传 APK 一键更新"></textarea></label>
+            <label class="field"><span class="field-label">Release notes（English）</span>
+              <textarea class="textarea" name="relNotesEn" placeholder="One bullet per line"></textarea></label>
+          </div>
+          <div class="field mt2">
+            <span class="field-label">外部下载链接（可选）</span>
+            <input class="input mono" type="text" name="relUrl" placeholder="https://github.com/owner/repo/releases/download/v1.1.0/app.apk">
+            <span class="field-hint">填了就用它（GitHub Release / CDN）；留空则用上传到本服务端的 APK。</span>
+          </div>
+          ${checkRow('relForce', '强制更新', '客户端不给「稍后」，必须装新版本才能继续用', false)}
+          ${checkRow('relPublished', '立即发布', '不勾就是草稿，客户端查不到', true)}
+          <div class="form-actions"><span class="spacer"></span>
+            <button class="btn btn-sm btn-primary" type="button" id="appCreate">登记版本</button></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-title">版本列表</span>
+          <span class="card-hint">${fmtInt(releases.length)} 个 · 按 versionCode 倒序</span></div>
+        ${releases.length
+          ? '<div class="table-wrap"><table class="data"><thead><tr>' +
+              '<th>版本</th><th class="col-num">code</th><th>状态</th><th>下载地址</th>' +
+              '<th>时间</th><th class="col-right">操作</th>' +
+            '</tr></thead><tbody>' + releases.map(appReleaseRow).join('') + '</tbody></table></div>'
+          : emptyHtml('还没有版本', '上面「登记新版本」开始', 'doc')}
+      </section>`;
+
+    wireAppUpdate(view);
+  }
+
+  function wireAppUpdate(view) {
+    const save = $x('#appSave', view);
+    if (save) {
+      save.addEventListener('click', () => act(async () => {
+        busy(save, true, '保存中…');
+        try {
+          appState.data = await apiSend('PATCH', API + '/admin/app/settings', {
+            enabled: formValue(view, 'appEnabled'),
+            endpointUrl: formValue(view, 'appEndpoint') || '',
+            minSupportedVersionCode: Number(formValue(view, 'appMinCode') || 0),
+          });
+          toast('设置已保存', 'success');
+          paintAppUpdate(view);
+        } finally {
+          busy(save, false);
+        }
+      }));
+    }
+
+    const create = $x('#appCreate', view);
+    if (create) {
+      create.addEventListener('click', () => act(async () => {
+        const name = String(formValue(view, 'relName') || '').trim();
+        const code = Number(formValue(view, 'relCode') || 0);
+        if (!name) { toast('版本名不能为空', 'info'); return; }
+        if (!code || code <= 0) { toast('versionCode 必须是正整数', 'info'); return; }
+        busy(create, true, '登记中…');
+        try {
+          await apiSend('POST', API + '/admin/app/releases', {
+            versionName: name,
+            versionCode: code,
+            channel: formValue(view, 'relChannel') || 'stable',
+            notesZh: formValue(view, 'relNotesZh') || '',
+            notesEn: formValue(view, 'relNotesEn') || '',
+            downloadUrl: formValue(view, 'relUrl') || '',
+            forceUpdate: !!formValue(view, 'relForce'),
+            published: !!formValue(view, 'relPublished'),
+          });
+          toast('已登记，接着给它上传 APK 吧', 'success');
+          await renderAppUpdate(view, viewToken);
+        } finally {
+          busy(create, false);
+        }
+      }));
+    }
+
+    const build = $x('#appBuild', view);
+    if (build) {
+      build.addEventListener('click', () => act(async () => {
+        busy(build, true, '触发中…');
+        try {
+          const res = await apiSend('POST', API + '/admin/app/build', {});
+          toast(res.message, res.ok ? 'success' : 'error');
+          await renderAppUpdate(view, viewToken);
+        } finally {
+          busy(build, false);
+        }
+      }));
+    }
+
+    const preview = $x('#appPreview', view);
+    if (preview) {
+      preview.addEventListener('click', () => act(async () => {
+        const box = $x('#appPreviewBox', view);
+        if (!box) return;
+        const channel = appState.data && appState.data.releases.length
+          ? appState.data.releases[0].channel : 'stable';
+        const data = await api(API + '/app/update?channel=' + encodeURIComponent(channel) + '&versionCode=0');
+        box.hidden = false;
+        box.innerHTML = '<div class="apk-label">GET /api/v1/app/update?channel=' + esc(channel) + '&versionCode=0</div>' +
+          '<pre class="pre" style="max-height:260px">' + esc(JSON.stringify(data, null, 2)) + '</pre>';
+      }));
+    }
+
+    // 表格行上的动作（发布 / 强制 / 复制 / 删除 / 上传 / 改）
+    wireAppRows(view);
+  }
+  function wireAppRows(view) {
+    $$x('[data-publish]', view).forEach((btn) => {
+      btn.addEventListener('click', () => act(async () => {
+        const id = btn.getAttribute('data-publish');
+        await apiSend('PATCH', API + '/admin/app/releases/' + encodeURIComponent(id), {
+          published: btn.getAttribute('data-on') !== '1',
+        });
+        await renderAppUpdate(view, viewToken);
+      }));
+    });
+
+    $$x('[data-force]', view).forEach((btn) => {
+      btn.addEventListener('click', () => act(async () => {
+        const id = btn.getAttribute('data-force');
+        await apiSend('PATCH', API + '/admin/app/releases/' + encodeURIComponent(id), {
+          forceUpdate: btn.getAttribute('data-on') !== '1',
+        });
+        await renderAppUpdate(view, viewToken);
+      }));
+    });
+
+    $$x('[data-copy]', view).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const value = btn.getAttribute('data-copy') || '';
+        if (!value) { toast('这个版本还没有下载地址', 'info'); return; }
+        copyText(value).then((ok) => toast(ok ? '已复制下载链接' : '复制失败，手动选中吧', ok ? 'success' : 'error'));
+      });
+    });
+
+    $$x('[data-del]', view).forEach((btn) => {
+      btn.addEventListener('click', () => act(async () => {
+        const id = btn.getAttribute('data-del');
+        if (!(await confirmAction({
+          title: '删掉这个版本？',
+          message: '会同时删掉上传的 APK 本体。<br>客户端如果已经装了它，不受影响。',
+          confirmText: '删除',
+          danger: true,
+        }))) return;
+        await apiSend('DELETE', API + '/admin/app/releases/' + encodeURIComponent(id));
+        toast('已删除', 'success');
+        await renderAppUpdate(view, viewToken);
+      }));
+    });
+
+    $$x('[data-upload]', view).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-upload');
+        const rel = (appState.data.releases || []).find((r) => r.id === id);
+        if (rel) openApkModal(view, rel);
+      });
+    });
+
+    $$x('[data-edit]', view).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-edit');
+        const rel = (appState.data.releases || []).find((r) => r.id === id);
+        if (rel) openReleaseEditModal(view, rel);
+      });
+    });
+  }
+
+  /** 上传 APK：拖拽 / 点选 → 预览 → PUT 原始字节 */
+  function openApkModal(view, rel) {
+    const m = openModal({
+      title: '上传 APK · ' + rel.versionName,
+      subtitle: '原始字节直传，单包 ≤200 MB，服务端自动算 sha256',
+      body:
+        '<label class="upload-drop" for="apkFile" id="apkDrop">' +
+          '<span class="upload-preview" id="apkPreview">' +
+            '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" ' +
+            'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/>' +
+            '<path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>' +
+          '</span>' +
+          '<span class="upload-text">' +
+            '<span class="upload-title" id="apkName">点击选择，或把 APK 拖进来</span>' +
+            '<span class="upload-sub" id="apkSub">' +
+              (rel.hasApk ? '已有一个 ' + esc(fmtBytes(rel.apkBytes)) + ' 的包，重新上传会覆盖' : '这个版本还没有安装包') +
+            '</span>' +
+          '</span>' +
+          '<span class="upload-cta">浏览…</span>' +
+        '</label>' +
+        '<input class="upload-input" type="file" id="apkFile" accept=".apk,application/vnd.android.package-archive">' +
+        '<p class="field-hint mt2">上传成功后，客户端「立即更新」就会指向本机这个包（除非该版本填了外部下载链接）。</p>',
+      footer: '<span class="spacer"></span>' +
+        '<button class="btn btn-sm" type="button" data-cancel>取消</button>' +
+        '<button class="btn btn-sm btn-primary" type="button" data-go>上传</button>',
+    });
+
+    const input = $x('#apkFile', m.root);
+    const drop = $x('#apkDrop', m.root);
+    const nameEl = $x('#apkName', m.root);
+    const subEl = $x('#apkSub', m.root);
+    let picked = null;
+
+    const setPicked = (file) => {
+      if (!file) return;
+      if (!/\.apk$/i.test(file.name)) { toast('只能选 .apk 文件', 'error'); return; }
+      if (file.size > 200 * 1024 * 1024) { toast('APK 不能超过 200 MB', 'error'); return; }
+      picked = file;
+      if (nameEl) nameEl.textContent = file.name + ' · ' + fmtBytes(file.size);
+      if (subEl) subEl.textContent = '选好了，点右下角「上传」';
+      if (drop) drop.classList.add('is-picked');
+    };
+
+    if (input) input.addEventListener('change', () => setPicked(input.files && input.files[0]));
+    if (drop) {
+      ['dragenter', 'dragover'].forEach((type) => drop.addEventListener(type, (e) => {
+        e.preventDefault();
+        drop.classList.add('is-drag');
+      }));
+      ['dragleave', 'dragend'].forEach((type) => drop.addEventListener(type, () => drop.classList.remove('is-drag')));
+      drop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('is-drag');
+        setPicked(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+      });
+    }
+
+    $x('[data-cancel]', m.root).addEventListener('click', m.close);
+    const go = $x('[data-go]', m.root);
+    go.addEventListener('click', () => act(async () => {
+      const file = picked || (input && input.files && input.files[0]);
+      if (!file) { toast('先选一个 .apk', 'info'); return; }
+      busy(go, true, '上传中…');
+      try {
+        const updated = await putApkBytes(
+          API + '/admin/app/releases/' + encodeURIComponent(rel.id) + '/apk',
+          file,
+        );
+        toast('已上传 ' + fmtBytes(updated.apkBytes), 'success');
+        m.close();
+        await renderAppUpdate(view, viewToken);
+      } catch (err) {
+        toast('上传失败：' + errorDetail(err), 'error');
+        busy(go, false);
+      }
+    }));
+  }
+
+  /** 改一个版本：版本名 / 说明 / 外部链接 / 强制 / 发布 */
+  function openReleaseEditModal(view, rel) {
+    const m = openModal({
+      title: '修改 ' + rel.versionName,
+      subtitle: 'versionCode ' + rel.versionCode + ' · ' + channelLabel(rel.channel),
+      wide: true,
+      body:
+        '<div class="grid-2">' +
+          field('版本名', textInput('edName', rel.versionName)) +
+          field('versionCode', textInput('edCode', rel.versionCode, { type: 'number', mono: true, min: 1 })) +
+        '</div>' +
+        '<div class="grid-2 mt2">' +
+          '<label class="field"><span class="field-label">更新说明（中文）</span>' +
+            '<textarea class="textarea" name="edNotesZh">' + esc(rel.notesZh || '') + '</textarea></label>' +
+          '<label class="field"><span class="field-label">Release notes（English）</span>' +
+            '<textarea class="textarea" name="edNotesEn">' + esc(rel.notesEn || '') + '</textarea></label>' +
+        '</div>' +
+        '<div class="field mt2"><span class="field-label">外部下载链接</span>' +
+          '<input class="input mono" type="text" name="edUrl" value="' + esc(rel.externalUrl || '') + '" ' +
+          'placeholder="留空 = 用上传到本服务端的 APK"></div>' +
+        checkRow('edForce', '强制更新', '客户端不给「稍后」', !!rel.forceUpdate) +
+        checkRow('edPublished', '已发布', '不勾就是草稿，客户端查不到', !!rel.published),
+      footer: '<span class="spacer"></span>' +
+        '<button class="btn btn-sm" type="button" data-cancel>取消</button>' +
+        '<button class="btn btn-sm btn-primary" type="button" data-save>保存</button>',
+    });
+
+    $x('[data-cancel]', m.root).addEventListener('click', m.close);
+    const save = $x('[data-save]', m.root);
+    save.addEventListener('click', () => act(async () => {
+      busy(save, true, '保存中…');
+      try {
+        await apiSend('PATCH', API + '/admin/app/releases/' + encodeURIComponent(rel.id), {
+          versionName: formValue(m.root, 'edName'),
+          versionCode: Number(formValue(m.root, 'edCode') || rel.versionCode),
+          notesZh: formValue(m.root, 'edNotesZh') || '',
+          notesEn: formValue(m.root, 'edNotesEn') || '',
+          downloadUrl: formValue(m.root, 'edUrl') || '',
+          forceUpdate: !!formValue(m.root, 'edForce'),
+          published: !!formValue(m.root, 'edPublished'),
+        });
+        toast('已保存', 'success');
+        m.close();
+        await renderAppUpdate(view, viewToken);
+      } finally {
+        busy(save, false);
+      }
+    }));
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
      04 注册页面（app.js 的 PAGES 是 const 对象，可以追加属性）
      ══════════════════════════════════════════════════════════════════════ */
 
@@ -1958,6 +2485,13 @@
       search: false,
       skeleton: () => skeletonCards(3) + skeletonTable(2, 3),
       render: renderTerminal,
+    };
+    PAGES.appupdate = {
+      title: '客户端更新',
+      subtitle: '发布新版本、上传 APK、强制更新策略与 GitHub 一键构建',
+      search: false,
+      skeleton: () => skeletonCards(3) + skeletonTable(6, 4),
+      render: renderAppUpdate,
     };
   }
 })();

@@ -137,6 +137,18 @@ object EndpointCatalog {
         // ---------------------------------------------------------------- 终端
         put("GET /api/v1/admin/terminal", Hint("终端信息：shell / 用户 / 当前目录 / 示例命令", OPS))
         put("POST /api/v1/admin/terminal/exec", Hint("在容器内执行一条 shell 命令（cwd 跨命令保留）", OPS))
+
+        // ---------------------------------------------------------------- 客户端更新（P18）
+        put("GET /api/v1/app/update", Hint("客户端检查更新（公开）：按通道给最新版本 + 说明 + 下载地址 + 强制下限", APP))
+        put("GET /api/v1/app/download/{file}", Hint("下载后台上传的 APK（公开，浏览器/下载器直接取）", APP))
+        put("GET /api/v1/admin/app", Hint("客户端更新总览：开关 / 下载入口 / 最低支持版本 / 版本列表 / GitHub 构建状态", ADMIN))
+        put("PATCH /api/v1/admin/app/settings", Hint("改更新开关、下载入口前缀、最低支持 versionCode", ADMIN))
+        put("POST /api/v1/admin/app/releases", Hint("登记一个客户端版本（版本名 / versionCode / 通道 / 中英说明 / 强制更新）", ADMIN))
+        put("PATCH /api/v1/admin/app/releases/{id}", Hint("改一个版本（发布开关、强制更新、说明、外部下载链接）", ADMIN))
+        put("DELETE /api/v1/admin/app/releases/{id}", Hint("删掉一个版本（连同上传的 APK 本体）", ADMIN))
+        put("PUT /api/v1/admin/app/releases/{id}/apk", Hint("上传 APK 本体（原始字节，单包 ≤200 MB，自动算 sha256）", ADMIN))
+        put("POST /api/v1/admin/app/build", Hint("触发 GitHub Actions 构建最新 APK（需要 githubRepo + githubToken）", ADMIN))
+        put("GET /api/v1/admin/app/builds", Hint("最近几次 GitHub 构建运行（状态 / 结论 / 链接）", ADMIN))
     }
 
     /** 查说明；没登记的路径给一句兜底（并在前端标成「未登记」）。 */

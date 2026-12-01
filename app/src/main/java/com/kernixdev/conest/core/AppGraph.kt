@@ -17,6 +17,7 @@ import com.kernixdev.conest.data.mock.MockProfileStore
 import com.kernixdev.conest.data.realtime.MockRealtimeClient
 import com.kernixdev.conest.data.realtime.OkHttpRealtimeClient
 import com.kernixdev.conest.data.realtime.RealtimeClient
+import com.kernixdev.conest.data.repository.AppUpdateRepository
 import com.kernixdev.conest.data.repository.AuthRepository
 import com.kernixdev.conest.data.repository.DormRepository
 import com.kernixdev.conest.data.repository.ExpenseRepository
@@ -38,7 +39,9 @@ import kotlinx.coroutines.SupervisorJob
  */
 object AppGraph {
 
-    private lateinit var appContext: Context
+    /** 应用级 Context（P18：设置页 / 更新检查要读偏好，需要在 ViewModel 里拿到它）。 */
+    lateinit var appContext: Context
+        private set
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -93,6 +96,9 @@ object AppGraph {
 
     /** P15：文件直传（头像 / 收款码 / 账单凭据，单文件 ≤5 MB）。 */
     val fileRepository: FileRepository by lazy { FileRepository(conestApi) }
+
+    /** P18：客户端更新检查（`GET /app/update`，公开接口）。 */
+    val appUpdateRepository: AppUpdateRepository by lazy { AppUpdateRepository(conestApi) }
 
     /** 离线学校名单（assets）+ 服务端下发缓存，进程内缓存。 */
     val schoolRepository: SchoolRepository by lazy { SchoolRepository(appContext, conestApi) }

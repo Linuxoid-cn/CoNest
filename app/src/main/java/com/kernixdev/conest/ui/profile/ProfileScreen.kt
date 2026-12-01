@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.config.AppConfig
+import com.kernixdev.conest.core.i18n.AppPrefs
 import com.kernixdev.conest.core.net.dto.MeDto
 import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.Pill
@@ -71,12 +73,15 @@ fun ProfileScreen(
     user: MeDto,
     onLogout: () -> Unit,
     onPickSchool: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var showPresets by rememberSaveable { mutableStateOf(false) }
     /** P15：收款码弹窗。 */
     var showPayQr by rememberSaveable { mutableStateOf(false) }
+    /** P18：设置入口右侧显示当前语言。 */
+    val context = LocalContext.current
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -227,9 +232,19 @@ fun ProfileScreen(
                     }
                 }
 
+                // ---------------------------------------------------- 设置入口（P18）
+                AppCard {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                        SettingsRow(
+                            label = stringResource(R.string.profile_settings),
+                            value = AppPrefs.language(context).nativeName,
+                            onClick = onOpenSettings,
+                        )
+                    }
+                }
+
                 if (!ui.editingNickname) {
-                    ui.error?.let { message ->
-                        Text(
+                    ui.error?.let { message ->                        Text(
                             text = message,
                             modifier = Modifier.padding(horizontal = 4.dp),
                             style = MiuixTheme.textStyles.body2,

@@ -185,6 +185,46 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                         )
 
                         if (state.mode == AuthMode.Register) {
+                            // P18：第二遍密码。输入过程中就实时比对，不一致直接红字提示
+                            AuthTextField(
+                                value = state.passwordConfirm,
+                                onValueChange = viewModel::onPasswordConfirmChange,
+                                label = stringResource(R.string.auth_password_confirm),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Next,
+                                ),
+                                visualTransformation = if (state.passwordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailing = {
+                                    val mismatch = state.passwordConfirm.isNotEmpty() &&
+                                        state.password != state.passwordConfirm
+                                    if (mismatch) {
+                                        Text(
+                                            text = "✕",
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                            style = MiuixTheme.textStyles.body2,
+                                            color = ErrorColor,
+                                        )
+                                    }
+                                },
+                            )
+                            if (state.passwordConfirm.isNotEmpty() &&
+                                state.password != state.passwordConfirm
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.auth_password_mismatch),
+                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = ErrorColor,
+                                )
+                            }
+                        }
+
+                        if (state.mode == AuthMode.Register) {
                             AuthTextField(
                                 value = state.nickname,
                                 onValueChange = viewModel::onNicknameChange,
@@ -195,14 +235,22 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                     }
                 }
 
-                state.error?.let { message ->
+                // 本地校验提示走资源 id（跟随语言），服务端错误直接用原文
+                val errorText = state.error
+                    ?: state.errorRes?.let { res -> stringResource(res) }
+                val hintText = state.hint
+                    ?: state.hintRes?.let { res ->
+                        state.hintArg?.let { arg -> stringResource(res, arg) } ?: stringResource(res)
+                    }
+
+                errorText?.let { message ->
                     Text(
                         text = message,
                         style = MiuixTheme.textStyles.body2,
                         color = ErrorColor,
                     )
                 }
-                state.hint?.let { message ->
+                hintText?.let { message ->
                     Text(
                         text = message,
                         style = MiuixTheme.textStyles.body2,
@@ -212,7 +260,8 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
 
                 Button(
                     onClick = viewModel::submit,
-                    enabled = !state.submitting,
+                    // 注册时两遍密码不一致就先别让它提交
+                    enabled = !state.submitting && state.passwordsMatch,
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier
                         .fillMaxWidth()

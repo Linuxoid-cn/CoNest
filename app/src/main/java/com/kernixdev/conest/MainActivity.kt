@@ -1,6 +1,7 @@
 package com.kernixdev.conest
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.kernixdev.conest.core.i18n.wrapWithLanguage
 import com.kernixdev.conest.ui.AppRoot
 import com.kernixdev.conest.ui.theme.AppTheme
 
@@ -25,6 +27,16 @@ import com.kernixdev.conest.ui.theme.AppTheme
  * 业务页面全部以 Compose 页面（Screen）的形式在这里挂载。
  */
 class MainActivity : ComponentActivity() {
+
+    /**
+     * P18：按设置页选的语言包一层 `Configuration`。
+     *
+     * 设置页切换语言后会 `recreate()`，新的 Activity 走这里拿到新语言；
+     * 不需要重启进程，也不影响系统语言（只影响本应用）。
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapWithLanguage(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

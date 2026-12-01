@@ -14,12 +14,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -34,14 +39,20 @@ import com.kernixdev.conest.ui.common.AvatarBadge
 import com.kernixdev.conest.ui.common.Pill
 import com.kernixdev.conest.ui.common.RemovedNoticeCard
 import com.kernixdev.conest.ui.common.SectionLabel
+import com.kernixdev.conest.ui.common.SettingsRow
+import com.kernixdev.conest.ui.common.openInBrowser
 import com.kernixdev.conest.ui.dorm.DormUiState
 import com.kernixdev.conest.ui.repayment.RepaymentUiState
 import com.kernixdev.conest.ui.repayment.repaymentHint
+import com.kernixdev.conest.ui.settings.DEVELOPER_NAME
+import com.kernixdev.conest.ui.settings.PROJECT_URL
 import com.kernixdev.conest.ui.theme.AppTheme
+import com.kernixdev.conest.ui.update.UpdateUiState
 import com.kernixdev.conest.ui.common.AppCard
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
@@ -61,6 +72,10 @@ fun HomeScreen(
     state: HomeUiState,
     dormState: DormUiState,
     repayment: RepaymentUiState,
+    update: UpdateUiState = UpdateUiState(),
+    currentVersionCode: Int = 0,
+    currentVersionName: String = "",
+    onCheckUpdate: () -> Unit = {},
     onRetry: () -> Unit,
     onOpenDorm: () -> Unit,
     onRefreshDorm: () -> Unit,
@@ -125,6 +140,14 @@ fun HomeScreen(
                     )
 
                     EnvironmentCard(state = state, onRetry = onRetry)
+
+                    // P18：关于（项目地址 + 开发者 + 版本 + 检查更新）
+                    AboutCard(
+                        update = update,
+                        currentVersionCode = currentVersionCode,
+                        currentVersionName = currentVersionName,
+                        onCheckUpdate = onCheckUpdate,
+                    )
 
                     // 给悬浮的玻璃导航栏留出空间
                     Spacer(modifier = Modifier.height(96.dp))
@@ -414,10 +437,87 @@ private fun EnvironmentCard(state: HomeUiState, onRetry: () -> Unit) {
     }
 }
 
+/**
+ * 关于卡（P18）：项目地址 + 开发者 + 版本 + 检查更新。
+ *
+ * 用户要求「主页写上项目地址和开发者 Kernix」—— 就放在这里；
+ * 点项目地址用系统浏览器打开，没有浏览器时给一行提示而不是静默失败。
+ */
+@Composable
+private fun AboutCard(
+    update: UpdateUiState,
+    currentVersionCode: Int,
+    currentVersionName: String,
+    onCheckUpdate: () -> Unit,
+) {
+    val context = LocalContext.current
+    var linkError by remember { mutableStateOf(false) }
+    val scheme = MiuixTheme.colorScheme
+    val hasUpdate = update.hasUpdate(currentVersionCode)
+
+    AppCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionLabel(
+                    text = stringResource(R.string.home_about_title),
+                    modifier = Modifier.weight(1f),
+                )
+                if (hasUpdate) {
+                    Pill(
+                        text = stringResource(
+                            R.string.home_update_available,
+                            update.info?.latestVersionName.orEmpty(),
+                        ),
+                        containerColor = scheme.primary.copy(alpha = 0.14f),
+                        contentColor = scheme.primary,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.home_about_hint),
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MiuixTheme.textStyles.footnote2,
+                color = scheme.onSurfaceVariantSummary,
+            )
+            SettingsRow(
+                label = stringResource(R.string.home_project_url),
+                value = PROJECT_URL,
+                onClick = { if (!openInBrowser(context, PROJECT_URL)) linkError = true },
+            )
+            HorizontalDivider()
+            SettingsRow(
+                label = stringResource(R.string.home_developer),
+                value = DEVELOPER_NAME,
+            )
+            HorizontalDivider()
+            SettingsRow(
+                label = stringResource(R.string.settings_version_label),
+                value = stringResource(R.string.settings_version, currentVersionName, currentVersionCode),
+                actionText = stringResource(R.string.home_check_update),
+                onAction = onCheckUpdate,
+            )
+            if (linkError) {
+                Text(
+                    text = stringResource(R.string.settings_open_link_failed),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = scheme.error,
+                )
+            }
+        }
+    }
+}
+
 @Preview
 @Composable
-private fun HomeScreenPreview() {
-    AppTheme {
+private fun HomeScreenPreview() {    AppTheme {
         HomeScreen(
             state = HomeUiState.Ready(
                 MeDto(id = "u_mock_001", email = "preview@example.com", nickname = "同学"),

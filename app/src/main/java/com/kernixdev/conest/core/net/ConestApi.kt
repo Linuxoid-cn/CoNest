@@ -1,5 +1,6 @@
 package com.kernixdev.conest.core.net
 
+import com.kernixdev.conest.core.net.dto.AppUpdateDto
 import com.kernixdev.conest.core.net.dto.AttachFileRequest
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
 import com.kernixdev.conest.core.net.dto.CreateDormRequest
@@ -314,6 +315,18 @@ interface ConestApi {
         @Query("tz") tz: String,
         @Query("termId") termId: String? = null,
     ): ApiEnvelope<ExpenseSummaryDto>
+
+    /**
+     * `GET /app/update` — 客户端更新检查（P18，公开接口，不需要令牌）。
+     *
+     * 服务端按 `channel` 找这个通道里最新的已发布版本；`versionCode` 只是随手上报，
+     * 是否「有新版本」由客户端自己比（服务端也用它算强制更新的下限）。
+     */
+    @GET("app/update")
+    suspend fun appUpdate(
+        @Query("channel") channel: String,
+        @Query("versionCode") versionCode: Int,
+    ): ApiEnvelope<AppUpdateDto>
 
     /** `GET /schools/catalog` — 学校名单版本信息（客户端据此决定是否下载新名单）。 */
     @GET("schools/catalog")

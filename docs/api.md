@@ -1372,7 +1372,76 @@ message / ip / requestId / durationMs / attempt`（`code` 只在后台可见）�
 
 ---
 
-## 15. 变更记录
+## 15. 客户端更新（P18）
+
+客户端 ↔ 后台共用的「更新通道」。客户端检查是**公开接口**（登录前也要能查到），
+后台部分在 `/api/v1/admin/app` 下，需要后台登录。
+
+### 15.1 客户端：检查更新（公开）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/app/update?channel=stable&versionCode=1` | 该通道里最新的已发布版本（没有则 `latest = null`） |
+| GET | `/api/v1/app/download/{id}.apk` | 后台上传的 APK 本体（公开、可缓存 300s） |
+
+```json
+{
+  "enabled": true,
+  "channel": "stable",
+  "latest": {
+    "id": "rel_7bd85669",
+    "versionName": "1.1.0",
+    "versionCode": 2,
+    "channel": "stable",
+    "notesZh": "· 新增多语言\n· 新增设置页",
+    "notesEn": "- i18n\n- settings screen",
+    "downloadUrl": "http://192.168.1.20:8080/api/v1/app/download/rel_7bd85669.apk",
+    "sizeBytes": 22240299,
+    "sha256": "7f5ca220…",
+    "forceUpdate": false,
+    "publishedAt": "2026-12-01T18:14:00+08:00"
+  },
+  "minSupportedVersionCode": 0,
+  "checkedAt": "2026-12-01T18:14:00+08:00"
+}
+```
+
+语义：
+
+- **谁是最新**：同通道里 `published = true` 且 `versionCode` 最大的一条；
+  「是不是新版本」由客户端自己比 `latest.versionCode > BuildConfig.VERSION_CODE`。
+- **强制更新**：`latest.forceUpdate = true`，或当前 `versionCode < minSupportedVersionCode`（更硬）。
+- **下载地址**：填了外部链接就原样给（`/` 开头会补本机 origin），否则拼
+  `<endpointUrl 或 本机 origin>/api/v1/app/download/<id>.apk`；两个都没有时给空串。
+- **说明双语**：一次给 `notesZh` + `notesEn`，客户端按当前语言挑，缺英文回落中文。
+- **总开关**：`enabled = false` 时客户端静默跳过（不弹窗、不报错）。
+
+### 15.2 后台：版本管理（需要后台登录）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/admin/app` | 总览：开关 / 下载入口 / 最低支持版本 / 版本列表 / GitHub 构建能力 |
+| PATCH | `/api/v1/admin/app/settings` | 改 `enabled` / `endpointUrl` / `minSupportedVersionCode` |
+| POST | `/api/v1/admin/app/releases` | 登记版本（`versionName` / `versionCode` / `channel` / 双语说明 / 外链 / 强制 / 发布） |
+| PATCH | `/api/v1/admin/app/releases/{id}` | 改任意字段（同名校验：`versionCode` 不能重复） |
+| DELETE | `/api/v1/admin/app/releases/{id}` | 删版本（连同 `data/apks/<id>.apk`） |
+| PUT | `/api/v1/admin/app/releases/{id}/apk` | **原始字节**上传 APK（≤200 MB，自动算 `sha256` / `apkBytes`） |
+| POST | `/api/v1/admin/app/build` | 触发 GitHub Actions（`ref` / `versionName` / `channel`） |
+| GET | `/api/v1/admin/app/builds` | 最近构建运行（`configured=false` 表示没配 token） |
+
+存储：`server/data/app_releases.json`（元数据）+ `server/data/apks/<id>.apk`（本体）。
+
+### 15.3 GitHub 构建（可选）
+
+服务端读 `githubRepo` / `githubToken` / `githubWorkflow` / `githubRef`
+（`-Dconest.githubRepo=…`、配置文件项，或环境变量 `CONEST_GITHUB_REPO` / `CONEST_GITHUB_TOKEN` /
+`CONEST_GITHUB_WORKFLOW` / `CONEST_GITHUB_REF`）。触发的是
+`.github/workflows/android-release.yml` 的 `workflow_dispatch`，输入 `version_name` / `channel`。
+没配时 `POST /admin/app/build` 返回 `ok = false` + 一段配置说明（不是 500）。
+
+---
+
+## 16. 变更记录
 
 | 日期 | 变更 |
 | --- | --- |
@@ -1385,3 +1454,4 @@ message / ip / requestId / durationMs / attempt`（`code` 只在后台可见）�
 | 2026-11-28 | P11：管理后台重构（原生 `web/` 资源 + 浅/深色 + 8 个页面）；新增只读管理接口 `admin/dorms`、`admin/users`、`admin/expenses`、`admin/audit`、`admin/endpoints`、`admin/schools`；`overview` 增加 `series`（近 14 天）；客户端启用预留接口 `GET /avatars/presets`（预设头像） |
 | 2026-11-28 | P12：**邮箱系统**（真实 SMTP / 捕获模式、6 位验证码、模板占位符、生成与核对日志大框）；`POST /auth/email/code` 出参扩展 `delivered` / `channel` / `expiresInSeconds` / `devCode`；**宿舍与用户管理**（宿舍 UID、归档、拉人 / 移出 / 转让 / 建号 / 禁用 / 重置密码）；**账单审计**（按宿舍分组、`admin_edit` commit、标签、`rewrite` 重写历史、`admin_audit.json`）。新增 §11–§13 |
 | 2026-11-28 | P13：信息架构收敛（侧栏只保留「宿舍与用户 / 账单审计」，旧 `#/dorms`、`#/users`、`#/expenses` 自动跳到新页；概览 KPI 可点；数据文件带用途）；`overview` 新增 `system` / `dataFiles`；`endpoints` 新增 `desc` / `audience`（`EndpointCatalog`，85 条全登记）；新增 **Web 终端** `GET/POST /admin/terminal`（§14） |
+| 2026-12-01 | P18：**客户端更新通道**——公开 `GET /app/update` + `GET /app/download/{id}.apk`；后台 `GET/PATCH /admin/app`、`/admin/app/settings`、`/admin/app/releases`（增删改）、`PUT …/apk`（≤200 MB 原始字节）、`POST /admin/app/build`、`GET /admin/app/builds`。新增 §15 |

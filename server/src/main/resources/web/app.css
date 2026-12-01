@@ -1191,3 +1191,63 @@ table.data tbody tr:last-child td:last-child { border-bottom-right-radius: var(-
 }
 .upload-drop:hover .upload-cta { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 
+
+/* ── 学校名单：类型切换（高校 / 中学）与下方列表之间的呼吸感 ─────────────
+   原来是 padding-bottom:0，切换按钮几乎贴着第一行；现在按钮组下面留 16px，
+   列表再补 8px，读起来不再挤在一起。 */
+.tool-pad { padding: var(--s1) var(--s5) var(--s4); }
+#schoolList { padding-top: var(--s2); }
+
+/* ── 客户端更新（P18）：发布卡片 / 版本表 / GitHub 构建 ─────────────────── */
+.apk-hero { overflow: hidden; }
+.apk-hero .card-pad { display: flex; flex-direction: column; gap: var(--s4); }
+.apk-hero-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--s4); flex-wrap: wrap;
+}
+.apk-ver {
+  font-size: 30px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1;
+  background: linear-gradient(135deg, var(--accent), var(--text));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.apk-ver-sm { font-weight: 600; font-variant-numeric: tabular-nums; }
+.apk-meta { font-size: var(--fs-xs); color: var(--text-3); margin-top: 4px; }
+.apk-label {
+  font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-3); margin-bottom: 4px;
+}
+.apk-url {
+  display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--bg-subtle); border: 1px solid var(--line); border-radius: var(--r-ctl);
+}
+.apk-url code {
+  flex: 1 1 240px; min-width: 0;
+  font-family: var(--mono); font-size: 11px; color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.apk-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.rel-notes {
+  white-space: pre-wrap; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.6;
+  max-height: 150px; overflow-y: auto;
+}
+.rel-url {
+  display: inline-block; max-width: 300px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+  font-family: var(--mono); font-size: 11px; color: var(--text-2);
+}
+.kv-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+  padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: var(--fs-sm);
+}
+.kv-row:last-child { border-bottom: 0; }
+.kv-row .link { color: var(--accent); font-size: var(--fs-xs); font-weight: 550; }
+.kv-row .link:hover { text-decoration: underline; }
+
+@media (max-width: 720px) {
+  .apk-split { grid-template-columns: minmax(0, 1fr); }
+  .apk-ver { font-size: 24px; }
+}
+
+/* 表格里的操作按钮多时不要让列被挤成一条线 */
+.data td.col-right.nowrap .btn { margin-bottom: 4px; }

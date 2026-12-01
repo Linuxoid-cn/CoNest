@@ -6,6 +6,7 @@ import com.kernixdev.conest.core.net.AppJson
 import com.kernixdev.conest.core.net.AuthApi
 import com.kernixdev.conest.core.net.ConestApi
 import com.kernixdev.conest.core.net.dto.AttachFileRequest
+import com.kernixdev.conest.core.net.dto.AppUpdateDto
 import com.kernixdev.conest.core.net.dto.AuthSessionDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetDto
 import com.kernixdev.conest.core.net.dto.AvatarPresetsDto
@@ -143,8 +144,17 @@ class MockConestApi(
         return ok(AvatarPresetsDto(items = items))
     }
 
-    override suspend fun requestUploadTicket(body: UploadTicketRequest): ApiEnvelope<UploadTicketDto> {
-        delay(NETWORK_DELAY_MS)
+    /**
+     * `GET /app/update`：Mock 恒返回「没有新版本」。
+     *
+     * 本地调试不该被更新弹窗打断；要看弹窗就把 `conest.mockApi` 关掉、指向真实服务端。
+     */
+    override suspend fun appUpdate(channel: String, versionCode: Int): ApiEnvelope<AppUpdateDto> {
+        delay(NETWORK_DELAY_MS / 2)
+        return ok(AppUpdateDto(enabled = false, channel = channel, latest = null))
+    }
+
+    override suspend fun requestUploadTicket(body: UploadTicketRequest): ApiEnvelope<UploadTicketDto> {        delay(NETWORK_DELAY_MS)
         if (body.sizeBytes <= 0L) return fail(4001, "图片读取失败，请重新选择")
         if (body.sizeBytes > AVATAR_MAX_BYTES) return fail(4001, "图片过大，请选择 5 MB 以内的图片")
         val stamp = System.currentTimeMillis()

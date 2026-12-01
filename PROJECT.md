@@ -1,6 +1,6 @@
 # PROJECT — CoNest 项目状态
 
-> 层级：入口 / 状态 · 更新：2026-11-28 · 何时改：每完成一期、或阶段/关键事实变化时
+> 层级：入口 / 状态 · 更新：2026-12-01 · 何时改：每完成一期、或阶段/关键事实变化时
 > **新会话请先读本文件。** 只在本文件写「当前状态与入口」，细节按需去读其他记忆文件（见文末索引）。
 
 ## 一句话
@@ -9,14 +9,37 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P17 完成，`main` 最新 commit `9721468`（已推送）。** 122 条服务端路由、37 条客户端单测 + 23 条服务端单测全绿；
-管理后台 9 个页面**已加口令鉴权**（`adminToken`，浏览器登录页 + 脚本 `X-Admin-Token`）。
-本轮新增（P17）：**初始超管改成「每次启动内存生成、只打日志、不落盘、删不掉改不了」**、**后台上传区换成拖拽/预览**、
-**还款改成「成员提交申请 → 垫付人审核」并新增还款页 + 主页还款卡（还款 / 查看订单）**、`GET /settlements/mine`、
-服务端 23 条单测。
-**详细说明见 [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md)；换服务器只改 `local.properties` 一行，见 [docs/server-address.md](docs/server-address.md)。**
+**P0–P18 完成。** 132 条服务端路由、37 条客户端单测 + 23 条服务端单测全绿；
+管理后台 12 个页面（新增「客户端更新」）**已加口令鉴权**（`adminToken` + 账号密码会话）。
+本轮新增（P18）：**客户端多语言（简中 / 繁中 / English，运行时切换）**、**设置页（语言 / 更新通道 / 关于）**、
+**注册确认密码**、**更新通道弹窗（可强制更新）**、**后台「客户端更新」页（登记版本 / 上传 APK / 外链 / GitHub 一键构建）**、
+**GitHub Actions 自动出包**、**版本 1.1.0（code 2）**，以及后台学校名单页分段按钮与列表的间距修正。
+**详细说明见 [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md) 与本文件 P18 段；1.1.0 更新说明见
+[docs/release-notes/1.1.0.md](docs/release-notes/1.1.0.md)（中英双语）。**
 
-## 本期（P17 · 2026-11-29）交接摘要
+## 本期（P18 · 2026-12-01）交接摘要
+
+- **多语言（用户点名）**：`values-en` / `values-zh-rTW` 各 440 条，键与占位符逐条对齐；
+  `core/i18n/AppLanguage.kt`（枚举 + `AppPrefs` + `wrapWithLanguage`），`CoNestApp` / `MainActivity`
+  的 `attachBaseContext` 包一层 `Configuration`；设置页切语言 → `recreate()` 立即生效，不重启进程。
+- **设置页 + 关于**：语言 / 更新通道（stable·beta）/ 启动时检查更新 / 手动检查；关于区展示版本、
+  **项目地址 `https://github.com/Linuxoid-cn/CoNest`**、**开发者 Kernix**、接口地址；「我的」页加入口。
+- **注册确认密码**：两遍不一致实时红字 + 提交按钮禁用；本地校验提示改用 `errorRes` / `hintRes`（跟随语言）。
+- **更新弹窗**：启动自动查（可关）→ 渐变卡片（版本 / 通道 / 体积 / 中英说明）→「立即更新」走系统浏览器；
+  服务端 `forceUpdate` 或低于 `minSupportedVersionCode` 时**没有「稍后」、点外部也关不掉**。
+- **主页关于卡**：项目地址 + 开发者 + 版本 + 检查更新（用户要求写在主页）。
+- **服务端更新管理**：`AppReleaseStore`（`data/app_releases.json` + `data/apks/<id>.apk`）、
+  `AppReleaseAppService`、`GitHubActionsClient`（JDK `java.net.http`）；公开 `GET /app/update` +
+  `GET /app/download/{id}.apk`；后台 8 条 `admin/app*`（设置 / CRUD / 原始字节 APK ≤200 MB / 触发构建 / 构建列表）。
+- **后台新页面**：侧栏「开发 → 客户端更新」`#/appupdate`（英雄卡 + 更新设置 + GitHub 构建 + 登记版本 + 版本表 + 拖拽上传 + 预览客户端 JSON）。
+- **修 UI**：学校名单页「高校 / 中学」分段按钮与下方列表过近 → `.tool-pad` + `#schoolList` 间距。
+- **CI**：`.github/workflows/android-release.yml`（tag / 手动 / `workflow_dispatch`）→ 单测 → release APK →
+  artifact + GitHub Release；`versionCode 2` / `versionName 1.1.0`；release 构建无 keystore 时回退 debug 签名。
+- **验证**：`:server:test` / `:server:installDist` 绿；8091 端到端（登录 → 登记 1.1.0/2 → 上传 22.2 MB APK →
+  `GET /app/update` 绝对地址 → 下载 200 22 240 299 字节；通道隔离 / 上下线 / 强制语义 / 未配置 GitHub 的报错均实测）；
+  `:app:assembleDebug` + `:app:assembleRelease` + `:app:testDebugUnitTest` 绿。
+
+## 上一期（P17 · 2026-11-29）交接摘要
 
 - **初始超级管理员不再落盘（用户明确要求）**：`AdminAccountStore` 每次启动 `rotateBootstrap()` 生成新的 16 位密码，
   只放在内存 + **打印在启动日志**（`docker logs <容器> 2>&1 | grep -A5 初始超级管理员`），
@@ -26,8 +49,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 - **后台「默认头像」上传区重做**：去掉原生 `<input type=file>` 那个突兀的方框，改成 `.upload-drop`
   虚线卡片（可点击 / 可拖拽）+ 圆形缩略图预览 + 文件名与大小 + 「浏览…」胶囊 + 拖拽高亮；
   选图只做预览，点「上传」才真的发（≤2 MB）。
-- **还款改成「普通成员提交申请 → 垫付人审核」**（用户口径）：`request` 只允许**分摊到这笔账、且不是垫付人**的成员；
-  `confirm` / `reject` **只有垫付人**能做（宿舍长也不行），没有 `pending` 时确认 → `3007`。
+- **还款改成「普通成员提交申请 → 垫付人审核」**（用户口径）：`request` 只允许**分摊到这笔账、且不是垫付人**的成员；  `confirm` / `reject` **只有垫付人**能做（宿舍长也不行），没有 `pending` 时确认 → `3007`。
 - **新接口 `GET /api/v1/settlements/mine`**：一次返回 `pay`（我该还的，带 `myShareMinor`）/ `review`（等我审核）/
   `waiting`（我提交的）+ `owesTotals` 合计。
 - **客户新页面「还款」**（`ui/repayment/`）：顶部渐变概览（我还欠多少 + 还款 + 查看订单）→ 等我审核（确认收款 / 驳回）
@@ -168,6 +190,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P15 | **后台口令鉴权**（登录页 + cookie + `X-Admin-Token` + `/health`）、**服务端内置头像（PNG）**、**文件直传 ≤5 MB**、**账单凭据附件**、**已还/未还/待确认 + 默认宿舍长垫付 + 收款码** | ✅ 完成 |
 | P16 | **后台账号密码登录 + 账号管理（超管/普通管理员）**、**默认头像上传下发页**、**审计与 commit 可编辑/删除/清空**、**8 线程并发**、**离线缓存 + 待发队列**、**谁欠谁 + 催收 + Excel 还款列**、**服务端 16 条单测** | ✅ 完成 |
 | P17 | **初始超管「每次启动重生成、只打日志、不落盘、不可删改」**、**后台上传区改拖拽/预览**、**还款 = 成员提交 → 垫付人审核**、**`GET /settlements/mine` + 还款页 + 主页还款卡（还款 / 查看订单）**、**服务端 23 条单测**、**`docs/server-deploy.md`** | ✅ 完成 |
+| P18 | **多语言（简中 / 繁中 / EN，运行时切换）**、**设置页 + 关于（项目地址 / 开发者 Kernix）**、**注册确认密码**、**更新通道弹窗（可强制）**、**后台「客户端更新」页（登记版本 / 上传 APK / 外链 / GitHub 一键构建）**、**主页关于卡**、**学校名单分段间距修正**、**GitHub Actions 出包 + 版本 1.1.0** | ✅ 完成 |
 | 修复 | 模拟器联调：`adb reverse` / `10.0.2.2` 都不可用 → 客户端改走宿主机 LAN IP | ✅ 完成 |
 | 测试 | 纯 JVM 单测：版本链 / 金额 / 分摊 / 类别 / 邀请码有效期 / xlsx 导出 / 学期（37 条） | ✅ 完成 |
 | — | 下一步待定：接真实设备/局域网部署，或新功能（先问用户） | ⬜ 待定 |
@@ -189,6 +212,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | `eb8d993` | **P14–P16**：地址单一来源 / 远程作废同步 / 视觉改版 + 后台账号密码与账号管理 + 内置头像下发 + 凭据与还款 + 离线缓存 + 服务端单测（已推送） |
 | `d473678` | 后台登录页去掉 Markdown 星号（已推送） |
 | `9721468` | **P17**：还款改「成员提交 → 垫付人审核」+ 还款页/主页还款卡；初始超管每次启动重生成且不落盘；后台上传区重做；`docs/server-deploy.md`；仓库净化 0 命中（已推送） |
+| P18 | 多语言 + 设置页 + 更新通道弹窗 + 后台「客户端更新」+ GitHub Actions 出包；`versionCode 2` / `1.1.0`；`README.en.md` + `docs/release-notes/1.1.0.md` |
 
 ## 关键事实
 
@@ -199,8 +223,10 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · 122 条路由（含 44 条 admin 接口）· Docker 部署 |
-| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + **11 页**（新增「默认头像」「账号管理」）· 侧栏三组（数据/开发/系统）· **账号密码登录**（`/login` + 内存会话 + HttpOnly cookie；脚本 `X-Admin-Session` / 运维 `X-Admin-Token`）· 表格/时间线/柱状图/日志控制台/Web 终端/学校名单/头像下发/账号管理 |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · **132 条路由**（含 52 条 admin 接口）· Docker 部署 |
+| 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + **12 页**（新增「客户端更新」）· 侧栏三组（数据/开发/系统）· **账号密码登录**（`/login` + 内存会话 + HttpOnly cookie；脚本 `X-Admin-Session` / 运维 `X-Admin-Token`）· 表格/时间线/柱状图/日志控制台/Web 终端/学校名单/头像下发/账号管理/客户端更新 |
+| 客户端更新 | **公开** `GET /api/v1/app/update?channel=&versionCode=` · `GET /api/v1/app/download/{id}.apk`；后台 `/api/v1/admin/app*` 8 条；元数据 `server/data/app_releases.json` + APK `server/data/apks/<id>.apk`（≤200 MB，自动 sha256）；强制更新 = 版本勾选 或 `minSupportedVersionCode` 下限；GitHub 构建读 `CONEST_GITHUB_REPO` / `CONEST_GITHUB_TOKEN` / `CONEST_GITHUB_WORKFLOW` / `CONEST_GITHUB_REF` |
+| 多语言 | `res/values`（简中 440 条）· `res/values-en` · `res/values-zh-rTW`；切换靠 `AppPrefs`（SharedPreferences `conest.app`）+ `attachBaseContext` 包 `Configuration` + `Activity.recreate()`；文案里的省略号/占位符三份逐条对齐 |
 | 文件与头像 | 内置头像 8 张（`server/image/AvatarPresets` 逐像素生成 PNG，公开可缓存）· 直传票 `POST /files/upload-ticket` → `PUT /files/{id}` → `GET /files/{id}?sig=`（单文件 ≤5 MB，元数据 `files.json`，本体 `data/files/`） |
 | 还款口径 | 账单默认「未还」，`payerId` = 垫付人（不传就取宿舍长）· `settlement.status`：`unsettled / pending / settled` · **成员提交申请（`request`）→ 垫付人审核（`confirm` / `reject`）**，宿舍长不能代审核 · `GET /settlements/mine` 给主页还款卡与还款页 · 凭据与还款状态**不进版本链**，但都写宿舍审计 |
 | 视觉规范 | 客户端：云灰底 `#F4F6FB`（深色 `#12141A`）+ 靛蓝 `#4C6FFF`（深色 `#7C93FF`）+ `AmbientBackdrop` 渐变 + 卡片 22dp / 控件 14dp / 徽标 10dp（`ui/theme/Shapes.kt`）；后台：卡片 18dp、玻璃侧栏与顶栏、KPI 渐变数字 |
@@ -214,7 +240,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
 | 单测 | `gradlew.bat :app:testDebugUnitTest`（纯 JVM，37 条，不需要模拟器） |
 | 验证设备 | `emulator-5554`（Pixel 10 Pro AVD / API 37）；**软件渲染**，`gfxinfo` 不能代表真机帧率 |
-| 版本 | versionName 1.0.0 / versionCode 1 |
+| 版本 | versionName 1.1.0 / versionCode 2（P18 起；发版前改 `app/build.gradle.kts` 一处） |
 | 设备当前状态 | `emulator-5554` 装的是最新 Debug APK，当前停在登录页；可用自建的联调账号登录（本地 `local.properties` 指向的服务器上自己注册的账号，例如 `you@example.com` / 你的密码）。测试宿舍名与邀请码不写进本文件（发布前会被清空） |
 | 服务端演示数据 | **以 `/api/v1/admin/overview` 为准**（计数随你自己造的数据变）。本地 `server/data/`（Docker 是 volume）已被 git 忽略；要重新造数据直接用管理后台「宿舍与用户 / 账单审计」两页 |
 

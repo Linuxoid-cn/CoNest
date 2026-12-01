@@ -196,6 +196,9 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `data/repository/ExpenseRepository.kt` | 账单列表（分页）/ 详情 / 新增（幂等 + 类别 + 分摊）/ 编辑 / **作废 + 恢复** / 历史 / 校验 / 统计（含 `termId`） |
 | `data/repository/SchoolRepository.kt` | 三级读取 + `syncIfNeeded()` 版本比对下载 |
 | `data/repository/AuthRepository.kt` | 注册/登录/验证码/登出/启动恢复/会话同步 |
+| `data/repository/AppUpdateRepository.kt` | P18：`GET /app/update` → `AppUpdateInfo`（按语言挑说明，`isNewerThan` / `forcesUpdate`） |
+| `core/i18n/AppLanguage.kt` | P18：`AppLanguage`（zh-CN / zh-TW / en）+ `AppPrefs`（语言 / 更新通道 / 启动检查，SharedPreferences）+ `wrapWithLanguage()` / `Context.findActivity()` |
+| `core/net/dto/AppUpdateDtos.kt` | P18：`/app/update` 与版本条目的 DTO |
 | `data/session/SessionState.kt` | `Loading / LoggedOut / LoggedIn(user)` |
 
 ### ui
@@ -228,6 +231,10 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/common/RemovedNoticeCard.kt` | 「你已被移出 X（时间，操作人）」红色提示卡（宿舍空态用） |
 | `ui/common/AppCard.kt` | 统一卡片：`Card` + `AppShapes.CARD_RADIUS_DP`（22dp），全站卡片都走它 |
 | `ui/common/RemoteImages.kt` | `RemoteImage`：服务端图片（凭据/收款码）缩略图，自动补绝对地址 + 失败占位 |
+| `ui/common/Intents.kt` | P18：`openInBrowser()`（更新下载页 / 项目地址），打不开返回 false 让页面给提示 |
+| `ui/settings/SettingsScreen.kt` | P18 设置页：基本设置（语言 / 更新通道 / 启动检查 / 手动检查）+ 关于（版本 / **项目地址** / **开发者 Kernix** / 接口地址）+ 单选弹窗；`PROJECT_URL` / `DEVELOPER_NAME` 常量 |
+| `ui/update/UpdateViewModel.kt` | P18 更新检查状态机（`UpdateUiState`：`checking` / `info` / `noticeRes` / `dismissed`）+ `check(manual)`；`currentVersionCode` 来自 `BuildConfig` |
+| `ui/update/UpdateDialog.kt` | P18 更新弹窗：渐变头（版本 / 通道 / 体积）+ 版本对比 + 可滚动说明（中英按语言取）+ 立即更新 / 稍后；强制更新不出「稍后」且不可关闭 |
 | `ui/bills/SettlementSection.kt` | P15/P16：`SettlementCard`（已还/未还/待确认 + 收款码 + 确认/驳回 + 催收，**P17 起确认/驳回只给垫付人**）+ `AttachmentsCard`（凭据增删）+ 三个弹窗（`SettleProofDialog` / `RejectDialog` / `ImagePreviewDialog`，`internal` 供还款页复用） |
 | `data/local/OfflineCache.kt` | P16：列表缓存（断网可看）+ 待发队列（记账重放） |
 | `ui/theme/Shapes.kt` | 圆角口径：卡片 22 / 控件 14 / 徽标 10 / 全胶囊 / 弹层 28（`AppShapes`） |

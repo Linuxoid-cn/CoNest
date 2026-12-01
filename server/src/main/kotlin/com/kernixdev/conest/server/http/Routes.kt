@@ -4,6 +4,7 @@ import com.kernixdev.conest.server.auth.AdminSessionStore
 import com.kernixdev.conest.server.image.AvatarPresets
 import com.kernixdev.conest.server.service.AdminOpsService
 import com.kernixdev.conest.server.service.AdminService
+import com.kernixdev.conest.server.service.AppReleaseAppService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
@@ -14,6 +15,7 @@ import com.kernixdev.conest.server.service.SchoolService
 import com.kernixdev.conest.server.service.TerminalService
 import com.kernixdev.conest.server.store.AvatarLibraryStore
 import com.kernixdev.conest.server.store.AdminAccountStore
+import com.kernixdev.conest.server.store.AppReleaseStore
 import com.kernixdev.conest.server.store.FileStore
 import kotlinx.serialization.json.put
 
@@ -45,6 +47,7 @@ object Routes {
         adminAccounts: AdminAccountStore,
         adminSessions: AdminSessionStore,
         avatars: AvatarLibraryStore,
+        appReleases: AppReleaseAppService,
     ) {
         // ---------------------------------------------------------------- 认证
         // 验证码由 MailService 真实签发（6 位 / TTL / 限流 / 尝试次数 / 全量日志）
@@ -127,8 +130,28 @@ object Routes {
             ctx.asBinary(bytes, record.mime, "private, max-age=3600")
         }
 
-        // ---------------------------------------------------------------- 健康检查（公开）
-        // 不查库、不鉴权：给 Docker healthcheck / 负载均衡用，避免「加了后台口令 → 健康检查 401 → 容器被判定不健康」
+        // ==================================================================================
+        // P18：客户端更新（公开接口 —— 登录前也要能查到，坏掉的地址不该把人卡在登录页）
+        // ==================================================================================
+        router.get("$PREFIX/app/update") { ctx ->
+            okBody(
+                appReleases.update(
+                    channel = ctx.query("channel") ?: AppReleaseStore.CHANNEL_STABLE,
+                    clientVersionCode = ctx.queryInt("versionCode", 0),
+                    origin = ctx.origin(),
+                ),
+                ctx.requestId,
+            )
+        }
+        // 后台上传的 APK 本体：公开下载（浏览器 / 第三方下载器直接取，不带后台 cookie）
+        router.get("$PREFIX/app/download/{file}") { ctx ->
+            val id = ctx.param("file").substringBefore('.')
+            val bytes = appReleases.apk(id)
+                ?: throw ApiException(ApiCodes.NOT_FOUND, "安装包不存在或还没上传", status = 404)
+            ctx.asBinary(bytes, "application/vnd.android.package-archive", "public, max-age=300")
+        }
+
+        // ---------------------------------------------------------------- 健康检查（公开）        // 不查库、不鉴权：给 Docker healthcheck / 负载均衡用，避免「加了后台口令 → 健康检查 401 → 容器被判定不健康」
         router.get("$PREFIX/health") { ctx ->
             okBody(
                 kotlinx.serialization.json.buildJsonObject {
@@ -814,6 +837,61 @@ object Routes {
         router.post("/api/v1/admin/avatars/publish") { ctx ->
             val version = avatars.publish()
             okBody(kotlinx.serialization.json.buildJsonObject { put("version", version) }, ctx.requestId)
+        }
+
+        // ==================================================================================
+        // P18：客户端更新管理（后台「开发 → 客户端更新」页）
+        // ==================================================================================
+        router.get("/api/v1/admin/app") { ctx ->
+            ctx.requireAdmin()
+            okBody(appReleases.state(ctx.origin()), ctx.requestId)
+        }
+        router.patch("/api/v1/admin/app/settings") { ctx ->
+            ctx.requireAdmin()
+            val body = ctx.decodeBody<AppUpdateSettingsBody>()
+            okBody(
+                appReleases.saveSettings(
+                    enabled = body.enabled,
+                    endpointUrl = body.endpointUrl,
+                    minSupportedVersionCode = body.minSupportedVersionCode,
+                    origin = ctx.origin(),
+                ),
+                ctx.requestId,
+            )
+        }
+        router.post("/api/v1/admin/app/releases") { ctx ->
+            ctx.requireAdmin()
+            okBody(appReleases.create(ctx.decodeBody<AppReleaseCreateBody>(), ctx.origin()), ctx.requestId)
+        }
+        router.patch("/api/v1/admin/app/releases/{id}") { ctx ->
+            ctx.requireAdmin()
+            okBody(
+                appReleases.patch(ctx.param("id"), ctx.decodeBody<AppReleasePatchBody>(), ctx.origin()),
+                ctx.requestId,
+            )
+        }
+        router.delete("/api/v1/admin/app/releases/{id}") { ctx ->
+            ctx.requireAdmin()
+            appReleases.delete(ctx.param("id"))
+            okEmptyObject(ctx.requestId)
+        }
+        // 上传 APK：原始字节（不是 multipart），单包 ≤200 MB
+        router.put("/api/v1/admin/app/releases/{id}/apk") { ctx ->
+            ctx.requireAdmin()
+            val bytes = ctx.rawBody(AppReleaseStore.MAX_APK_BYTES)
+            okBody(appReleases.putApk(ctx.param("id"), bytes, ctx.origin()), ctx.requestId)
+        }
+        router.post("/api/v1/admin/app/build") { ctx ->
+            ctx.requireAdmin()
+            val body = ctx.decodeBody<AppBuildBody>()
+            okBody(
+                appReleases.build(body.ref, body.versionName, body.channel, ctx.origin()),
+                ctx.requestId,
+            )
+        }
+        router.get("/api/v1/admin/app/builds") { ctx ->
+            ctx.requireAdmin()
+            okBody(appReleases.builds(), ctx.requestId)
         }
 
         // ------------------------------------------------------- Web 终端（容器内 shell）

@@ -127,6 +127,17 @@ class RequestContext(
 
     fun query(name: String): String? = queryMap[name]?.takeIf { it.isNotBlank() }
 
+    /**
+     * 本次请求的 origin（`scheme://host`），用来把 `/api/v1/...` 的相对地址拼成绝对地址。
+     *
+     * 反代后面优先看 `X-Forwarded-Proto`，否则按 http 算（本项目的服务端就是明文 http）。
+     */
+    fun origin(): String {
+        val scheme = header("X-Forwarded-Proto")?.substringBefore(',')?.trim()?.ifBlank { null } ?: "http"
+        val host = header("Host")?.trim()?.ifBlank { null } ?: (exchange.localAddress?.hostString + ":" + exchange.localAddress?.port)
+        return "$scheme://$host"
+    }
+
     fun queryInt(name: String, default: Int): Int = queryMap[name]?.trim()?.toIntOrNull() ?: default
 
     /** 原始请求体字节（只读一次并缓存；超过 [maxBytes] 直接 413）。 */

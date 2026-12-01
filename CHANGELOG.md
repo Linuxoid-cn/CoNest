@@ -4,6 +4,42 @@
 
 > 每期一段：做了什么 / 怎么验证的 / 对应提交。细节看代码与 `docs/`，这里只留摘要。
 
+## P18 — 多语言 + 设置页 + 客户端更新通道 + 后台更新管理 + GitHub Actions（2026-12-01）
+
+- **多语言（运行时切换）**：`values-en` / `values-zh-rTW` 两套完整资源（各 440 条，键与占位符逐条对齐）；
+  `core/i18n/AppLanguage.kt`（`AppLanguage` 枚举 + `AppPrefs` SharedPreferences + `wrapWithLanguage()`），
+  `CoNestApp` / `MainActivity` 的 `attachBaseContext` 各自包一层 `Configuration`，
+  设置页切语言 → `Activity.recreate()` 即生效；`stringResource()` 与 `getString()` 口径一致，不用重启进程。
+- **设置页（新）**：`ui/settings/SettingsScreen.kt` —— 基本设置（语言 / 更新通道 stable·beta /
+  启动时检查更新 / 手动检查）+ 关于（版本、项目地址、开发者 **Kernix**、接口地址）；「我的」页加入口，右侧显示当前语言。
+- **注册确认密码**：`AuthFormState.passwordConfirm` + `AuthViewModel.onPasswordConfirmChange` +
+  实时不一致红字 + 提交按钮禁用；`errorRes` / `hintRes` 让本地校验提示也跟随语言。
+- **更新通道弹窗（新）**：`ui/update/`（`UpdateViewModel` + `UpdateDialog`）——启动自动查（可关），
+  渐变卡片展示版本 / 通道 / 体积 / 中英说明；服务端标记强制更新时**没有「稍后」且不可点外部关闭**；
+  「立即更新」交给系统浏览器（APK 直链与 GitHub Release 页都能开）。
+- **主页关于卡**：项目地址（可点）、开发者 Kernix、版本 + 「检查更新」，有新版本挂版本胶囊。
+- **服务端更新管理（新）**：`store/AppReleaseStore`（`data/app_releases.json` + `data/apks/<id>.apk`）、
+  `service/AppReleaseAppService`、`service/GitHubActionsClient`（JDK `java.net.http`，零依赖）。
+  公开 `GET /app/update` + `GET /app/download/{id}.apk`；后台 `admin/app` 系列 8 条
+  （设置 / 版本 CRUD / 原始字节上传 APK ≤200 MB / 触发构建 / 构建列表）；路由 122 → **132 条**。
+- **后台页面（新）**：侧栏「开发 → 客户端更新」`#/appupdate` —— 当前发布英雄卡（双语说明、下载地址、
+  复制、预览客户端 JSON）+ 更新设置（开关 / 下载入口前缀 / 最低支持 versionCode）+ GitHub 构建卡
+  （仓库/工作流/分支/上次触发/最近运行）+ 登记版本表单 + 版本表（上传 / 改 / 发布 / 强制 / 复制 / 删除），
+  上传走拖拽预览；`web/app.css` 新增 `.apk-*` / `.kv-row` 等样式。
+- **修 UI 反馈**：后台「学校名单」页「高校 / 中学」分段按钮原来贴着一行列表（`padding-bottom:0`），
+  改成 `.tool-pad` + `#schoolList` 上内边距，给 16px + 8px 呼吸感。
+- **版本与签名**：`versionCode 2` / `versionName 1.1.0`；`app/build.gradle.kts` 支持可选
+  `release` 签名（`conest.keystore.*` 或 `CONEST_KEYSTORE_*`），没配时 release 构建回退 debug 签名。
+- **CI**：`.github/workflows/android-release.yml` —— 推 `v*` tag / 手动 / 服务端 `workflow_dispatch` 触发，
+  跑 `:app:testDebugUnitTest :server:test` → `:app:assembleRelease` → 产物 `CoNest-<name>-<code>.apk`
+  → artifact + GitHub Release。
+- **文档**：`README.md` 加语言切换与「客户端更新 / 发布与 CI」两节 + 新增 `README.en.md`；
+  `docs/release-notes/1.1.0.md`（中英双语）；`docs/api.md` 新增 §15。
+- **验证**：`:server:test` + `:server:installDist` 绿；8091 预览端到端跑通「登录 → 登记版本 → 上传 22.2 MB APK
+  （sha256 自动算）→ `GET /app/update` 给出绝对下载地址 → 打开 `/app/download/…apk` 200 200 OK 22 240 299 字节」、
+  通道隔离（beta 无版本）、发布/下线即时生效、`minSupportedVersionCode` 与强制更新语义、未配置 GitHub 时
+  `POST /app/build` 返回可读原因；`:app:assembleDebug` + `:app:assembleRelease` + `:app:testDebugUnitTest` 绿。
+
 ## P16 — 后台账号密码 + 账号管理 + 默认头像下发 + 审计可清空（2026-11-29）
 
 - **后台鉴权改成账号密码**（与客户端账号彻底隔离）：`AdminAccountStore`（`admin_accounts.json`，PBKDF2）；

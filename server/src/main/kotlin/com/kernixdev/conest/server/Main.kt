@@ -7,10 +7,12 @@ import com.kernixdev.conest.server.http.Routes
 import com.kernixdev.conest.server.http.Router
 import com.kernixdev.conest.server.service.AdminOpsService
 import com.kernixdev.conest.server.service.AdminService
+import com.kernixdev.conest.server.service.AppReleaseAppService
 import com.kernixdev.conest.server.service.AuthService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
 import com.kernixdev.conest.server.service.FileService
+import com.kernixdev.conest.server.service.GitHubActionsClient
 import com.kernixdev.conest.server.service.MailService
 import com.kernixdev.conest.server.service.MeService
 import com.kernixdev.conest.server.service.SchoolService
@@ -19,6 +21,7 @@ import com.kernixdev.conest.server.service.TerminalService
 import com.kernixdev.conest.server.store.AdminAccountStore
 import com.kernixdev.conest.server.store.AdminAuditStore
 import com.kernixdev.conest.server.store.AvatarLibraryStore
+import com.kernixdev.conest.server.store.AppReleaseStore
 import com.kernixdev.conest.server.store.DormEventStore
 import com.kernixdev.conest.server.store.DormStore
 import com.kernixdev.conest.server.store.ExpenseStore
@@ -65,6 +68,14 @@ fun main() {
     val adminAccounts = AdminAccountStore(config.dataDir)
     val adminSessions = AdminSessionStore()
     val avatarLibrary = AvatarLibraryStore(config.dataDir)
+    // P18：客户端更新（版本列表 + APK 本体 + GitHub 构建入口）
+    val appReleaseStore = AppReleaseStore(config.dataDir)
+    val gitHubActions = GitHubActionsClient(
+        repo = config.githubRepo,
+        token = config.githubToken,
+        workflow = config.githubWorkflow,
+        defaultRef = config.githubRef,
+    )
 
     // 初始超级管理员：**每次启动**都换一个新的 16 位密码，只活在本进程内存里（不落盘）
     val bootstrapAccount = adminAccounts.rotateBootstrap()
@@ -82,6 +93,13 @@ fun main() {
     val schoolService = SchoolService()
     val fileService = FileService(files)
     val opsService = AdminOpsService(dorms, profiles, expenses, adminAudit, events)
+    val appReleaseService = AppReleaseAppService(
+        store = appReleaseStore,
+        github = gitHubActions,
+        githubRepo = config.githubRepo,
+        githubWorkflow = config.githubWorkflow,
+        githubRef = config.githubRef,
+    )
 
     // 路由（后台鉴权 = 账号密码会话；adminToken 只是「运维旁路」）
     val router = Router(tokens, profiles, adminAccounts, adminSessions, config.adminToken)
@@ -95,7 +113,7 @@ fun main() {
     Routes.register(
         router, authService, meService, dormService, expenseService, schoolService,
         adminService, mailService, opsService, terminalService, fileService,
-        adminAccounts, adminSessions, avatarLibrary,
+        adminAccounts, adminSessions, avatarLibrary, appReleaseService,
     )
 
     // P16：多线程处理请求（8 线程）。各 store 都有 @Synchronized；终端 cwd 已按会话隔离

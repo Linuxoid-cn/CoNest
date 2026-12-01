@@ -1,0 +1,141 @@
+name: android-release
+
+# 触发方式（P18）：
+#  1) 推一个 v* tag（例如 `git tag v1.1.0 && git push origin v1.1.0`）→ 自动构建 + 出 Release；
+#  2) 手动：Actions 页面 → android-release → Run workflow（可覆盖版本名 / 通道 / 是否发 Release）；
+#  3) 服务端后台「客户端更新 → 立即构建」→ 走 workflow_dispatch（带 version_name / channel 输入）。
+#
+# 产物：CoNest-<versionName>-<versionCode>.apk
+#  · 签名：仓库 / 环境里有 keystore（见 docs/release.md）就用正式签名；
+#  · 没有 keystore 时 `app/build.gradle.kts` 会让 release 构建回退到 debug 签名，
+#    所以这条流水线永远能产出**可安装**的 APK（CI 里不塞私钥）。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: '版本名（留空 = 用 app/build.gradle.kts 里的 versionName）'
+        required: false
+      channel:
+        description: '更新通道（stable / beta，仅记录用）'
+        required: false
+        default: 'stable'
+      publish_release:
+        description: '构建完成后创建 GitHub Release 并上传 APK'
+        type: boolean
+        default: true
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: 构建 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle (with cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME=$(grep -E '^[[:space:]]*versionName' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          CODE=$(grep -E '^[[:space:]]*versionCode' app/build.gradle.kts | head -1 | tr -dc '0-9')
+          INPUT_NAME="${{ inputs.version_name }}"
+          if [ -n "${INPUT_NAME:-}" ]; then
+            echo "覆盖版本名：$NAME -> $INPUT_NAME"
+            sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"${INPUT_NAME}\"/" app/build.gradle.kts
+            NAME="$INPUT_NAME"
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "channel=${{ inputs.channel || 'stable' }}" >> "$GITHUB_OUTPUT"
+          echo "版本：$NAME ($CODE)"
+
+      - name: Unit tests (client + server)
+        run: ./gradlew :app:testDebugUnitTest :server:test --no-daemon
+
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Name the APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          OUT="CoNest-${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}.apk"
+          cp "$SRC" "$OUT"
+          ls -lh "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoNest-${{ steps.ver.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || '' }}"
+          if [ -z "$TAG" ]; then TAG="v${{ steps.ver.outputs.name }}"; fi
+          NOTES="docs/release-notes/${{ steps.ver.outputs.name }}.md"
+          if [ ! -f "$NOTES" ]; then
+            NOTES="$(mktemp)"
+            {
+              echo "## CoNest ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }})"
+              echo
+              echo "- 通道 / channel: ${{ steps.ver.outputs.channel }}"
+              echo "- 构建 / built by: GitHub Actions (${{ github.sha }})"
+              echo
+              echo "> 详细更新说明见 docs/release-notes/。"
+            } > "$NOTES"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.path }}" --clobber
+          else
+            gh release create "$TAG" "${{ steps.apk.outputs.path }}" \
+              --title "CoNest ${{ steps.ver.outputs.name }}" \
+              --notes-file "$NOTES" \
+              --target "${{ github.sha }}"
+          fi
+
+      - name: Summary
+        shell: bash
+        run: |
+          {
+            echo "### CoNest ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }})"
+            echo
+            echo "- APK: \`${{ steps.apk.outputs.path }}\`"
+            echo "- 通道：${{ steps.ver.outputs.channel }}"
+            echo "- 上传到服务端后台「客户端更新」即可让所有客户端看到这个版本。"
+          } >> "$GITHUB_STEP_SUMMARY"

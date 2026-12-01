@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.AppGraph
+import com.kernixdev.conest.core.i18n.AppPrefs
 import com.kernixdev.conest.core.net.ApiResult
 import com.kernixdev.conest.core.net.dto.ExpenseDto
 import com.kernixdev.conest.core.net.dto.MeDto
@@ -55,9 +56,13 @@ import com.kernixdev.conest.ui.repayment.RepaymentScreen
 import com.kernixdev.conest.ui.repayment.RepaymentViewModel
 import com.kernixdev.conest.ui.school.SchoolListScreen
 import com.kernixdev.conest.ui.school.SchoolTypeScreen
+import com.kernixdev.conest.ui.settings.SettingsScreen
 import com.kernixdev.conest.ui.theme.AmbientBackdrop
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.GlassSupport
+import com.kernixdev.conest.ui.common.openInBrowser
+import com.kernixdev.conest.ui.update.UpdateDialog
+import com.kernixdev.conest.ui.update.UpdateViewModel
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -74,7 +79,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 主界面内部的页面栈（宿舍 + 选校 + 记账详情/编辑 + 还款）。 */
+/** 主界面内部的页面栈（宿舍 + 选校 + 记账详情/编辑 + 还款 + 设置）。 */
 private enum class MainPage {
     Tabs,
     DormSetup,
@@ -84,6 +89,7 @@ private enum class MainPage {
     ExpenseDetail,
     ExpenseEditor,
     Repayment,
+    Settings,
 }
 
 /**
@@ -103,6 +109,7 @@ fun MainScreen(
     billsViewModel: BillsViewModel = viewModel(factory = BillsViewModel.Factory),
     detailViewModel: ExpenseDetailViewModel = viewModel(factory = ExpenseDetailViewModel.Factory),
     repaymentViewModel: RepaymentViewModel = viewModel(factory = RepaymentViewModel.Factory),
+    updateViewModel: UpdateViewModel = viewModel(factory = UpdateViewModel.Factory),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var page by rememberSaveable { mutableStateOf(MainPage.Tabs) }
@@ -124,6 +131,10 @@ fun MainScreen(
     val editorState by billsViewModel.editor.collectAsStateWithLifecycle()
     val detailState by detailViewModel.state.collectAsStateWithLifecycle()
     val repaymentState by repaymentViewModel.state.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+
+    /** 更新包下载页打不开（没有浏览器 / 链接非法）时，弹窗里给一行提示。 */
+    var updateLinkError by remember { mutableStateOf(false) }
 
     // 换账号（退出后重新登录）时，这三个 ViewModel 是 Activity 作用域的旧实例，
     // 必须按用户 id 重新拉一次，否则首页自检 / 宿舍 / 账单会停留在上一个账号。
@@ -135,6 +146,7 @@ fun MainScreen(
         billsViewModel.bindUser(user.id)
         repaymentViewModel.refresh()
     }
+
 
     // 实时通道：进入主界面即连接，离开（登出/销毁）断开。
     val realtime = AppGraph.realtime
@@ -149,6 +161,12 @@ fun MainScreen(
     val context = LocalContext.current
     val notificationHelper = remember { NotificationHelper(context) }
     val notifiedExpenseIds = remember { LinkedHashSet<String>() }
+
+    // 进主界面查一次更新（设置页里可以关掉「启动时检查更新」）。
+    // 失败保持安静：更新检查不该在首页弹错误，设置页里点「检查更新」才给回执。
+    LaunchedEffect(user.id) {
+        if (AppPrefs.autoCheckUpdate(context)) updateViewModel.check(manual = false)
+    }
 
     LaunchedEffect(user.id) { notificationHelper.ensureChannels() }
 
@@ -324,6 +342,10 @@ fun MainScreen(
                     state = homeState,
                     dormState = dormState,
                     repayment = repaymentState,
+                    update = updateState,
+                    currentVersionCode = updateViewModel.currentVersionCode,
+                    currentVersionName = updateViewModel.currentVersionName,
+                    onCheckUpdate = { updateViewModel.check(manual = true) },
                     onRetry = homeViewModel::refresh,
                     onOpenDorm = {
                         page = if (dormState.hasDorm) MainPage.DormDetail else MainPage.DormSetup
@@ -368,6 +390,7 @@ fun MainScreen(
                     user = user,
                     onLogout = onLogout,
                     onPickSchool = { page = MainPage.SchoolType },
+                    onOpenSettings = { page = MainPage.Settings },
                     viewModel = profileViewModel,
                 )
             }
@@ -564,6 +587,14 @@ fun MainScreen(
             )
         }
 
+        MainPage.Settings -> SettingsScreen(
+            update = updateState,
+            currentVersionName = updateViewModel.currentVersionName,
+            currentVersionCode = updateViewModel.currentVersionCode,
+            onBack = { page = MainPage.Tabs },
+            onCheckUpdate = { updateViewModel.check(manual = true) },
+        )
+
         MainPage.ExpenseEditor -> {
             // 编辑模式：详情还没加载（例如进程恢复）时先拉一次，避免误把「编辑」当「新增」
             val editing = editingExpenseId?.let { editorId ->
@@ -614,6 +645,24 @@ fun MainScreen(
                 )
             }
         }
+        }
+
+        // ---------------------------------------------------------- 更新弹窗
+        // 盖在所有页面之上：强制更新时没有「稍后」，点外部/返回键也关不掉。
+        val forcedUpdate = updateState.forced(updateViewModel.currentVersionCode)
+        val latest = updateState.info
+        if (latest != null && updateState.dialogVisible(updateViewModel.currentVersionCode)) {
+            UpdateDialog(
+                info = latest,
+                forced = forcedUpdate,
+                currentVersionName = updateViewModel.currentVersionName,
+                linkError = updateLinkError,
+                onDownload = {
+                    // 下载交给系统浏览器：APK 直链和 GitHub Release 页都能开
+                    updateLinkError = !openInBrowser(context, latest.downloadUrl)
+                },
+                onLater = if (forcedUpdate) null else updateViewModel::dismiss,
+            )
         }
     }
 }
