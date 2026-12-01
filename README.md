@@ -2,6 +2,16 @@
 
 面向大学宿舍的账本 App：邮箱登录 → 建/加宿舍（6 位邀请码）→ 宿舍记账（多币种、类别、分摊，**只能改/作废不能删**）→ 日/周/月/学期/学年统计，成员与账单变更秒级同步。
 
+## 截图
+
+**客户端（Android Studio · Kotlin + Compose + Miuix）**
+
+![CoNest 客户端源码与 Compose 界面在 Android Studio 中的样子](docs/images/android-studio.png)
+
+**服务端管理后台（Docker 容器 · `http://localhost:8080/`）**
+
+![CoNest 服务端管理后台概览：KPI 卡片、近 14 天记账柱状图、最近审计与系统信息](docs/images/docker-admin.png)
+
 仓库现在是**客户端 + 服务端 + 共享契约**三模块：
 
 ```
