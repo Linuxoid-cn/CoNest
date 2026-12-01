@@ -239,6 +239,13 @@ class DormEventStore(dataDir: File) {
         return decoded
     }
 
+    /** P18.1：清空全部宿舍审计事件（后台「清空所有数据」用）。 */
+    @Synchronized
+    fun reset() {
+        db = DormEventDb()
+        persist()
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(DormEventDb.serializer(), db)
         StoreFiles.writeAtomically(file, text)

@@ -17,9 +17,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +37,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kernixdev.conest.R
+import com.kernixdev.conest.core.i18n.AppPrefs
+import com.kernixdev.conest.ui.common.LanguagePickerDialog
+import com.kernixdev.conest.ui.common.LanguageSwitcherButton
+import com.kernixdev.conest.ui.common.switchLanguage
 import com.kernixdev.conest.ui.theme.AmbientBackdrop
 import com.kernixdev.conest.ui.theme.AppTheme
 import com.kernixdev.conest.ui.theme.ErrorRed
@@ -65,6 +73,11 @@ private val ErrorColor = ErrorRed
 fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory)) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
+    // P18.1：登录前也要能换语言（设置页要登录后才能进，所以这里单独给一个入口）
+    val context = LocalContext.current
+    val language = remember { AppPrefs.language(context) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientBackdrop()
         Scaffold(
@@ -78,6 +91,17 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // 右上角的语言胶囊：一眼能看见，不用先注册
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    LanguageSwitcherButton(
+                        language = language,
+                        onClick = { showLanguagePicker = true },
+                    )
+                }
+
                 // 品牌：小圆标 + 名称 + 一句说明
                 Surface(
                     shape = CircleShape,
@@ -293,6 +317,18 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Fact
                 )
             }
         },
+        )
+    }
+
+    if (showLanguagePicker) {
+        LanguagePickerDialog(
+            language = language,
+            onPick = { picked ->
+                showLanguagePicker = false
+                // 落盘 + 重建：登录页会按新语言重画，已输入的邮箱/密码由 ViewModel 保留
+                switchLanguage(context, picked)
+            },
+            onDismiss = { showLanguagePicker = false },
         )
     }
 }

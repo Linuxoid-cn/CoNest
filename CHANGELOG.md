@@ -4,6 +4,29 @@
 
 > 每期一段：做了什么 / 怎么验证的 / 对应提交。细节看代码与 `docs/`，这里只留摘要。
 
+## P18.1 — 登录页语言切换 + 学校名单多音字 + 清空数据 + 构建参数化（2026-12-01）
+
+- **登录页就能换语言**：`ui/common/LanguageSwitcher.kt`（`LanguageSwitcherButton` / `LanguagePickerDialog` /
+  `OptionPickerDialog` / `switchLanguage`）—— 登录 / 注册页右上角加语言胶囊，选中即落盘 + `recreate()`；
+  设置页改用同一套组件（删掉自己那份私有 PickerDialog）。
+- **学校名单多音字首字母**：`app/src/main/assets/*.json` 按前缀修正 —— 厦门 S→**X**（112 条）、
+  重庆 Z→C（399）、长\* Z→C（492，长子县保留 Z）、番禺 F→P（26）、泌阳 M→B（2）、单县 D→S（3），共 1034 条；
+  `SchoolService.CATALOG_VERSION` 2 → **3**，客户端下次同步会重新拉这份名单。
+- **后台「清空所有数据」**：新增 `DataResetService` + 各 store 的 `reset()`（内存与文件一起清，**不用重启**）；
+  `GET /admin/reset/preview`（只读规模）+ `POST /admin/reset`（超管 + 手打 `RESET`）；
+  侧栏最下面红色入口 → 弹窗展示「将清掉多少」+ 两个勾选（是否连客户端更新 / 运营审计）+ 确认词。
+  **保留**后台账号、SMTP 配置与模板、`secret.key`。
+- **构建参数化（CI）**：`.github/workflows/android-release.yml` 新增 `version_name` / `version_code` /
+  `application_id` / `app_name` / `icon_url` / `publish_release` 输入；
+  `.github/scripts/apply-build-overrides.sh` 只改 `build.gradle.kts` 的版本与 `applicationId`、
+  三套 `strings.xml` 的 `app_name`、以及 `res/drawable-xxxhdpi/ic_launcher_foreground.png`（432×432，居中裁切）。
+  服务端 `AppBuildBody` 同步扩展，后台「立即构建」多了这几个输入框。
+- **服务端可一键构建了**：`docker-compose.yml` 透传 `CONEST_GITHUB_*`，`server/.env`（已忽略）里配好
+  `CONEST_GITHUB_REPO` / `CONEST_GITHUB_TOKEN` → 后台卡片从「未配置」变成可点。
+- **文档**：`README.md` / `README.en.md` 增加「界面截图」画廊（24 张，`docs/screenshots/`）、
+  更新能力表与 CI 说明；`docs/api.md` §15 补构建参数与清空数据接口；新增 `docs/release-notes/1.1.1.md`。
+- **版本**：`versionCode 3` / `versionName 1.1.1`。
+
 ## P18 — 多语言 + 设置页 + 客户端更新通道 + 后台更新管理 + GitHub Actions（2026-12-01）
 
 - **多语言（运行时切换）**：`values-en` / `values-zh-rTW` 两套完整资源（各 440 条，键与占位符逐条对齐）；

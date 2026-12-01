@@ -189,6 +189,13 @@ class ExpenseStore(dataDir: File) {
         return decoded
     }
 
+    /** P18.1：清空全部账单与版本链（后台「清空所有数据」用）。 */
+    @Synchronized
+    fun reset() {
+        db = ExpenseDb()
+        persist()
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(ExpenseDb.serializer(), db)
         StoreFiles.writeAtomically(file, text)

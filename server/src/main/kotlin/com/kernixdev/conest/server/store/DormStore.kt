@@ -429,6 +429,13 @@ class DormStore(dataDir: File) {
         )
     }
 
+    /** P18.1：清空全部宿舍（后台「清空所有数据」用）。 */
+    @Synchronized
+    fun reset() {
+        db = DormDb()
+        persist()
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(DormDb.serializer(), db)
         StoreFiles.writeAtomically(file, text)

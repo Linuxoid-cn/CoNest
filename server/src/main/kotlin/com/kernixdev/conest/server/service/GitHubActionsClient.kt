@@ -45,8 +45,13 @@ class GitHubActionsClient(
             .build()
     }
 
-    /** 触发一次构建（`ref` 空则用配置里的默认分支）。 */
-    fun dispatch(ref: String, versionName: String, channel: String): AppBuildResultDto {
+    /**
+     * 触发一次构建（`ref` 空则用配置里的默认分支）。
+     *
+     * [inputs] 里只有非空值会被送出去：GitHub 对**没在 workflow 里声明**的 input 会直接 422，
+     * 所以空值一律不传，由 workflow 的默认值兜底。
+     */
+    fun dispatch(ref: String, inputs: Map<String, String>): AppBuildResultDto {
         if (!configured) {
             return AppBuildResultDto(
                 ok = false,
@@ -57,8 +62,9 @@ class GitHubActionsClient(
         val payload = buildJsonObject {
             put("ref", target)
             putJsonObject("inputs") {
-                put("version_name", versionName.trim())
-                put("channel", channel.trim().ifBlank { "stable" })
+                inputs.forEach { (key, value) ->
+                    if (value.isNotBlank()) put(key, value.trim())
+                }
             }
         }.toString()
 

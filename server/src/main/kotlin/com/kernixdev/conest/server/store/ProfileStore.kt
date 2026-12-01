@@ -182,6 +182,13 @@ class ProfileStore(dataDir: File) {
         return decoded.users
     }
 
+    /** P18.1：清空全部用户（后台「清空所有数据」用，内存与文件一起清）。 */
+    @Synchronized
+    fun reset() {
+        users = emptyList()
+        persist()
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(ProfileDb.serializer(), ProfileDb(users))
         StoreFiles.writeAtomically(file, text)

@@ -35,14 +35,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.kernixdev.conest.R
 import com.kernixdev.conest.core.config.AppConfig
-import com.kernixdev.conest.core.i18n.AppLanguage
 import com.kernixdev.conest.core.i18n.AppPrefs
 import com.kernixdev.conest.core.i18n.UpdateChannel
-import com.kernixdev.conest.core.i18n.findActivity
 import com.kernixdev.conest.ui.common.AppCard
+import com.kernixdev.conest.ui.common.LanguagePickerDialog
+import com.kernixdev.conest.ui.common.OptionPickerDialog
 import com.kernixdev.conest.ui.common.SectionLabel
 import com.kernixdev.conest.ui.common.SettingsRow
 import com.kernixdev.conest.ui.common.openInBrowser
+import com.kernixdev.conest.ui.common.switchLanguage
 import com.kernixdev.conest.ui.update.UpdateUiState
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -212,26 +213,19 @@ fun SettingsScreen(
     )
 
     if (showLanguagePicker) {
-        PickerDialog(
-            title = stringResource(R.string.settings_language_title),
-            hint = stringResource(R.string.settings_language_hint),
-            options = AppLanguage.entries.map { it.nativeName to (it == language) },
-            onPick = { index ->
-                val picked = AppLanguage.entries[index]
+        LanguagePickerDialog(
+            language = language,
+            onPick = { picked ->
                 showLanguagePicker = false
-                if (picked != language) {
-                    language = picked
-                    AppPrefs.setLanguage(context, picked)
-                    // 重新创建 Activity：新的 Configuration 在 attachBaseContext 里生效
-                    context.findActivity()?.recreate()
-                }
+                language = picked
+                switchLanguage(context, picked)
             },
             onDismiss = { showLanguagePicker = false },
         )
     }
 
     if (showChannelPicker) {
-        PickerDialog(
+        OptionPickerDialog(
             title = stringResource(R.string.settings_channel_title),
             hint = stringResource(R.string.settings_channel_hint),
             options = listOf(
@@ -305,75 +299,3 @@ private fun AboutHeader() {
     }
 }
 
-/**
- * 通用单选弹窗（语言 / 更新通道共用）：一行一个选项，选中的左侧是实心圆点。
- *
- * 不用 Miuix 的 RadioButton：它的签名在几个 rc 版本之间变过，这里自己画圆点，
- * 视觉与设置行一致，也不会因为库升级编译失败。
- */
-@Composable
-private fun PickerDialog(
-    title: String,
-    hint: String,
-    options: List<Pair<String, Boolean>>,
-    onPick: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val scheme = MiuixTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss) {
-        AppCard {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
-                )
-                Text(
-                    text = hint,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = scheme.onSurfaceVariantSummary,
-                )
-                options.forEachIndexed { index, (label, selected) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onPick(index) }
-                            .padding(horizontal = 10.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) scheme.primary else scheme.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White),
-                                )
-                            }
-                        }
-                        Text(
-                            text = label,
-                            style = MiuixTheme.textStyles.body1,
-                            color = if (selected) scheme.primary else scheme.onSurface,
-                        )
-                    }
-                }
-                TextButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}

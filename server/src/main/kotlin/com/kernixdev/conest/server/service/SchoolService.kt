@@ -120,8 +120,13 @@ class SchoolService {
         const val MIDDLE_FILE = "schools_middle.json"
         const val UNIVERSITY_FILE = "universities.json"
 
-        /** 与 Mock 保持一致（客户端内置版本视为 1）。 */
-        const val CATALOG_VERSION = 2
+        /**
+         * 与 Mock 保持一致（客户端内置版本视为 1）。
+         *
+         * P18.1：名单修了多音字首字母（厦门 S→X、重庆 Z→C、长* Z→C、番禺 P、泌阳 B、单县 S），
+         * 版本 2 → 3，让老客户端在下次同步时重新下载这份修好的名单。
+         */
+        const val CATALOG_VERSION = 3
 
         const val MAX_PAGE_SIZE = 200
         const val CURSOR_PREFIX = "idx:"

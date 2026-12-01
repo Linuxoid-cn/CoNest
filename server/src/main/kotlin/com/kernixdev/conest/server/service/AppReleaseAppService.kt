@@ -1,6 +1,7 @@
 package com.kernixdev.conest.server.service
 
 import com.kernixdev.conest.server.http.AdminAppStateDto
+import com.kernixdev.conest.server.http.AppBuildBody
 import com.kernixdev.conest.server.http.AppBuildListDto
 import com.kernixdev.conest.server.http.AppBuildResultDto
 import com.kernixdev.conest.server.http.AppReleaseAdminDto
@@ -112,11 +113,25 @@ class AppReleaseAppService(
     fun putApk(id: String, bytes: ByteArray, origin: String): AppReleaseAdminDto =
         store.putApk(id, bytes).toAdminDto(origin)
 
-    fun build(ref: String?, versionName: String?, channel: String?, origin: String): AppBuildResultDto {
+    /**
+     * 触发 GitHub 构建（P18.1：除了版本名，还能覆盖版本号 / 包名 / 应用名 / 图标）。
+     *
+     * 只把填了的字段传给 workflow：GitHub 会对**未声明**的 input 报 422，
+     * 所以这里先过滤空值，剩下的交给 `.github/workflows/android-release.yml` 的默认值。
+     */
+    fun build(body: AppBuildBody, origin: String): AppBuildResultDto {
+        val inputs = linkedMapOf(
+            "version_name" to body.versionName.orEmpty(),
+            "version_code" to (body.versionCode?.takeIf { it > 0 }?.toString() ?: ""),
+            "application_id" to body.applicationId.orEmpty(),
+            "app_name" to body.appName.orEmpty(),
+            "icon_url" to body.iconUrl.orEmpty(),
+            "channel" to AppReleaseStore.normalizeChannelName(body.channel),
+            "publish_release" to body.publishRelease.toString(),
+        )
         val result = github.dispatch(
-            ref = ref.orEmpty().ifBlank { githubRef },
-            versionName = versionName.orEmpty(),
-            channel = AppReleaseStore.normalizeChannelName(channel),
+            ref = body.ref.orEmpty().ifBlank { githubRef },
+            inputs = inputs,
         )
         if (result.ok) store.recordBuild(result.ref)
         return result

@@ -62,6 +62,13 @@ class IdempotencyStore(dataDir: File) {
         }.getOrDefault(IdempotencyDb())
     }
 
+    /** P18.1：清空幂等键（后台「清空所有数据」用）。 */
+    @Synchronized
+    fun reset() {
+        db = IdempotencyDb()
+        persist()
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(IdempotencyDb.serializer(), db)
         StoreFiles.writeAtomically(file, text)

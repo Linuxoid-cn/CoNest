@@ -217,6 +217,14 @@ class AppReleaseStore(dataDir: File) {
         persist()
     }
 
+    /** P18.1：清空客户端更新版本与 APK（后台「清空所有数据」里勾选才做，避免误删更新通道）。 */
+    @Synchronized
+    fun reset() {
+        db = AppReleaseDb()
+        persist()
+        runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } }
+    }
+
     // ------------------------------------------------------------------ 内部
 
     private fun load(): AppReleaseDb {

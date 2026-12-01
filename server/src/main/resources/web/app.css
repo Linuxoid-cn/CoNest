@@ -223,6 +223,32 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .foot-link .icon { width: 16px; height: 16px; color: var(--text-3); }
 .foot-link:hover { background: var(--bg-hover); color: var(--text); }
 
+/* P18.1：侧栏最下面的「清空所有数据」——危险操作，红字但收敛，不抢主操作 */
+.foot-link.foot-danger { color: var(--danger); }
+.foot-link.foot-danger .icon { color: color-mix(in srgb, var(--danger) 70%, transparent); }
+.foot-link.foot-danger:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+.reset-warn {
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.reset-warn b { color: var(--danger); }
+.reset-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); margin-top: var(--s3); }
+.reset-stat {
+  padding: 10px 12px; border-radius: var(--r-ctl);
+  background: var(--bg-subtle); border: 1px solid var(--line);
+}
+.reset-stat .k { font-size: 11px; color: var(--text-3); }
+.reset-stat .v { font-size: var(--fs-heading); font-weight: 650; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .reset-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 .shell { margin-left: var(--sidebar-w); min-height: 100%; display: flex; flex-direction: column; }
 .topbar {
   position: sticky; top: 0; z-index: 15; height: var(--topbar-h);

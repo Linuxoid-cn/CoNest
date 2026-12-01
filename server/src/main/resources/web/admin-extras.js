@@ -1919,6 +1919,75 @@
   }
 
   /* ══════════════════════════════════════════════════════════════════════
+     03.4 系统：清空所有数据（P18.1，侧栏最下面那个按钮）
+
+     两步确认：先看「将要清掉多少」，再手打 RESET。
+     清完不重启服务端（每个 store 都有 reset()，内存与文件一起清）。
+     ══════════════════════════════════════════════════════════════════════ */
+
+  function openResetModal() {
+    act(async () => {
+      const preview = await api(API + '/admin/reset/preview');
+      const p = preview || {};
+      const stat = (k, v) => '<div class="reset-stat"><div class="k">' + esc(k) + '</div>' +
+        '<div class="v">' + esc(fmtInt(v || 0)) + '</div></div>';
+
+      const m = openModal({
+        title: '清空所有数据',
+        subtitle: '把服务端恢复成刚部署的样子（不会重启，也不需要重启）',
+        wide: true,
+        body:
+          '<div class="reset-warn">' +
+            '<b>这是不可逆操作。</b>账号 / 宿舍 / 账单与版本链 / 宿舍审计 / 上传的文件与头像 / 邮箱验证码与日志，' +
+            '都会被清空 —— 清完之后客户端全部要重新注册、重新建宿舍。' +
+            '<br>保留：' + esc(p.keptHint || '后台管理员账号、SMTP 配置与邮件模板、secret.key') + '。' +
+          '</div>' +
+          '<div class="reset-stats">' +
+            stat('账号', p.users) + stat('宿舍', p.dorms) + stat('账单', p.expenses) +
+            stat('宿舍审计', p.dormEvents) + stat('文件', p.files) + stat('邮箱记录', p.mailEntries) +
+          '</div>' +
+          checkRow('resetReleases', '连客户端更新一起清', '勾上会删掉已发布的版本与 APK（之后客户端查不到更新）', false) +
+          checkRow('resetAudit', '连运营审计一起清', '默认勾选：它记录的就是马上要被清掉的那些操作', true) +
+          '<div class="field mt2"><span class="field-label">确认词 <span class="req">*</span></span>' +
+            '<input class="input mono" type="text" name="resetConfirm" placeholder="在这里手打 RESET" autocomplete="off" spellcheck="false">' +
+            '<span class="field-hint">必须手打 <code class="mono">RESET</code>（大小写都行），防止误点。</span>' +
+          '</div>',
+        footer: '<span class="spacer"></span>' +
+          '<button class="btn btn-sm" type="button" data-cancel>取消</button>' +
+          '<button class="btn btn-sm btn-danger" type="button" data-reset-go>清空所有数据</button>',
+      });
+
+      $x('[data-cancel]', m.root).addEventListener('click', m.close);
+      const go = $x('[data-reset-go]', m.root);
+      go.addEventListener('click', () => act(async () => {
+        const confirm = String(formValue(m.root, 'resetConfirm') || '').trim();
+        if (confirm.toUpperCase() !== 'RESET') {
+          toast('请先手打 RESET 再点确认', 'info');
+          return;
+        }
+        busy(go, true, '清空中…');
+        try {
+          const res = await apiSend('POST', API + '/admin/reset', {
+            confirm: confirm,
+            includeAppReleases: !!formValue(m.root, 'resetReleases'),
+            includeAdminAudit: !!formValue(m.root, 'resetAudit'),
+          });
+          m.close();
+          toast(res.message || '已清空', 'success');
+          /* 数据全没了：直接回概览重新拉一遍计数 */
+          location.hash = '#/overview';
+          renderCurrent();
+        } finally {
+          busy(go, false);
+        }
+      }));
+    });
+  }
+
+  const resetBtn = $x('#btnReset');
+  if (resetBtn) resetBtn.addEventListener('click', openResetModal);
+
+  /* ══════════════════════════════════════════════════════════════════════
      03.5 页面：客户端更新（P18）
 
      三件事都在这一页：版本管理（登记 / 上传 APK / 强制更新 / 下线）、
@@ -2115,9 +2184,24 @@
             <div class="kv-row"><span class="muted">分支</span><span class="mono">${esc(d.githubRef || '—')}</span></div>
             <div class="kv-row"><span class="muted">上次触发</span><span>${esc(d.lastBuildAt ? fmtDateTime(d.lastBuildAt) + ' · ' + (d.lastBuildRef || '') : '—')}</span></div>
             ${d.githubReady
-              ? '<div class="form-actions"><span class="field-hint">点一下就在 GitHub 上跑 .github/workflows/' +
-                  esc(d.githubWorkflow) + '，成功后到 Actions 里下载 APK，再回来登记版本</span>' +
-                  '<span class="spacer"></span>' +
+              ? '<p class="field-hint">点「立即构建」就在 GitHub 上跑 <code class="mono">.github/workflows/' +
+                  esc(d.githubWorkflow) + '</code>。下面这些格子留空 = 用仓库里的值；填了就覆盖这一次构建' +
+                  '（版本号 / 包名 / 应用名 / 图标都能临时改，不用改代码）。</p>' +
+                '<div class="grid-2 mt2">' +
+                  field('版本名', textInput('buildName', '', { placeholder: '留空 = 仓库 versionName' })) +
+                  field('versionCode', textInput('buildCode', '', { type: 'number', mono: true, min: 1 })) +
+                '</div>' +
+                '<div class="grid-2 mt2">' +
+                  field('包名 applicationId', textInput('buildAppId', '', {
+                    mono: true, placeholder: '留空 = 仓库 applicationId（例 com.kernixdev.conest.beta）',
+                  })) +
+                  field('应用名', textInput('buildAppName', '', { placeholder: '留空 = CoNest' })) +
+                '</div>' +
+                '<div class="field mt2"><span class="field-label">应用图标 URL</span>' +
+                  '<input class="input mono" type="text" name="buildIcon" placeholder="https://…/icon.png 或 data:image/png;base64,…">' +
+                  '<span class="field-hint">构建时替换桌面图标：自动缩放并居中裁成 432×432 的 PNG（四周留安全区）。</span></div>' +
+                checkRow('buildPublish', '构建后发 GitHub Release', '勾上会顺手建/更新 Release 并挂上 APK', false) +
+                '<div class="form-actions"><span class="spacer"></span>' +
                   '<button class="btn btn-sm btn-primary" type="button" id="appBuild">立即构建</button></div>'
               : '<p class="field-hint mt2">没配置也能用：直接在本页登记版本 + 上传 APK。' +
                   '要一键构建，给服务端加 <code class="mono">CONEST_GITHUB_REPO=owner/repo</code> 与 ' +
@@ -2229,7 +2313,18 @@
       build.addEventListener('click', () => act(async () => {
         busy(build, true, '触发中…');
         try {
-          const res = await apiSend('POST', API + '/admin/app/build', {});
+          /* 只把填了的字段送出去：服务端会过滤空值，workflow 里没声明的 input 会 422 */
+          const code = Number(formValue(view, 'buildCode') || 0);
+          const res = await apiSend('POST', API + '/admin/app/build', {
+            versionName: String(formValue(view, 'buildName') || '').trim(),
+            versionCode: code > 0 ? code : null,
+            applicationId: String(formValue(view, 'buildAppId') || '').trim(),
+            appName: String(formValue(view, 'buildAppName') || '').trim(),
+            iconUrl: String(formValue(view, 'buildIcon') || '').trim(),
+            channel: (appState.data && appState.data.releases.length
+              ? appState.data.releases[0].channel : 'stable'),
+            publishRelease: !!formValue(view, 'buildPublish'),
+          });
           toast(res.message, res.ok ? 'success' : 'error');
           await renderAppUpdate(view, viewToken);
         } finally {

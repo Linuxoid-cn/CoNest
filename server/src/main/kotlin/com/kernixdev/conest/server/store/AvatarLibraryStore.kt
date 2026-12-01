@@ -138,6 +138,14 @@ class AvatarLibraryStore(dataDir: File) {
 
     // ------------------------------------------------------------------ 内部
 
+    /** P18.1：清空后台上传的默认头像（内置 8 张不受影响；后台「清空所有数据」用）。 */
+    @Synchronized
+    fun reset() {
+        db = AvatarLibraryDb()
+        persist()
+        runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } }
+    }
+
     private fun load(): AvatarLibraryDb {
         val text = StoreFiles.read(indexFile) ?: return AvatarLibraryDb()
         return runCatching { ApiJson.json.decodeFromString(AvatarLibraryDb.serializer(), text) }

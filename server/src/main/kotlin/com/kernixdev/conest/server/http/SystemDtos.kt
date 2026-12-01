@@ -104,3 +104,36 @@ data class AdminTerminalResultDto(
     /** 输出超过上限被截断。 */
     val truncated: Boolean = false,
 )
+
+// ============================================================================================
+// P18.1：清空所有数据（侧栏最下面的「重置整个服务端」）
+// ============================================================================================
+
+/** `POST /api/v1/admin/reset` 的入参。 */
+@Serializable
+data class AdminResetBody(
+    /** 手打的确认词，必须是 `RESET`（大小写不敏感）。 */
+    val confirm: String = "",
+    /** 连客户端更新的版本与 APK 一起清。 */
+    val includeAppReleases: Boolean = false,
+    /** 连运营审计一起清（默认 true）。 */
+    val includeAdminAudit: Boolean = true,
+)
+
+/** 清空前后的规模（`GET /admin/reset/preview` 与 `POST /admin/reset` 共用）。 */
+@Serializable
+data class AdminResetResultDto(
+    val ok: Boolean = true,
+    val users: Int = 0,
+    val dorms: Int = 0,
+    val expenses: Int = 0,
+    val dormEvents: Int = 0,
+    val adminAudits: Int = 0,
+    val mailEntries: Int = 0,
+    val files: Int = 0,
+    val avatars: Int = 0,
+    val appReleases: Int = 0,
+    val message: String = "",
+    /** 保留项说明（账号 / 邮件配置 / 密钥），确认框里也要写清楚。 */
+    val keptHint: String = "后台管理员账号、SMTP 配置与邮件模板、secret.key 都会保留",
+)

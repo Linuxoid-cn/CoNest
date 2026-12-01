@@ -6,7 +6,9 @@ import com.kernixdev.conest.server.service.AdminOpsService
 import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AppReleaseAppService
 import com.kernixdev.conest.server.service.AuthService
+import com.kernixdev.conest.server.service.DataResetService
 import com.kernixdev.conest.server.service.DormService
+import com.kernixdev.conest.server.service.ResetRequest
 import com.kernixdev.conest.server.service.ExpenseService
 import com.kernixdev.conest.server.service.FileService
 import com.kernixdev.conest.server.service.MailService
@@ -48,6 +50,7 @@ object Routes {
         adminSessions: AdminSessionStore,
         avatars: AvatarLibraryStore,
         appReleases: AppReleaseAppService,
+        dataReset: DataResetService,
     ) {
         // ---------------------------------------------------------------- 认证
         // 验证码由 MailService 真实签发（6 位 / TTL / 限流 / 尝试次数 / 全量日志）
@@ -884,14 +887,63 @@ object Routes {
         router.post("/api/v1/admin/app/build") { ctx ->
             ctx.requireAdmin()
             val body = ctx.decodeBody<AppBuildBody>()
-            okBody(
-                appReleases.build(body.ref, body.versionName, body.channel, ctx.origin()),
-                ctx.requestId,
-            )
+            okBody(appReleases.build(body, ctx.origin()), ctx.requestId)
         }
         router.get("/api/v1/admin/app/builds") { ctx ->
             ctx.requireAdmin()
             okBody(appReleases.builds(), ctx.requestId)
+        }
+
+        // ==================================================================================
+        // P18.1：清空所有数据（侧栏最下面的「重置整个服务端」，只有超管能点）
+        // ==================================================================================
+        router.get("/api/v1/admin/reset/preview") { ctx ->
+            ctx.requireSuper()
+            val preview = dataReset.preview()
+            okBody(
+                AdminResetResultDto(
+                    users = preview.users,
+                    dorms = preview.dorms,
+                    expenses = preview.expenses,
+                    dormEvents = preview.dormEvents,
+                    adminAudits = preview.adminAudits,
+                    mailEntries = preview.mailEntries,
+                    files = preview.files,
+                    avatars = preview.avatars,
+                    appReleases = preview.appReleases,
+                    message = "下面是将要清掉的规模（点确认前不会动任何数据）",
+                ),
+                ctx.requestId,
+            )
+        }
+        router.post("/api/v1/admin/reset") { ctx ->
+            ctx.requireSuper()
+            val body = ctx.decodeBody<AdminResetBody>()
+            val result = dataReset.reset(
+                request = ResetRequest(
+                    confirm = body.confirm,
+                    includeAppReleases = body.includeAppReleases,
+                    includeAdminAudit = body.includeAdminAudit,
+                ),
+                actor = ctx.adminActorName(),
+                clientIp = ctx.clientIp,
+            )
+            okBody(
+                AdminResetResultDto(
+                    ok = result.ok,
+                    users = result.users,
+                    dorms = result.dorms,
+                    expenses = result.expenses,
+                    dormEvents = result.dormEvents,
+                    adminAudits = result.adminAudits,
+                    mailEntries = result.mailEntries,
+                    files = result.files,
+                    avatars = result.avatars,
+                    appReleases = result.appReleases,
+                    message = result.message,
+                ),
+                ctx.requestId,
+            )
         }
 
         // ------------------------------------------------------- Web 终端（容器内 shell）

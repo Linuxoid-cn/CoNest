@@ -1426,8 +1426,38 @@ message / ip / requestId / durationMs / attempt`（`code` 只在后台可见）�
 | PATCH | `/api/v1/admin/app/releases/{id}` | 改任意字段（同名校验：`versionCode` 不能重复） |
 | DELETE | `/api/v1/admin/app/releases/{id}` | 删版本（连同 `data/apks/<id>.apk`） |
 | PUT | `/api/v1/admin/app/releases/{id}/apk` | **原始字节**上传 APK（≤200 MB，自动算 `sha256` / `apkBytes`） |
-| POST | `/api/v1/admin/app/build` | 触发 GitHub Actions（`ref` / `versionName` / `channel`） |
+| POST | `/api/v1/admin/app/build` | 触发 GitHub Actions（`ref` / `versionName` / `versionCode` / `applicationId` / `appName` / `iconUrl` / `channel` / `publishRelease`） |
 | GET | `/api/v1/admin/app/builds` | 最近构建运行（`configured=false` 表示没配 token） |
+| GET | `/api/v1/admin/reset/preview` | 清空前的规模预览（只读）：账号 / 宿舍 / 账单 / 审计 / 文件 / 版本数 |
+| POST | `/api/v1/admin/reset` | 清空所有业务数据（**只有超管**；`confirm` 必须手打 `RESET`） |
+
+**构建参数**（P18.1）：`AppBuildBody` 里除 `ref` / `channel` 外都能留空，
+留空 = 用仓库里的值；填了就在这次构建里覆盖 `versionName` / `versionCode` /
+`applicationId` / `app_name`（三套语言资源）/ 桌面图标（`iconUrl` 支持 http(s) 直链
+或 `data:image/png;base64,…`）。`publishRelease=true` 时构建完顺手建 GitHub Release。
+
+```json
+// POST /api/v1/admin/app/build
+{
+  "versionName": "1.1.1",
+  "versionCode": 3,
+  "applicationId": "com.kernixdev.conest.beta",
+  "appName": "CoNest Beta",
+  "iconUrl": "https://example.com/icon.png",
+  "publishRelease": false
+}
+```
+
+**清空数据**（P18.1）：清用户 / 宿舍 / 账单与版本链 / 幂等键 / 宿舍审计 / 上传文件 /
+后台上传的默认头像 / 邮箱验证码与日志；`includeAdminAudit`（默认 true）决定是否连运营审计一起清，
+`includeAppReleases`（默认 false）决定是否连客户端更新的版本与 APK 一起清。
+**始终保留**：后台管理员账号、SMTP 配置与邮件模板、`secret.key`。每个 store 都有
+`reset()`（内存 + 文件），所以**不需要重启服务端**。
+
+```json
+// POST /api/v1/admin/reset
+{ "confirm": "RESET", "includeAppReleases": false, "includeAdminAudit": true }
+```
 
 存储：`server/data/app_releases.json`（元数据）+ `server/data/apks/<id>.apk`（本体）。
 

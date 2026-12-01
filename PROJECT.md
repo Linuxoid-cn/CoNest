@@ -9,15 +9,33 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 
 ## 当前状态（一句话交接）
 
-**P0–P18 完成。** 132 条服务端路由、37 条客户端单测 + 23 条服务端单测全绿；
-管理后台 12 个页面（新增「客户端更新」）**已加口令鉴权**（`adminToken` + 账号密码会话）。
-本轮新增（P18）：**客户端多语言（简中 / 繁中 / English，运行时切换）**、**设置页（语言 / 更新通道 / 关于）**、
-**注册确认密码**、**更新通道弹窗（可强制更新）**、**后台「客户端更新」页（登记版本 / 上传 APK / 外链 / GitHub 一键构建）**、
-**GitHub Actions 自动出包**、**版本 1.1.0（code 2）**，以及后台学校名单页分段按钮与列表的间距修正。
-**详细说明见 [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md) 与本文件 P18 段；1.1.0 更新说明见
-[docs/release-notes/1.1.0.md](docs/release-notes/1.1.0.md)（中英双语）。**
+**P0–P18.1 完成。** 134 条服务端路由、37 条客户端单测 + 23 条服务端单测全绿；
+管理后台 12 个页面（含「客户端更新」）**已加口令鉴权**（`adminToken` + 账号密码会话），侧栏底部多了「清空所有数据」。
+本轮新增（P18.1）：**登录页右上角语言切换**、**学校名单多音字首字母修正（厦门 S→X 等 1034 条，名单 v3）**、
+**后台「清空所有数据」（超管 + 手打 RESET，不用重启）**、**CI 构建可现场改版本号 / 包名 / 应用名 / 图标**、
+**容器配好 GitHub 构建**、**README 双语截图画廊（24 张）**；版本 **1.1.1（code 3）**。
+**详细说明见 [docs/REVIEW-2026-11.md](docs/REVIEW-2026-11.md) 与本文件 P18/P18.1 段；1.1.1 更新说明见
+[docs/release-notes/1.1.1.md](docs/release-notes/1.1.1.md)（中英双语）。**
 
-## 本期（P18 · 2026-12-01）交接摘要
+## 本期（P18.1 · 2026-12-01）交接摘要
+
+- **登录页语言切换（用户点名）**：`ui/common/LanguageSwitcher.kt` 一套组件（按钮 / 语言弹窗 / 通用单选弹窗 /
+  `switchLanguage`），登录与注册页右上角直接切；设置页复用同一套，删掉了私有实现。
+- **学校名单多音字**：`厦门` 原来落在 S（shà），改成 X（xià）；顺带修 重庆 Z→C、长\* Z→C（长子县保留 Z）、
+  番禺 F→P、泌阳 M→B、单县 D→S，共 **1034 条**；`SchoolService.CATALOG_VERSION` 2 → **3**（客户端会重新拉名单）。
+- **后台清空所有数据**：`DataResetService` + 各 store 的 `reset()`（内存 + 文件，**不重启**）；
+  `GET /admin/reset/preview` 只读预览、`POST /admin/reset` 需超管且手打 `RESET`；
+  侧栏最下面红色入口 → 弹窗（规模 + 是否连客户端更新 / 运营审计 + 确认词）。
+  保留：后台管理员账号、SMTP 配置与模板、`secret.key`。
+- **CI 参数化（用户点名）**：workflow 输入 `version_name` / `version_code` / `application_id` / `app_name` /
+  `icon_url` / `publish_release`；`.github/scripts/apply-build-overrides.sh` 只改版本、包名、三套 `app_name`
+  与图标资源（432×432 PNG）。服务端 `AppBuildBody` 同步扩展，后台「立即构建」能填这几个值。
+- **容器 GitHub 构建**：`docker-compose.yml` 透传 `CONEST_GITHUB_*`，`server/.env`（gitignored）已配
+  `Linuxoid-cn/CoNest` + token → 后台卡片显示「已配置 · 可一键出包」。
+- **截图**：`screemshots/` 里 24 张按语义重命名到 `docs/screenshots/`（ASCII 名），README 中英各加一个画廊章节。
+- **版本**：`versionCode 3` / `versionName 1.1.1`；`docs/release-notes/1.1.1.md`（中英双语）。
+
+## 上一期（P18 · 2026-12-01）交接摘要
 
 - **多语言（用户点名）**：`values-en` / `values-zh-rTW` 各 440 条，键与占位符逐条对齐；
   `core/i18n/AppLanguage.kt`（枚举 + `AppPrefs` + `wrapWithLanguage`），`CoNestApp` / `MainActivity`

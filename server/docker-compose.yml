@@ -28,6 +28,11 @@ services:
       # 后台口令（P15）：留空 = 不启用鉴权。
       # 推荐写在 server/.env（已被 .gitignore 忽略）：CONEST_ADMIN_TOKEN=你的长口令
       CONEST_ADMIN_TOKEN: ${CONEST_ADMIN_TOKEN:-}
+      # P18.1：后台「客户端更新 → GitHub 构建」。写在 server/.env 里，别提交。
+      CONEST_GITHUB_REPO: ${CONEST_GITHUB_REPO:-}
+      CONEST_GITHUB_TOKEN: ${CONEST_GITHUB_TOKEN:-}
+      CONEST_GITHUB_WORKFLOW: ${CONEST_GITHUB_WORKFLOW:-android-release.yml}
+      CONEST_GITHUB_REF: ${CONEST_GITHUB_REF:-main}
     restart: unless-stopped
     healthcheck:
       # 用公开的 /health：后台加了口令后 /admin/overview 会 401，不能当健康探针

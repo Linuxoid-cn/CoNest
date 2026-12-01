@@ -77,9 +77,9 @@ android {
         applicationId = "com.kernixdev.conest"
         minSdk = 26
         targetSdk = 37
-        // P18：1.1.0 = 多语言 + 设置页 + 更新通道（客户端更新弹窗 / 后台发布）
-        versionCode = 2
-        versionName = "1.1.0"
+        // P18.1：1.1.1 = 登录页语言切换 + 学校名单多音字首字母修正 + 构建参数化
+        versionCode = 3
+        versionName = "1.1.1"
 
         buildConfigField("boolean", "MOCK_API", mockApi.toString())
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")

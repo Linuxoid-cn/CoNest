@@ -9,6 +9,7 @@ import com.kernixdev.conest.server.service.AdminOpsService
 import com.kernixdev.conest.server.service.AdminService
 import com.kernixdev.conest.server.service.AppReleaseAppService
 import com.kernixdev.conest.server.service.AuthService
+import com.kernixdev.conest.server.service.DataResetService
 import com.kernixdev.conest.server.service.DormService
 import com.kernixdev.conest.server.service.ExpenseService
 import com.kernixdev.conest.server.service.FileService
@@ -100,6 +101,19 @@ fun main() {
         githubWorkflow = config.githubWorkflow,
         githubRef = config.githubRef,
     )
+    // P18.1：「清空所有数据」——把服务端恢复成刚部署的样子（后台只有超管能点）
+    val dataResetService = DataResetService(
+        profiles = profiles,
+        dorms = dorms,
+        expenses = expenses,
+        idempotency = idempotency,
+        dormEvents = events,
+        adminAudit = adminAudit,
+        mail = mailStore,
+        files = files,
+        avatars = avatarLibrary,
+        appReleases = appReleaseStore,
+    )
 
     // 路由（后台鉴权 = 账号密码会话；adminToken 只是「运维旁路」）
     val router = Router(tokens, profiles, adminAccounts, adminSessions, config.adminToken)
@@ -113,7 +127,7 @@ fun main() {
     Routes.register(
         router, authService, meService, dormService, expenseService, schoolService,
         adminService, mailService, opsService, terminalService, fileService,
-        adminAccounts, adminSessions, avatarLibrary, appReleaseService,
+        adminAccounts, adminSessions, avatarLibrary, appReleaseService, dataResetService,
     )
 
     // P16：多线程处理请求（8 线程）。各 store 都有 @Synchronized；终端 cwd 已按会话隔离

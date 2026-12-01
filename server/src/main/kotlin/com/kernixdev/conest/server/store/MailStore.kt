@@ -312,6 +312,15 @@ class MailStore(dataDir: File) {
         return decoded.copy(codes = kept)
     }
 
+    /** P18.1：清空在途验证码与日志（SMTP 配置与模板保留；后台「清空所有数据」用）。 */
+    @Synchronized
+    fun resetRuntime(): Int {
+        val removed = db.codes.size + db.logs.size
+        db = db.copy(codes = emptyList(), logs = emptyList())
+        persist()
+        return removed
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(MailDb.serializer(), db)
         StoreFiles.writeAtomically(file, text)

@@ -113,12 +113,22 @@ data class AppUpdateSettingsBody(
     val minSupportedVersionCode: Int? = null,
 )
 
-/** `POST /admin/app/build` — 触发一次 GitHub Actions 构建。 */
+/** `POST /admin/app/build` — 触发一次 GitHub Actions 构建（可覆盖版本 / 包名 / 应用名 / 图标）。 */
 @Serializable
 data class AppBuildBody(
     val ref: String? = null,
     val versionName: String? = null,
+    /** 构建时覆盖 `app/build.gradle.kts` 的 versionCode（空 = 用仓库里的）。 */
+    val versionCode: Int? = null,
+    /** 构建时覆盖 applicationId（例如 `com.kernixdev.conest.beta`）。 */
+    val applicationId: String? = null,
+    /** 构建时覆盖应用名（三套语言资源都改）。 */
+    val appName: String? = null,
+    /** 应用图标：http(s) 直链或 `data:image/png;base64,…`。 */
+    val iconUrl: String? = null,
     val channel: String? = null,
+    /** 构建完是否顺手创建 GitHub Release 并挂 APK（默认 false：只出 artifact）。 */
+    val publishRelease: Boolean = false,
 )
 
 /** 触发结果 + 最近几次构建（GitHub 那边的运行记录）。 */

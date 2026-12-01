@@ -3,7 +3,7 @@
 <p align="center">
   <a href="README.md"><b>简体中文</b></a> ·
   <a href="README.en.md">English</a> ·
-  <a href="docs/release-notes/1.1.0.md">更新说明 / Release notes</a> ·
+  <a href="docs/release-notes/1.1.1.md">更新说明 / Release notes</a> ·
   <a href="#客户端更新更新通道p18">客户端更新</a>
 </p>
 
@@ -66,10 +66,49 @@ APP/
 | **Docker 化 + 管理仪表盘**（`http://localhost:8080/`，41 条路由、计数与审计） | ✅ P10 |
 | **管理后台账号密码登录**（超管 `CoNest` 密码每次启动重生成、不落盘）+ 账号管理 + 默认头像下发 + Web 终端 | ✅ P15–P17 |
 | **还款 = 成员提交申请 → 垫付人审核**：主页还款卡（还款 / 查看订单）+ 还款页 + `GET /settlements/mine` | ✅ P17 |
-| **多语言（简体中文 / 繁體中文 / English）**：设置页一秒切换，界面即时生效，不用重启 App | ✅ P18 |
+| **多语言（简体中文 / 繁體中文 / English）**：登录页右上角就能切，设置页里也能切，界面即时生效，不用重启 App | ✅ P18 / P18.1 |
 | **客户端更新通道**：启动自动查更新 + 好看的新版弹窗（可强制更新）+ 后台「客户端更新」页（上传 APK / 外链 / 一键 GitHub 构建） | ✅ P18 |
 | **设置页 + 关于**：基本设置（语言 / 更新通道 / 启动检查）与关于（版本 / 项目地址 / 开发者 Kernix） | ✅ P18 |
-| **GitHub Actions 自动出包**：推 tag 或手动触发，构建 APK 并挂到 Release | ✅ P18 |
+| **GitHub Actions 自动出包**：推 tag 或手动触发，**可现场改版本号 / 包名 / 应用名 / 图标**，构建 APK 并挂到 Release | ✅ P18 / P18.1 |
+| **后台「清空所有数据」**：侧栏最下面一键把服务端重置成刚部署的样子（手打 `RESET` 确认，保留后台账号与邮件配置） | ✅ P18.1 |
+
+## 界面截图
+
+### 客户端（Android · Kotlin + Compose + Miuix）
+
+| 登录 / 验证码 | 主页 | 账单 |
+| --- | --- | --- |
+| ![客户端登录页：邮箱验证码登录](docs/screenshots/app-login.png) | ![客户端主页：宿舍卡、还款卡、关于](docs/screenshots/app-home.png) | ![账单总览：筛选与统计](docs/screenshots/app-bills.png) |
+
+| 记一笔 | 宿舍详情 | 创建 / 加入宿舍 |
+| --- | --- | --- |
+| ![新建账单：金额、类别、分摊](docs/screenshots/app-bill-new.png) | ![宿舍详情：成员、邀请码、学期](docs/screenshots/app-dorm.png) | ![创建或加入宿舍](docs/screenshots/app-dorm-setup.png) |
+
+| 我的 | 收款码 | 导出表格 |
+| --- | --- | --- |
+| ![我的页：资料、设置入口](docs/screenshots/app-profile.png) | ![保存收款码](docs/screenshots/app-payment-qr.png) | ![导出账单 Excel](docs/screenshots/app-export.png) |
+
+### 管理后台（服务端 · 原生 HTML/CSS/JS，零 CDN）
+
+| 登录 | 概览 | 宿舍与用户 |
+| --- | --- | --- |
+| ![后台登录](docs/screenshots/admin-login.png) | ![概览：KPI / 近 14 天 / 审计](docs/screenshots/admin-overview.png) | ![宿舍与用户](docs/screenshots/admin-members.png) |
+
+| 单个用户管理 | 账单审计 | 宿舍审计 |
+| --- | --- | --- |
+| ![用户详情：改资料 / 重置密码 / 调整宿舍](docs/screenshots/admin-user-detail.png) | ![账单审计：按宿舍分组 + commits](docs/screenshots/admin-ledger.png) | ![宿舍审计时间线](docs/screenshots/admin-dorm-audit.png) |
+
+| 学校名单 | 邮箱系统 | 默认头像下发 |
+| --- | --- | --- |
+| ![学校名单：高校 / 中学逐条 + 搜索](docs/screenshots/admin-schools.png) | ![邮箱系统：SMTP / 模板 / 验证码日志](docs/screenshots/admin-mail.png) | ![默认头像上传与下发](docs/screenshots/admin-avatars.png) |
+
+| 账号管理 | 接口实验室 | 系统状态 |
+| --- | --- | --- |
+| ![后台账号管理](docs/screenshots/admin-accounts.png) | ![接口实验室：85+ 条路由带用途说明](docs/screenshots/admin-endpoints.png) | ![系统状态：运行环境与数据文件](docs/screenshots/admin-system.png) |
+
+| Web 终端（容器内 shell） | 部署日志 | 项目总览（IDE） |
+| --- | --- | --- |
+| ![后台 Web 终端](docs/screenshots/admin-terminal.png) | ![服务器 Docker 运行日志](docs/screenshots/server-docker-logs.png) | ![Android Studio 里的项目结构](docs/screenshots/overview.png) |
 
 ## 技术栈
 
@@ -167,26 +206,30 @@ docker compose down              # 数据在 volume conest-data，不会丢
 
 | 触发 | 做什么 |
 | --- | --- |
-| 推 `v*` tag（`git tag v1.1.0 && git push origin v1.1.0`） | 跑单测 → 构建 release APK → 上传 artifact → **创建 GitHub Release 并挂上 APK** |
-| Actions 页面手动 Run workflow | 同上；可覆盖版本名、选通道、决定是否发 Release |
-| 服务端后台「立即构建」 | `workflow_dispatch`，输入 `version_name` / `channel` |
+| 推 `v*` tag（`git tag v1.1.1 && git push origin v1.1.1`） | 跑单测 → 构建 release APK → 上传 artifact → **创建 GitHub Release 并挂上 APK** |
+| Actions 页面手动 Run workflow | 同上；**可临时改版本名 / versionCode / 包名 / 应用名 / 图标 URL**，并决定是否发 Release |
+| 服务端后台「立即构建」 | `workflow_dispatch`，同一套参数（版本 / 包名 / 应用名 / 图标）都能在网页里填 |
 
 - 产物命名：`CoNest-<versionName>-<versionCode>.apk`，构建完成后可直接拖到后台「客户端更新」上传。
+- 参数覆盖由 [`.github/scripts/apply-build-overrides.sh`](.github/scripts/apply-build-overrides.sh) 完成：
+  只动 `versionName` / `versionCode` / `applicationId` / `app_name`（三套语言）与图标资源，
+  图标会缩放并居中裁成 432×432 PNG 写进 `res/drawable-xxxhdpi/ic_launcher_foreground.png`。
 - **CI 里的后端地址**：仓库 Settings → Secrets and variables → Actions → **Variables** 加
   `CONEST_API_BASE_URL`（例如 `http://192.168.1.20:8080/api/v1/`）。优先级：`local.properties` →
   `CONEST_API_BASE_URL` → `gradle.properties` 出厂默认，所以流水线不会打出连 `127.0.0.1` 的包。
 - 签名：配了 keystore（`local.properties` 的 `conest.keystore.*` 或 `CONEST_KEYSTORE_*` 环境变量）就用正式签名；
   没配时 release 构建回退到 debug 签名，所以流水线永远能出一个**能装**的 APK。
 - 版本号只有一处真相：`app/build.gradle.kts` 的 `versionCode` / `versionName`（当前 `2` / `1.1.0`）。
-- 最近一版的更新说明见 [`docs/release-notes/1.1.0.md`](docs/release-notes/1.1.0.md)（中英双语）。
+- 最近一版的更新说明见 [`docs/release-notes/1.1.1.md`](docs/release-notes/1.1.1.md)（中英双语）。
 
 ## 管理后台
 
 `http://localhost:8080/`（原生 HTML/CSS/JS，零 CDN，打进 jar）：
 
 - 视觉：Apple HIG + Linear 风格的设计 token（**云灰画布 + 纯白卡面 + 靛蓝主色**、红仅危险、绿仅健康；18px 卡片圆角、玻璃侧栏与顶栏、浮层才用重阴影），**浅色 + 深色**自动跟随并可手动切换。
-- 页面：概览（KPI + 近 14 天柱状图 + 最近审计 + 系统卡）／宿舍与用户／账单审计／宿舍审计／邮箱系统／接口实验室（按模块分组，GET 可直接预览响应）／**学校名单（逐条列表 + 搜索 + 分页）**／系统状态／终端。
-- 只读：`/api/v1/admin/*` 以查询为主，写操作（改账 / 作废 / 建号 / 改名 / 终端执行）全部落 `admin_audit.json`。
+- 页面：概览（KPI + 近 14 天柱状图 + 最近审计 + 系统卡）／宿舍与用户／账单审计／宿舍审计／邮箱系统／**客户端更新**（登记版本 / 上传 APK / 外链 / GitHub 一键构建）／接口实验室（按模块分组，GET 可直接预览响应）／**学校名单（逐条列表 + 搜索 + 分页）**／系统状态／终端／账号管理／默认头像。
+- 侧栏最下面是 **「清空所有数据」**：先展示将要清掉的规模，再手打 `RESET` 执行 —— 把服务端恢复成刚部署的样子，**保留后台账号、SMTP 配置与 `secret.key`**，不需要重启。
+- 只读：`/api/v1/admin/*` 以查询为主，写操作（改账 / 作废 / 建号 / 改名 / 终端执行 / 清空数据）全部落 `admin_audit.json`。
 
 ## 文档导航
 
@@ -199,7 +242,7 @@ docker compose down              # 数据在 volume conest-data，不会丢
 | [`TODO.md`](TODO.md) | 待办、已知缺陷、技术债 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 各期变更与验收记录 |
 | [`docs/api.md`](docs/api.md) | v1 接口契约（响应包/错误码/认证/宿舍/学期/账单/WS/学校/**客户端更新**） |
-| [`docs/release-notes/1.1.0.md`](docs/release-notes/1.1.0.md) | **1.1.0 更新说明（中英双语 / bilingual release notes）** |
+| [`docs/release-notes/1.1.1.md`](docs/release-notes/1.1.1.md) | **1.1.1 更新说明（中英双语 / bilingual release notes）** |
 | [`README.en.md`](README.en.md) | **English overview** |
 | [`docs/server-deploy.md`](docs/server-deploy.md) | **服务端 Docker 部署**：构建/启动/超管密码/数据卷备份/升级/排障 |
 | [`docs/expense-versions.md`](docs/expense-versions.md) | 账单 commit 与哈希链规范 |

@@ -149,6 +149,9 @@ object EndpointCatalog {
         put("PUT /api/v1/admin/app/releases/{id}/apk", Hint("上传 APK 本体（原始字节，单包 ≤200 MB，自动算 sha256）", ADMIN))
         put("POST /api/v1/admin/app/build", Hint("触发 GitHub Actions 构建最新 APK（需要 githubRepo + githubToken）", ADMIN))
         put("GET /api/v1/admin/app/builds", Hint("最近几次 GitHub 构建运行（状态 / 结论 / 链接）", ADMIN))
+        // P18.1：清空所有数据
+        put("GET /api/v1/admin/reset/preview", Hint("清空前预览：将清掉多少账号 / 宿舍 / 账单 / 文件（只读）", OPS))
+        put("POST /api/v1/admin/reset", Hint("清空所有业务数据（必须手打 RESET；保留后台账号与邮件配置）", OPS))
     }
 
     /** 查说明；没登记的路径给一句兜底（并在前端标成「未登记」）。 */

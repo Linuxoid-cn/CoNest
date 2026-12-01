@@ -1,7 +1,7 @@
 # CoNest
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <a href="README.en.md"><b>English</b></a> · <a href="docs/release-notes/1.1.0.md">Release notes</a> · <a href="#client-updates-update-channel-p18">Client updates</a>
+  <a href="README.md">简体中文</a> · <a href="README.en.md"><b>English</b></a> · <a href="docs/release-notes/1.1.1.md">Release notes</a> · <a href="#client-updates-update-channel-p18">Client updates</a>
 </p>
 
 A ledger app for university dorm life: email sign-in → create or join a dorm (6-digit invite code) → log shared expenses (multi-currency, categories, splits, and an **edit-or-void-only, never-delete** rule) → day/week/month/term/year statistics, with roommate and bill changes syncing in seconds.
@@ -63,10 +63,49 @@ APP/
 | **Dockerized + admin dashboard** (`http://localhost:8080/`, 41 routes, counters and audit) | ✅ P10 |
 | **Admin console username/password sign-in** (super admin `CoNest`, password regenerated on every start and never written to disk) + account management + default-avatar delivery + web terminal | ✅ P15–P17 |
 | **Repayment = a member submits a request → the fronting member reviews it**: home repayment card (pay / view orders) + repayment page + `GET /settlements/mine` | ✅ P17 |
-| **Localization (Simplified Chinese / Traditional Chinese / English)**: switch in one second on the settings page, applied live with no app restart | ✅ P18 |
+| **Localization (Simplified Chinese / Traditional Chinese / English)**: switch on the sign-in screen or in Settings, applied live with no app restart | ✅ P18 / P18.1 |
 | **Client update channel**: automatic update check on launch + a polished new-version dialog (forced updates supported) + admin "Client updates" page (upload APK / external link / one-click GitHub build) | ✅ P18 |
 | **Settings + About**: basics (language / update channel / check on launch) and About (version / project URL / developer Kernix) | ✅ P18 |
-| **GitHub Actions automated builds**: push a tag or trigger manually; builds the APK and attaches it to the Release | ✅ P18 |
+| **GitHub Actions automated builds**: push a tag or trigger manually; **version / applicationId / app name / icon can be overridden per run**, APK attached to the Release | ✅ P18 / P18.1 |
+| **Admin "Clear all data"**: one entry at the bottom of the sidebar resets the server to a freshly deployed state (type `RESET` to confirm; admin accounts and mail config are kept) | ✅ P18.1 |
+
+## Screenshots
+
+### Client (Android · Kotlin + Compose + Miuix)
+
+| Sign-in / code | Home | Bills |
+| --- | --- | --- |
+| ![Client sign-in with email verification code](docs/screenshots/app-login.png) | ![Home: dorm card, repayment card, About](docs/screenshots/app-home.png) | ![Bill list with filters and stats](docs/screenshots/app-bills.png) |
+
+| Add a bill | Dorm details | Create / join a dorm |
+| --- | --- | --- |
+| ![New bill: amount, category, split](docs/screenshots/app-bill-new.png) | ![Dorm details: members, invite code, terms](docs/screenshots/app-dorm.png) | ![Create or join a dorm](docs/screenshots/app-dorm-setup.png) |
+
+| Profile | Payment code | Excel export |
+| --- | --- | --- |
+| ![Profile: details and the Settings entry](docs/screenshots/app-profile.png) | ![Save your payment code](docs/screenshots/app-payment-qr.png) | ![Export bills to Excel](docs/screenshots/app-export.png) |
+
+### Admin console (server · plain HTML/CSS/JS, no CDN)
+
+| Sign-in | Overview | Dorms and users |
+| --- | --- | --- |
+| ![Admin sign-in](docs/screenshots/admin-login.png) | ![Overview: KPIs / 14 days / audit](docs/screenshots/admin-overview.png) | ![Dorms and users](docs/screenshots/admin-members.png) |
+
+| Single user | Bill audit | Dorm audit |
+| --- | --- | --- |
+| ![User details: edit profile / reset password / move dorm](docs/screenshots/admin-user-detail.png) | ![Bill audit grouped by dorm with commits](docs/screenshots/admin-ledger.png) | ![Dorm audit timeline](docs/screenshots/admin-dorm-audit.png) |
+
+| School roster | Email system | Default avatars |
+| --- | --- | --- |
+| ![School roster: universities / schools, searchable](docs/screenshots/admin-schools.png) | ![Email system: SMTP / template / code logs](docs/screenshots/admin-mail.png) | ![Upload and publish default avatars](docs/screenshots/admin-avatars.png) |
+
+| Account management | API lab | System status |
+| --- | --- | --- |
+| ![Admin account management](docs/screenshots/admin-accounts.png) | ![API lab: 85+ routes with usage notes](docs/screenshots/admin-endpoints.png) | ![System status: runtime and data files](docs/screenshots/admin-system.png) |
+
+| Web terminal (in-container shell) | Deploy logs | Project overview (IDE) |
+| --- | --- | --- |
+| ![Admin web terminal](docs/screenshots/admin-terminal.png) | ![Server Docker logs](docs/screenshots/server-docker-logs.png) | ![Project structure in Android Studio](docs/screenshots/overview.png) |
 
 ## Tech stack
 
@@ -164,23 +203,27 @@ Tap "Update now" → system browser downloads the APK → in-place install (data
 
 | Trigger | What it does |
 | --- | --- |
-| Push a `v*` tag (`git tag v1.1.0 && git push origin v1.1.0`) | Runs unit tests → builds the release APK → uploads the artifact → **creates a GitHub Release with the APK attached** |
-| Manual "Run workflow" on the Actions page | Same as above; can override the version name, pick a channel, and choose whether to publish a Release |
-| "Build now" in the server admin console | `workflow_dispatch` with `version_name` / `channel` inputs |
+| Push a `v*` tag (`git tag v1.1.1 && git push origin v1.1.1`) | Runs unit tests → builds the release APK → uploads the artifact → **creates a GitHub Release with the APK attached** |
+| Manual "Run workflow" on the Actions page | Same as above; **can override the version name / versionCode / applicationId / app name / icon URL** and choose whether to publish a Release |
+| "Build now" in the server admin console | `workflow_dispatch` with the same set of parameters, typed in the browser |
 
 - Artifact naming: `CoNest-<versionName>-<versionCode>.apk`; once the build finishes you can drag it straight into "Client updates" in the console.
+- Overrides are applied by [`.github/scripts/apply-build-overrides.sh`](.github/scripts/apply-build-overrides.sh):
+  it only touches `versionName` / `versionCode` / `applicationId` / `app_name` (all three locales) and the icon, which is
+  resized and centre-cropped into a 432×432 PNG at `res/drawable-xxxhdpi/ic_launcher_foreground.png`.
 - Signing: with a keystore configured (`conest.keystore.*` in `local.properties`, or the `CONEST_KEYSTORE_*` environment variables) the release build is properly signed;
   without one, release builds fall back to the debug signature, so the pipeline can always produce an **installable** APK.
-- There is exactly one source of truth for the version: `versionCode` / `versionName` in `app/build.gradle.kts` (currently `2` / `1.1.0`).
-- Release notes for the latest version are in [`docs/release-notes/1.1.0.md`](docs/release-notes/1.1.0.md) (Chinese and English).
+- There is exactly one source of truth for the version: `versionCode` / `versionName` in `app/build.gradle.kts` (currently `3` / `1.1.1`).
+- Release notes for the latest version are in [`docs/release-notes/1.1.1.md`](docs/release-notes/1.1.1.md) (Chinese and English).
 
 ## Admin console
 
 `http://localhost:8080/` (plain HTML/CSS/JS, no CDN, bundled into the jar):
 
 - Visuals: Apple HIG + Linear-style design tokens (**cloud-gray canvas + pure-white cards + indigo accent**, red only for danger, green only for healthy; 18px card radius, glass sidebar and top bar, heavy shadows only on overlays), with **light + dark** following the system automatically and switchable by hand.
-- Pages: overview (KPIs + 14-day bar chart + recent audit + system card) / dorms and users / bill audit / dorm audit / email system / API lab (grouped by module, GET responses previewable) / **school roster (row-by-row list + search + pagination)** / system status / terminal.
-- Read-mostly: `/api/v1/admin/*` is query-driven, and every write (edit bill / void / create account / rename / terminal command) lands in `admin_audit.json`.
+- Pages: overview (KPIs + 14-day bar chart + recent audit + system card) / dorms and users / bill audit / dorm audit / email system / **client updates** (register a release / upload an APK / external link / one-click GitHub build) / API lab (grouped by module, GET responses previewable) / **school roster (row-by-row list + search + pagination)** / system status / terminal / account management / default avatars.
+- The bottom of the sidebar is **"Clear all data"**: it first shows how much would be removed, then requires typing `RESET` — it restores a freshly deployed state while **keeping admin accounts, SMTP config and `secret.key`**, with no restart.
+- Read-mostly: `/api/v1/admin/*` is query-driven, and every write (edit bill / void / create account / rename / terminal command / reset) lands in `admin_audit.json`.
 
 ## Documentation map
 
@@ -193,7 +236,7 @@ Tap "Update now" → system browser downloads the APK → in-place install (data
 | [`TODO.md`](TODO.md) | TODOs, known defects, technical debt |
 | [`CHANGELOG.md`](CHANGELOG.md) | Per-milestone changes and acceptance records |
 | [`docs/api.md`](docs/api.md) | v1 API contract (response envelope / error codes / auth / dorms / terms / bills / WS / schools / **client updates**) |
-| [`docs/release-notes/1.1.0.md`](docs/release-notes/1.1.0.md) | **1.1.0 release notes (bilingual: Chinese + English)** |
+| [`docs/release-notes/1.1.1.md`](docs/release-notes/1.1.1.md) | **1.1.1 release notes (bilingual: Chinese + English)** |
 | [`README.md`](README.md) | **Full Simplified Chinese overview** |
 | [`docs/server-deploy.md`](docs/server-deploy.md) | **Server Docker deployment**: build / start / super admin password / volume backup / upgrade / troubleshooting |
 | [`docs/expense-versions.md`](docs/expense-versions.md) | Bill commit and hash-chain specification |

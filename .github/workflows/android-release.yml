@@ -1,9 +1,9 @@
 name: android-release
 
-# 触发方式（P18）：
+# 触发方式（P18 / P18.1）：
 #  1) 推一个 v* tag（例如 `git tag v1.1.0 && git push origin v1.1.0`）→ 自动构建 + 出 Release；
-#  2) 手动：Actions 页面 → android-release → Run workflow（可覆盖版本名 / 通道 / 是否发 Release）；
-#  3) 服务端后台「客户端更新 → 立即构建」→ 走 workflow_dispatch（带 version_name / channel 输入）。
+#  2) 手动：Actions 页面 → android-release → Run workflow（可临时改版本号 / 包名 / 应用名 / 图标）；
+#  3) 服务端后台「客户端更新 → 立即构建」→ 走 workflow_dispatch（同样支持这些参数）。
 #
 # 产物：CoNest-<versionName>-<versionCode>.apk
 #  · 签名：仓库 / 环境里有 keystore（见 docs/release.md）就用正式签名；
@@ -17,7 +17,19 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: '版本名（留空 = 用 app/build.gradle.kts 里的 versionName）'
+        description: '版本名（留空 = 仓库存的 versionName）'
+        required: false
+      version_code:
+        description: 'versionCode（留空 = 仓库存的；要覆盖请填正整数）'
+        required: false
+      application_id:
+        description: '包名 applicationId（留空 = com.kernixdev.conest；装一版并存时改成 .beta 之类）'
+        required: false
+      app_name:
+        description: '桌面上显示的应用名（留空 = CoNest）'
+        required: false
+      icon_url:
+        description: '应用图标 URL（http(s) 直链或 data:image/png;base64,…；留空 = 用仓库里的矢量图标）'
         required: false
       channel:
         description: '更新通道（stable / beta，仅记录用）'
@@ -71,23 +83,22 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Resolve version
+      # 现场改参数：版本名 / versionCode / 包名 / 应用名 / 图标（不改代码）
+      - name: Apply build overrides
         id: ver
         shell: bash
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_APPLICATION_ID: ${{ inputs.application_id }}
+          INPUT_APP_NAME: ${{ inputs.app_name }}
+          INPUT_ICON_URL: ${{ inputs.icon_url }}
         run: |
           set -euo pipefail
-          NAME=$(grep -E '^[[:space:]]*versionName' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          CODE=$(grep -E '^[[:space:]]*versionCode' app/build.gradle.kts | head -1 | tr -dc '0-9')
-          INPUT_NAME="${{ inputs.version_name }}"
-          if [ -n "${INPUT_NAME:-}" ]; then
-            echo "覆盖版本名：$NAME -> $INPUT_NAME"
-            sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"${INPUT_NAME}\"/" app/build.gradle.kts
-            NAME="$INPUT_NAME"
-          fi
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          chmod +x .github/scripts/apply-build-overrides.sh
+          .github/scripts/apply-build-overrides.sh
           echo "channel=${{ inputs.channel || 'stable' }}" >> "$GITHUB_OUTPUT"
-          echo "版本：$NAME ($CODE)"
+          echo "api=${{ vars.CONEST_API_BASE_URL || '(出厂默认)' }}" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests (client + server)
         run: ./gradlew :app:testDebugUnitTest :server:test --no-daemon
@@ -113,6 +124,7 @@ jobs:
           cp "$SRC" "$OUT"
           ls -lh "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$OUT" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -137,8 +149,10 @@ jobs:
             {
               echo "## CoNest ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }})"
               echo
+              echo "- 包名 / applicationId: \`${{ steps.ver.outputs.application_id }}\`"
               echo "- 通道 / channel: ${{ steps.ver.outputs.channel }}"
               echo "- 构建 / built by: GitHub Actions (${{ github.sha }})"
+              echo "- SHA-256: \`${{ steps.apk.outputs.sha256 }}\`"
               echo
               echo "> 详细更新说明见 docs/release-notes/。"
             } > "$NOTES"
@@ -158,7 +172,13 @@ jobs:
           {
             echo "### CoNest ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }})"
             echo
-            echo "- APK: \`${{ steps.apk.outputs.path }}\`"
-            echo "- 通道：${{ steps.ver.outputs.channel }}"
-            echo "- 上传到服务端后台「客户端更新」即可让所有客户端看到这个版本。"
+            echo "| 项 | 值 |"
+            echo "| --- | --- |"
+            echo "| APK | \`${{ steps.apk.outputs.path }}\` |"
+            echo "| 包名 | \`${{ steps.ver.outputs.application_id }}\` |"
+            echo "| 通道 | ${{ steps.ver.outputs.channel }} |"
+            echo "| 后端 | ${{ steps.ver.outputs.api }} |"
+            echo "| SHA-256 | \`${{ steps.apk.outputs.sha256 }}\` |"
+            echo
+            echo "把这个 APK 上传到服务端后台「客户端更新」即可下发给所有客户端。"
           } >> "$GITHUB_STEP_SUMMARY"

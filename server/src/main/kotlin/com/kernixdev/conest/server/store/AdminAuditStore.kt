@@ -228,6 +228,13 @@ class AdminAuditStore(dataDir: File) {
         return decoded
     }
 
+    /** P18.1：清空全部运营审计（后台「清空所有数据」用；清空动作本身由调用方先写一条）。 */
+    @Synchronized
+    fun reset() {
+        db = AdminAuditDb()
+        persist()
+    }
+
     private fun persist() {
         val text = com.kernixdev.conest.server.http.ApiJson.json.encodeToString(AdminAuditDb.serializer(), db)
         StoreFiles.writeAtomically(file, text)

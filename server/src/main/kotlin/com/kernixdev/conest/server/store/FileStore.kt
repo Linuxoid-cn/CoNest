@@ -170,6 +170,16 @@ class FileStore(
             ?: FileDb()
     }
 
+    /** P18.1：清空全部上传文件（元数据 + `data/files/` 里的字节）。 */
+    @Synchronized
+    fun reset() {
+        db = FileDb()
+        persist()
+        runCatching {
+            dir.listFiles()?.forEach { it.deleteRecursively() }
+        }
+    }
+
     private fun persist() {
         StoreFiles.writeAtomically(indexFile, ApiJson.json.encodeToString(FileDb.serializer(), db))
     }
