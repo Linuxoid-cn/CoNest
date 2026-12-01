@@ -16,7 +16,7 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
-    image: conest-server:0.14.0
+    image: conest-server:0.15.0
     container_name: conest-server
     ports:
       - "8080:8080"

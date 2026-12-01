@@ -233,6 +233,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | P18 | 多语言 + 设置页 + 更新通道弹窗 + 后台「客户端更新」+ GitHub Actions 出包；`versionCode 2` / `1.1.0`；`README.en.md` + `docs/release-notes/1.1.0.md` |
 | — | 已把 **1.1.0（code 2）** 发到本机服务端更新通道（`data/app_releases.json` + `data/apks/rel_312baff9.apk`）并挂了 GitHub Release `v1.1.0`；容器已升级到 `conest-server:0.14.0` |
 | — | CI：`.github/workflows/android-release.yml` 在 GitHub 上实跑成功（run `46627715421`，产出 `CoNest-1.1.0-2.apk`）；仓库 Variables 里加了 `CONEST_API_BASE_URL` |
+| — | P18.1：**1.1.1（code 3）** 已发到本机更新通道（`rel_2082d0fe`）并挂 GitHub Release `v1.1.1`；容器升级到 `0.15.0`；后台「立即构建」实测触发 run `46639461131`（success） |
 
 ## 关键事实
 
@@ -243,7 +244,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 技术栈 | Kotlin 2.4.21 · AGP 9.5.3 · Gradle 9.9.2 · Compose BOM 2026.11.01 · Miuix 0.9.5-rc02 |
 | SDK | compileSdk 37（minor 2）/ **minSdk 26** / targetSdk 37 |
 | 网络 | Retrofit 3.0.0 · OkHttp 5.5.1 · kotlinx.serialization 1.13.0 |
-| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · **132 条路由**（含 52 条 admin 接口）· Docker 部署 |
+| 服务端 | 纯 Kotlin/JVM + JDK `HttpServer`（零三方依赖）· JSON 落盘 `server/data/` · 文件落 `server/data/files/` · **134 条路由**（含 54 条 admin 接口）· Docker 部署 |
 | 管理后台 | `server/src/main/resources/web/`（原生 HTML/CSS/JS，零 CDN）· `http://localhost:8080/` · 浅/深色 + **12 页**（新增「客户端更新」）· 侧栏三组（数据/开发/系统）· **账号密码登录**（`/login` + 内存会话 + HttpOnly cookie；脚本 `X-Admin-Session` / 运维 `X-Admin-Token`）· 表格/时间线/柱状图/日志控制台/Web 终端/学校名单/头像下发/账号管理/客户端更新 |
 | 客户端更新 | **公开** `GET /api/v1/app/update?channel=&versionCode=` · `GET /api/v1/app/download/{id}.apk`；后台 `/api/v1/admin/app*` 8 条；元数据 `server/data/app_releases.json` + APK `server/data/apks/<id>.apk`（≤200 MB，自动 sha256）；强制更新 = 版本勾选 或 `minSupportedVersionCode` 下限；GitHub 构建读 `CONEST_GITHUB_REPO` / `CONEST_GITHUB_TOKEN` / `CONEST_GITHUB_WORKFLOW` / `CONEST_GITHUB_REF` |
 | 多语言 | `res/values`（简中 440 条）· `res/values-en` · `res/values-zh-rTW`；切换靠 `AppPrefs`（SharedPreferences `conest.app`）+ `attachBaseContext` 包 `Configuration` + `Activity.recreate()`；文案里的省略号/占位符三份逐条对齐 |
@@ -254,7 +255,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 邮箱系统 | `server/data/mail.json`（config / template / codes / logs）· 捕获模式默认 · SMTP `ssl`/`starttls`/`plain` · 模板占位符 10 个 · 日志上限 3000 条 |
 | 运营审计 | `server/data/admin_audit.json`（append-only，before/after 快照）· `GET /api/v1/admin/audit-ops` |
 | 客户端连服务端 | **只改一处**：`local.properties` 的 `conest.apiBaseUrl=http://<服务器IP>:8080/api/v1/`（本机私有、已 git 忽略；漏写 `/` 会自动补）。`gradle.properties` 里那份是入库的出厂默认值 `http://127.0.0.1:8080/api/v1/`。本机 API 37 模拟器上 `adb reverse` 数据通道不通、应用 UID 访问 `10.0.2.2` 会超时，所以模拟器与真机都直接用 LAN IP；换网络后改 `local.properties` 并重新 `assembleDebug` |
-| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 **`conest-server:0.14.0`**，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`（132 条路由，侧栏已含「开发 → 客户端更新」）。**后台初始超管 `CoNest` 的密码每次启动重新生成、只打印在启动日志**（`docker logs conest-server 2>&1 \| grep -A5 初始超级管理员`），不落盘、不显示在任何页面、删不掉也改不了 —— 忘了就 `docker restart conest-server` 看新密码；需要常驻账号请在「账号管理」新建。`server/.env` 的 `CONEST_ADMIN_TOKEN` 是可选运维旁路，不入库 |
+| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 **`conest-server:0.15.0`**，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`（**134 条路由**，侧栏含「客户端更新」与底部「清空所有数据」）。**后台初始超管 `CoNest` 的密码每次启动重新生成、只打印在启动日志**（`docker logs conest-server 2>&1 \| grep -A5 初始超级管理员`），不落盘、不显示在任何页面、删不掉也改不了 —— 忘了就 `docker restart conest-server` 看新密码；需要常驻账号请在「账号管理」新建。`server/.env`（gitignored）里配了 `CONEST_ADMIN_TOKEN` 与 `CONEST_GITHUB_REPO/TOKEN/WORKFLOW/REF`（GitHub 一键构建用） |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |

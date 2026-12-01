@@ -28,6 +28,11 @@ CoNest/
 ├── docs/server-address.md        换服务器只改一行（小白教程：链路 + 排查）
 ├── docs/publish-clean.md         发布到 GitHub 前的净化清单 + 历史清洗
 ├── docs/REVIEW-2026-11.md        服务端 + 客户端全量体检（P0/P1/P2 建议）
+├── docs/release-notes/           各版本更新说明（中英双语，例如 1.1.1.md）
+├── docs/screenshots/             界面截图（客户端 + 管理后台，README 画廊用）
+├── docs/images/                  README 顶部的宣传图
+├── .github/workflows/android-release.yml   CI：推 tag / 手动 / 后台「立即构建」→ 出 APK + Release
+├── .github/scripts/apply-build-overrides.sh  CI 现场改版本号 / 包名 / 应用名 / 图标
 ├── tools/build_school_data.py    生成内置学校名单
 ├── tools/expense_chain_ref.py    哈希链参考实现 + 测试向量
 ├── tools/check-clean.ps1         发布前扫描：个人邮箱/内网 IP/测试口令/绝对路径/私钥
@@ -232,6 +237,7 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/common/AppCard.kt` | 统一卡片：`Card` + `AppShapes.CARD_RADIUS_DP`（22dp），全站卡片都走它 |
 | `ui/common/RemoteImages.kt` | `RemoteImage`：服务端图片（凭据/收款码）缩略图，自动补绝对地址 + 失败占位 |
 | `ui/common/Intents.kt` | P18：`openInBrowser()`（更新下载页 / 项目地址），打不开返回 false 让页面给提示 |
+| `ui/common/LanguageSwitcher.kt` | P18.1：登录页 / 设置页共用的语言胶囊 + 语言弹窗 + 通用 `OptionPickerDialog` + `switchLanguage()`（落盘并 recreate） |
 | `ui/settings/SettingsScreen.kt` | P18 设置页：基本设置（语言 / 更新通道 / 启动检查 / 手动检查）+ 关于（版本 / **项目地址** / **开发者 Kernix** / 接口地址）+ 单选弹窗；`PROJECT_URL` / `DEVELOPER_NAME` 常量 |
 | `ui/update/UpdateViewModel.kt` | P18 更新检查状态机（`UpdateUiState`：`checking` / `info` / `noticeRes` / `dismissed`）+ `check(manual)`；`currentVersionCode` 来自 `BuildConfig` |
 | `ui/update/UpdateDialog.kt` | P18 更新弹窗：渐变头（版本 / 通道 / 体积）+ 版本对比 + 可滚动说明（中英按语言取）+ 立即更新 / 稍后；强制更新不出「稍后」且不可关闭 |
@@ -256,10 +262,22 @@ res/drawable/ic_launcher_foreground.xml   图标前景
 | `ui/theme/GlassSupport.kt` | 玻璃着色器运行时探测 + 降级（**勿删**） |
 | `ui/theme/Colors.kt` | 整套配色（云灰底 / 夜幕底 + 靛蓝主色）+ 语义色 `ErrorRed` |
 
+## P18 / P18.1 新增的服务端文件
+
+| 文件 | 职责 |
+| --- | --- |
+| `server/.../store/AppReleaseStore.kt` | 客户端更新版本库（`data/app_releases.json` + `data/apks/<id>.apk`，sha256 / 发布 / 强制 / GitHub 构建记录） |
+| `server/.../service/AppReleaseAppService.kt` | 版本 CRUD / 下载地址解析（外链 or 本机 APK）/ 触发构建 |
+| `server/.../service/GitHubActionsClient.kt` | JDK `java.net.http` 调 GitHub：`workflow_dispatch` + 最近运行（零第三方依赖） |
+| `server/.../service/DataResetService.kt` | 「清空所有数据」：规模预览 + 手打 RESET 后逐个 store `reset()`（不重启） |
+| `server/.../http/AppUpdateDtos.kt` | 客户端更新相关 DTO（版本 / 设置 / 构建参数 / 构建运行） |
+| 各 store 的 `reset()` | `ProfileStore` / `DormStore` / `ExpenseStore` / `IdempotencyStore` / `DormEventStore` / `AdminAuditStore` / `MailStore.resetRuntime()` / `FileStore` / `AvatarLibraryStore` / `AppReleaseStore` |
+
 ## 不存在的目录（避免误判）
 
 - `:app` 里没有 `domain/` 层；但仓库是**三模块**（`:app` / `:shared` / `:server`），见「模块边界」。
-- 没有 `androidTest`（设备端 UI 测试）与 `.github/workflows`（CI）；纯 JVM 用例在 `app/src/test`（见下）。
+- 没有 `androidTest`（设备端 UI 测试）；纯 JVM 用例在 `app/src/test`（见下）。
+  CI 在 `.github/workflows/android-release.yml`（P18 起）。
 
 ## app/src/test（纯 JVM 单元测试）
 
