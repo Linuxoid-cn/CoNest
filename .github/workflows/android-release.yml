@@ -67,6 +67,10 @@ jobs:
       - name: Set up Gradle (with cache)
         uses: gradle/actions/setup-gradle@v4
 
+      # Windows 上提交的仓库容易丢掉 gradlew 的可执行位，这里补一刀（幂等）
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
       - name: Resolve version
         id: ver
         shell: bash
