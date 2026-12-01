@@ -213,6 +213,8 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | `d473678` | 后台登录页去掉 Markdown 星号（已推送） |
 | `9721468` | **P17**：还款改「成员提交 → 垫付人审核」+ 还款页/主页还款卡；初始超管每次启动重生成且不落盘；后台上传区重做；`docs/server-deploy.md`；仓库净化 0 命中（已推送） |
 | P18 | 多语言 + 设置页 + 更新通道弹窗 + 后台「客户端更新」+ GitHub Actions 出包；`versionCode 2` / `1.1.0`；`README.en.md` + `docs/release-notes/1.1.0.md` |
+| — | 已把 **1.1.0（code 2）** 发到本机服务端更新通道（`data/app_releases.json` + `data/apks/rel_312baff9.apk`）并挂了 GitHub Release `v1.1.0`；容器已升级到 `conest-server:0.14.0` |
+| — | CI：`.github/workflows/android-release.yml` 在 GitHub 上实跑成功（run `46627715421`，产出 `CoNest-1.1.0-2.apk`）；仓库 Variables 里加了 `CONEST_API_BASE_URL` |
 
 ## 关键事实
 
@@ -234,7 +236,7 @@ CoNest 是面向大学宿舍的账本 App：Android 客户端（`app/`）+ Kotli
 | 邮箱系统 | `server/data/mail.json`（config / template / codes / logs）· 捕获模式默认 · SMTP `ssl`/`starttls`/`plain` · 模板占位符 10 个 · 日志上限 3000 条 |
 | 运营审计 | `server/data/admin_audit.json`（append-only，before/after 快照）· `GET /api/v1/admin/audit-ops` |
 | 客户端连服务端 | **只改一处**：`local.properties` 的 `conest.apiBaseUrl=http://<服务器IP>:8080/api/v1/`（本机私有、已 git 忽略；漏写 `/` 会自动补）。`gradle.properties` 里那份是入库的出厂默认值 `http://127.0.0.1:8080/api/v1/`。本机 API 37 模拟器上 `adb reverse` 数据通道不通、应用 UID 访问 `10.0.2.2` 会超时，所以模拟器与真机都直接用 LAN IP；换网络后改 `local.properties` 并重新 `assembleDebug` |
-| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 `conest-server:0.13.0`，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`。**后台初始超管 `CoNest` 的密码每次启动重新生成、只打印在启动日志**（`docker logs conest-server 2>&1 \| grep -A5 初始超级管理员`），不落盘、不显示在任何页面、删不掉也改不了 —— 忘了就 `docker restart conest-server` 看新密码；需要常驻账号请在「账号管理」新建。`server/.env` 的 `CONEST_ADMIN_TOKEN` 是可选运维旁路，不入库 |
+| 本机运行态 | Docker Desktop 29.6.2，容器 `conest-server`（镜像 **`conest-server:0.14.0`**，`--restart unless-stopped`，volume `conest-data` → `/data`），控制台 `http://localhost:8080/`（132 条路由，侧栏已含「开发 → 客户端更新」）。**后台初始超管 `CoNest` 的密码每次启动重新生成、只打印在启动日志**（`docker logs conest-server 2>&1 \| grep -A5 初始超级管理员`），不落盘、不显示在任何页面、删不掉也改不了 —— 忘了就 `docker restart conest-server` 看新密码；需要常驻账号请在「账号管理」新建。`server/.env` 的 `CONEST_ADMIN_TOKEN` 是可选运维旁路，不入库 |
 | 本地存储 | DataStore 1.3.0（token）· filesDir（Mock 用户/宿舍/账单+commit 链/学期/头像/名单缓存） |
 | 仓库 | `https://github.com/Linuxoid-cn/CoNest`（Private，`main`） |
 | 构建 | `gradlew.bat :app:assembleDebug` · `:server:run` · `:shared:build`（JAVA_HOME 用 Android Studio 自带 JBR） |
