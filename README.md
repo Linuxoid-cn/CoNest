@@ -172,6 +172,9 @@ docker compose down              # 数据在 volume conest-data，不会丢
 | 服务端后台「立即构建」 | `workflow_dispatch`，输入 `version_name` / `channel` |
 
 - 产物命名：`CoNest-<versionName>-<versionCode>.apk`，构建完成后可直接拖到后台「客户端更新」上传。
+- **CI 里的后端地址**：仓库 Settings → Secrets and variables → Actions → **Variables** 加
+  `CONEST_API_BASE_URL`（例如 `http://192.168.1.20:8080/api/v1/`）。优先级：`local.properties` →
+  `CONEST_API_BASE_URL` → `gradle.properties` 出厂默认，所以流水线不会打出连 `127.0.0.1` 的包。
 - 签名：配了 keystore（`local.properties` 的 `conest.keystore.*` 或 `CONEST_KEYSTORE_*` 环境变量）就用正式签名；
   没配时 release 构建回退到 debug 签名，所以流水线永远能出一个**能装**的 APK。
 - 版本号只有一处真相：`app/build.gradle.kts` 的 `versionCode` / `versionName`（当前 `2` / `1.1.0`）。

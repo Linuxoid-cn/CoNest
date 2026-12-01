@@ -24,13 +24,24 @@ if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { stream -> localProperties.load(stream) }
 }
 
-/** 本机私有值优先，其次是入库的 gradle.properties，最后交给调用方兜底。 */
+/** 本机私有值优先，其次是 CI 环境变量，再其次是入库的 gradle.properties，最后交给调用方兜底。 */
 val localApiBaseUrl: String? = localProperties.getProperty("conest.apiBaseUrl")?.takeIf { it.isNotBlank() }
 val localMockApi: String? = localProperties.getProperty("conest.mockApi")?.takeIf { it.isNotBlank() }
 
+/**
+ * CI（GitHub Actions）用环境变量注入后端地址：仓库变量 `CONEST_API_BASE_URL`。
+ *
+ * 优先级比 `local.properties` 低（本机开发永远以本机为准），但比 `gradle.properties` 高，
+ * 这样流水线打出来的 APK 不会连到出厂默认的 `127.0.0.1`。
+ */
+val envApiBaseUrl: String? = System.getenv("CONEST_API_BASE_URL")?.takeIf { it.isNotBlank() }
+
 /** 真实后端基地址（唯一真相）：末尾补 "/"，Mock 模式下不生效。 */
 val apiBaseUrl: String =
-    (localApiBaseUrl ?: providers.gradleProperty("conest.apiBaseUrl").orNull ?: "http://127.0.0.1:8080/api/v1/")
+    (localApiBaseUrl
+        ?: envApiBaseUrl
+        ?: providers.gradleProperty("conest.apiBaseUrl").orNull
+        ?: "http://127.0.0.1:8080/api/v1/")
         .trim()
         .let { if (it.endsWith("/")) it else "$it/" }
 
